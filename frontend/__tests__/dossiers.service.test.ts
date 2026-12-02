@@ -103,6 +103,33 @@ describe('DossiersService (Frontend)', () => {
     expect(result).toEqual(mockList);
   });
 
+  it('API-DOSSIER-001: getDossiers serializes statuses array as comma-separated query param alongside schedule window filters', async () => {
+    const mockList = {
+      data: [],
+      meta: { page: 1, pageSize: 100, total: 0, totalPages: 1 },
+    };
+    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockList);
+
+    await dossiersService.getDossiers({
+      statuses: ['COMPLETED', 'LOCKED'],
+      scheduleFrom: '2026-12-01',
+      scheduleTo: '2026-12-31',
+      page: 1,
+      limit: 100,
+    });
+
+    expect(apiClient.get).toHaveBeenCalledWith('/dossiers', {
+      params: {
+        statuses: 'COMPLETED,LOCKED',
+        scheduleFrom: '2026-12-01',
+        scheduleTo: '2026-12-31',
+        page: 1,
+        limit: 100,
+      },
+      signal: undefined,
+    });
+  });
+
   it('API-DOSSIER-002: getDossier calls GET /dossiers/:id', async () => {
     const mockDossier = { id: dossierId, code: 'HS001', name: 'Tour' };
     (apiClient.get as jest.Mock).mockResolvedValueOnce(mockDossier);

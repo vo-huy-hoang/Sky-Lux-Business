@@ -297,11 +297,15 @@ describe('DossierAccessPolicyService', () => {
       ).toThrow(NotFoundException);
     });
 
-    it('throws BadRequestException if LOCKED and user is not SUPER_ADMIN', () => {
+    it('throws BadRequestException if LOCKED and user lacks admin privileges, allowing CEO_ADMIN, SUPER_ADMIN, and dossier.manage.all', () => {
       const lockedDossier = { ...draftDossier, status: DossierStatus.LOCKED };
       expect(() =>
+        policy.assertCanDelete(baseUser, lockedDossier, 'dos-del'),
+      ).toThrow(BadRequestException);
+
+      expect(() =>
         policy.assertCanDelete(
-          { ...baseUser, roles: ['CEO_ADMIN'] },
+          { ...baseUser, roles: ['OPERATOR'] },
           lockedDossier,
           'dos-del',
         ),
@@ -309,7 +313,23 @@ describe('DossierAccessPolicyService', () => {
 
       expect(() =>
         policy.assertCanDelete(
+          { ...baseUser, roles: ['CEO_ADMIN'] },
+          lockedDossier,
+          'dos-del',
+        ),
+      ).not.toThrow();
+
+      expect(() =>
+        policy.assertCanDelete(
           { ...baseUser, roles: ['SUPER_ADMIN'] },
+          lockedDossier,
+          'dos-del',
+        ),
+      ).not.toThrow();
+
+      expect(() =>
+        policy.assertCanDelete(
+          { ...baseUser, roles: [], permissions: ['dossier.manage.all'] },
           lockedDossier,
           'dos-del',
         ),

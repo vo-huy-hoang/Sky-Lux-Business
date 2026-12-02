@@ -16,8 +16,11 @@ export const dossiersService = {
    * API-DOSSIER-001: Lấy danh sách hồ sơ phân trang và tìm kiếm
    */
   getDossiers: (params?: QueryDossierParams, options?: RequestOptions) => {
+    const serializedParams = params?.statuses
+      ? { ...params, statuses: params.statuses.join(',') }
+      : params;
     return apiClient.get<any, PaginatedDossiersResponse>('/dossiers', {
-      params,
+      params: serializedParams,
       signal: options?.signal,
     });
   },

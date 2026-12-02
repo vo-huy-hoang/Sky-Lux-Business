@@ -6,6 +6,7 @@ import { App } from 'antd';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { estimatesService } from '@/services/estimates.service';
+import { workflowService } from '@/services/workflow.service';
 import { queryKeys } from '@/lib/query-keys';
 import {
   EstimateStatus,
@@ -308,6 +309,7 @@ export function useEstimateEditorState({
   const saveMutation = useMutation({
     mutationFn: async (options?: {
       submitStatus?: EstimateStatus;
+      workflowAction?: 'SUBMIT' | 'RESUBMIT';
       navigateBack?: boolean;
     }) => {
       if (!latestEstimateItem?.id) {
@@ -353,6 +355,22 @@ export function useEstimateEditorState({
         latestEstimateItem.id,
         payload as any,
       );
+
+      // Sync saved estimate immediately so cache stays accurate even if follow-up workflow submission fails
+      setLastSavedTime(dayjs().format('DD/MM/YYYY HH:mm'));
+      if (res?.id) {
+        queryClient.setQueryData(queryKeys.estimates.detail(res.id), res);
+      }
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.estimates.dossierList(dossierId),
+      });
+
+      if (options?.workflowAction === 'SUBMIT') {
+        await workflowService.submit(dossierId);
+      } else if (options?.workflowAction === 'RESUBMIT') {
+        await workflowService.resubmit(dossierId);
+      }
+
       return { res, options };
     },
     onSuccess: async ({ res, options }) => {
@@ -377,7 +395,16 @@ export function useEstimateEditorState({
         }),
       ]);
 
-      if (options?.submitStatus === EstimateStatus.SUBMITTED) {
+      if (options?.workflowAction) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: queryKeys.dossiers.all }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.estimates.all }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.approvals.all }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.all }),
+        ]);
+        message.success('Đã lưu và gửi điều hành duyệt hồ sơ thành công!');
+        router.push(`/dossiers/${dossierId}`);
+      } else if (options?.submitStatus === EstimateStatus.SUBMITTED) {
         message.success('Đã gửi điều hành xem xét thành công!');
         router.push(`/dossiers/${dossierId}`);
       } else if (options?.navigateBack) {

@@ -45,6 +45,7 @@ import {
   CUSTOMER_BUDGET_FORMAT,
   CustomerBudgetLine,
 } from './customer-budget.parser';
+import { normalizeAndValidateStagingRowSync } from './staging-row-validator';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import {
   AuditAction,
@@ -314,8 +315,8 @@ export class ImportsService {
     rowId: string,
     updateRowDto: UpdateImportRowDto,
   ) {
-    // Verify session ownership
-    await this.findOne(organizationId, id);
+    // Verify session ownership and load template mappingConfig
+    const session = await this.findOne(organizationId, id);
 
     const row = await this.rowRepository.findOne({
       where: { id: rowId, sessionId: id },
@@ -327,13 +328,41 @@ export class ImportsService {
       );
     }
 
-    // Update rawData and set status to PENDING for re-validation
-    row.rawData = updateRowDto.rawData;
-    row.status = 'PENDING';
+    const prevStatus = row.status;
+    const syncResult = normalizeAndValidateStagingRowSync({
+      incomingRawData: updateRowDto.rawData,
+      existingNormalizedData: row.normalizedData,
+      mappingConfig: session.template?.mappingConfig,
+    });
+
+    row.rawData = syncResult.rawData;
+    if (syncResult.normalizedData !== null) {
+      row.normalizedData = syncResult.normalizedData;
+    }
+    row.status = syncResult.status;
+
     const savedRow = await this.rowRepository.save(row);
 
-    // Re-trigger validation for this session asynchronously
-    await this.validateSession(organizationId, id);
+    // Keep session row counters immediately consistent before background re-validation completes
+    if (
+      prevStatus !== syncResult.status &&
+      (syncResult.status === 'VALID' || syncResult.status === 'ERROR')
+    ) {
+      if (prevStatus === 'ERROR' && syncResult.status === 'VALID') {
+        session.errorRows = Math.max(0, Number(session.errorRows || 0) - 1);
+        session.validRows = Number(session.validRows || 0) + 1;
+      } else if (prevStatus === 'VALID' && syncResult.status === 'ERROR') {
+        session.validRows = Math.max(0, Number(session.validRows || 0) - 1);
+        session.errorRows = Number(session.errorRows || 0) + 1;
+      }
+    }
+
+    // Re-trigger validation for this session asynchronously (full identity/supplier pass)
+    session.status = ImportSessionStatus.PROCESSING;
+    await this.sessionRepository.save(session);
+    await this.importQueue.add('validate-rows', {
+      sessionId: id,
+    });
 
     return savedRow;
   }
@@ -474,6 +503,7 @@ export class ImportsService {
         let resolvedCustomerId =
           importFormat === CUSTOMER_BUDGET_FORMAT ? undefined : customerId;
         let isNewlyCreatedCustomer = false;
+        let reusedCustomer: Customer | null = null;
 
         // Resolve or atomically create regular customer if staged as new
         if (!resolvedCustomerId && importFormat !== CUSTOMER_BUDGET_FORMAT && customerCode) {
@@ -482,6 +512,7 @@ export class ImportsService {
           });
           if (existingCustomer) {
             resolvedCustomerId = existingCustomer.id;
+            reusedCustomer = existingCustomer;
           } else {
             const nameToUse = customerName || `Khách hàng ${customerCode}`;
             const savedCustomer = await this.persistCustomerMaster(
@@ -522,6 +553,7 @@ export class ImportsService {
             // creates its own dossier, but matching phone/email reuses this
             // customer instead of creating a duplicate row.
             resolvedCustomerId = existingCustomer.id;
+            reusedCustomer = existingCustomer;
           } else {
             let generatedCode = `IMP-${id.slice(0, 8).toUpperCase()}`;
             let suffix = 1;
@@ -563,9 +595,17 @@ export class ImportsService {
             })
           : null;
 
+        const defaultRevenueRecognitionDate =
+          dossierFields.revenueRecognitionDate ||
+          dossierFields.endDate ||
+          dossierFields.startDate;
+
         // Map normalizedData directly to Dossier properties
         const dossierData = {
           ...dossierFields,
+          ...(defaultRevenueRecognitionDate
+            ? { revenueRecognitionDate: defaultRevenueRecognitionDate }
+            : {}),
           code: generateImportedDossierCode(dossierFields.name),
           organizationId,
           status: legacyTargetStatus,
@@ -840,19 +880,37 @@ export class ImportsService {
           }
         }
 
-        // Update shared customer contact details only for existing customers.
+        // Backfill missing contact fields only for reused existing customers without overwriting non-empty values.
         // Newly created customers already have their contact fields set at creation.
         if (resolvedCustomerId && !isNewlyCreatedCustomer && (phone || email || dateOfBirth)) {
-          const updateCustomerData: any = {};
-          if (phone) updateCustomerData.phone = phone;
-          if (email) updateCustomerData.email = email;
-          if (dateOfBirth) updateCustomerData.dateOfBirth = dateOfBirth;
+          const canLookupCustomer =
+            typeof transactionalEntityManager.findOne === 'function';
+          if (!reusedCustomer && canLookupCustomer) {
+            reusedCustomer = await transactionalEntityManager.findOne(Customer, {
+              where: { id: resolvedCustomerId, organizationId },
+            });
+          }
 
-          await transactionalEntityManager.update(
-            Customer,
-            { id: resolvedCustomerId, organizationId },
-            updateCustomerData,
-          );
+          if (reusedCustomer || !canLookupCustomer) {
+            const updateCustomerData: Record<string, any> = {};
+            if (phone && (!reusedCustomer || !String(reusedCustomer.phone || '').trim())) {
+              updateCustomerData.phone = phone;
+            }
+            if (email && (!reusedCustomer || !String(reusedCustomer.email || '').trim())) {
+              updateCustomerData.email = email;
+            }
+            if (dateOfBirth && (!reusedCustomer || !reusedCustomer.dateOfBirth)) {
+              updateCustomerData.dateOfBirth = dateOfBirth;
+            }
+
+            if (Object.keys(updateCustomerData).length > 0) {
+              await transactionalEntityManager.update(
+                Customer,
+                { id: resolvedCustomerId, organizationId },
+                updateCustomerData,
+              );
+            }
+          }
         }
 
         if (this.dossierWorkflowService && savedDossier) {
@@ -883,9 +941,9 @@ export class ImportsService {
         }
 
         const hasDuplicateWarning = Boolean(
-          row.normalizedData?.hasWarning ||
-            (row.normalizedData?.warnings &&
-              row.normalizedData.warnings.length > 0),
+          row.normalizedData?.warnings?.some(
+            (w: { type?: string }) => w?.type === 'DUPLICATE_ACTIVE_DOSSIER',
+          ),
         );
 
         const finalDossierId = savedDossier?.id || 'dossier-id';

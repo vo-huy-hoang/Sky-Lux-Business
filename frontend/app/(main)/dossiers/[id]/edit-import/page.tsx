@@ -33,6 +33,7 @@ export default function EditImportDossierPage() {
   const sidebarCollapsed = useUIStore((state) => state.sidebarCollapsed);
   const isOperator = useAuthStore((state) => state.isOperator());
   const isCeoAdmin = useAuthStore((state) => state.isExecutiveAdmin());
+  const isSales = useAuthStore((state) => state.isSales());
   const canOperate = isOperator || isCeoAdmin;
 
   // 1. Fetch Dossier Info
@@ -237,6 +238,7 @@ export default function EditImportDossierPage() {
       <EstimateBottomActionBar
         dossierStatus={dossier?.status}
         canOperate={canOperate}
+        isSales={isSales && !canOperate}
         lastSavedTime={lastSavedTime}
         isSaving={saveMutation.isPending}
         sidebarCollapsed={sidebarCollapsed}
@@ -248,6 +250,14 @@ export default function EditImportDossierPage() {
           );
           saveMutation.mutate({
             submitStatus: shouldResubmit ? EstimateStatus.SUBMITTED : undefined,
+            navigateBack: true,
+          });
+        }}
+        onSaveAndWorkflowSubmit={() => {
+          const workflowAction =
+            dossier?.status === 'NEED_CHANGES' ? 'RESUBMIT' : 'SUBMIT';
+          saveMutation.mutate({
+            workflowAction,
             navigateBack: true,
           });
         }}

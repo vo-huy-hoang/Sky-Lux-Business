@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { App } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { importsService } from '@/services/imports.service';
@@ -69,6 +69,34 @@ export function useImportFlow() {
     queryFn: ({ signal }) => importsService.getErrors(currentSessionId!, { page: 1, limit: 100 }, { signal }),
     enabled: !!currentSessionId && (session?.errorRows || 0) > 0,
   });
+
+  // Automatically invalidate & refetch preview/error queries when async validation transitions
+  // out of PROCESSING / UPLOADED to READY_FOR_REVIEW or another settled state.
+  const prevSessionStateRef = useRef<{ sessionId: string | null; status?: string }>({
+    sessionId: null,
+    status: undefined,
+  });
+
+  useEffect(() => {
+    const prev = prevSessionStateRef.current;
+    const nextStatus = session?.status;
+
+    if (
+      currentSessionId &&
+      prev.sessionId === currentSessionId &&
+      (prev.status === 'PROCESSING' || prev.status === 'UPLOADED') &&
+      nextStatus &&
+      nextStatus !== 'PROCESSING' &&
+      nextStatus !== 'UPLOADED'
+    ) {
+      queryClient.invalidateQueries({ queryKey: queryKeys.imports.all });
+    }
+
+    prevSessionStateRef.current = {
+      sessionId: currentSessionId,
+      status: nextStatus,
+    };
+  }, [currentSessionId, session?.status, queryClient]);
 
   // 4. Mutations
   const uploadMutation = useMutation({

@@ -270,6 +270,150 @@ describe('ImportsService', () => {
         sessionId: 'session-id',
       });
     });
+
+    it('normalizes DD/MM/YYYY schedule dates synchronously, clears MISSING_SCHEDULE_DATE warning, and propagates through confirm', async () => {
+      const mockSession = {
+        id: 'session-id',
+        organizationId: 'org-id',
+        errorRows: 0,
+        uploadedBy: 'user-id',
+      };
+      sessionRepository.findOne.mockResolvedValue(mockSession);
+
+      const mockRow: any = {
+        id: 'row-id',
+        sessionId: 'session-id',
+        rawData: {
+          'Tên hồ sơ': 'Tour Đà Nẵng 3N2Đ',
+          'Ngày bắt đầu': '',
+          'Ngày kết thúc': '',
+        },
+        normalizedData: {
+          name: 'Tour Đà Nẵng 3N2Đ',
+          warnings: [
+            {
+              type: 'MISSING_SCHEDULE_DATE',
+              message: 'Chưa trích xuất được ngày khởi hành',
+            },
+          ],
+          hasWarning: true,
+        },
+        status: 'VALID',
+      };
+      rowRepository.findOne.mockResolvedValue(mockRow);
+      rowRepository.save.mockImplementation(async (entity) => entity);
+
+      const savedRow = await service.updateRowStaging(
+        'org-id',
+        'session-id',
+        'row-id',
+        {
+          rawData: {
+            'Tên hồ sơ': 'Tour Đà Nẵng 3N2Đ',
+            'Ngày bắt đầu': '02/12/2026',
+            'Ngày kết thúc': '15/12/2026',
+          },
+        },
+      );
+
+      expect(savedRow.rawData['Ngày bắt đầu']).toBe('2026-12-02');
+      expect(savedRow.rawData['Ngày kết thúc']).toBe('2026-12-15');
+      expect(savedRow.status).toBe('VALID');
+      expect(savedRow.normalizedData?.startDate).toBe('2026-12-02');
+      expect(savedRow.normalizedData?.endDate).toBe('2026-12-15');
+      expect(savedRow.normalizedData?.warnings).toEqual([]);
+      expect(savedRow.normalizedData?.hasWarning).toBe(false);
+
+      // Confirm persists edited dates and revenueRecognitionDate onto created dossier
+      rowRepository.find.mockResolvedValue([{ ...savedRow, status: 'VALID' }]);
+      dossierRepository.create.mockImplementation((data) => data);
+      await service.confirm('org-id', 'session-id');
+
+      expect(dossierRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          startDate: '2026-12-02',
+          endDate: '2026-12-15',
+          revenueRecognitionDate: '2026-12-15',
+        }),
+      );
+    });
+
+    it('keeps MISSING_SCHEDULE_DATE warning when endDate is provided without startDate and respects template mappingConfig', async () => {
+      const mockSession: any = {
+        id: 'session-mapped',
+        organizationId: 'org-id',
+        errorRows: 1,
+        validRows: 0,
+        template: {
+          mappingConfig: {
+            nameColumn: 'Tour Title',
+            startDateColumn: 'Departure',
+            endDateColumn: 'Return',
+          },
+        },
+      };
+      sessionRepository.findOne.mockResolvedValue(mockSession);
+
+      const mockRow: any = {
+        id: 'row-mapped',
+        sessionId: 'session-mapped',
+        rawData: {},
+        normalizedData: {
+          name: 'Mapped Tour',
+          warnings: [],
+          hasWarning: false,
+        },
+        status: 'ERROR',
+      };
+      rowRepository.findOne.mockResolvedValue(mockRow);
+      rowRepository.save.mockImplementation(async (entity) => entity);
+
+      const savedRow = await service.updateRowStaging(
+        'org-id',
+        'session-mapped',
+        'row-mapped',
+        {
+          rawData: {
+            'Tour Title': 'Tour Phú Quốc',
+            Departure: '',
+            Return: '15/12/2026',
+          },
+        },
+      );
+
+      expect(savedRow.rawData.Return).toBe('2026-12-15');
+      expect(savedRow.status).toBe('VALID');
+      expect(savedRow.normalizedData?.endDate).toBe('2026-12-15');
+      expect(savedRow.normalizedData?.hasWarning).toBe(true);
+      expect(savedRow.normalizedData?.warnings).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ type: 'MISSING_SCHEDULE_DATE' }),
+        ]),
+      );
+      // Session delta counters updated synchronously
+      expect(mockSession.errorRows).toBe(0);
+      expect(mockSession.validRows).toBe(1);
+    });
+
+    it('rejects staging update when endDate is earlier than startDate', async () => {
+      const mockSession = { id: 'session-id', organizationId: 'org-id' };
+      sessionRepository.findOne.mockResolvedValue(mockSession);
+      rowRepository.findOne.mockResolvedValue({
+        id: 'row-id',
+        sessionId: 'session-id',
+        rawData: {},
+        status: 'VALID',
+      });
+
+      await expect(
+        service.updateRowStaging('org-id', 'session-id', 'row-id', {
+          rawData: {
+            'Ngày bắt đầu': '15/12/2026',
+            'Ngày kết thúc': '02/12/2026',
+          },
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
   });
 
   describe('confirm', () => {
@@ -521,6 +665,110 @@ describe('ImportsService', () => {
 
       expect(dossierRepository.create).toHaveBeenCalledWith(
         expect.objectContaining({ customerId: 'existing-customer' }),
+      );
+      expect(transactionManager.update).not.toHaveBeenCalled();
+    });
+
+    it('should not overwrite existing non-empty phone, email, or dateOfBirth when reusing a shared customer, while backfilling only empty fields and snapshotting Dossier.customerName', async () => {
+      const mockSession = {
+        id: 'session-non-destructive-reuse',
+        organizationId: 'org-id',
+        errorRows: 0,
+        uploadedBy: 'user-id',
+      };
+      sessionRepository.findOne.mockResolvedValue(mockSession);
+      rowRepository.find.mockResolvedValue([
+        {
+          id: 'row-1',
+          sessionId: 'session-non-destructive-reuse',
+          status: 'VALID',
+          normalizedData: {
+            code: 'D-SATGURU-1',
+            name: 'SATGURU Tour 1',
+            importFormat: CUSTOMER_BUDGET_FORMAT,
+            customerName: 'Ms. Priya (SATGURU)',
+            phone: '0901234567',
+            email: 'booking@satguru.com',
+            dateOfBirth: '1995-05-05',
+          },
+        },
+        {
+          id: 'row-2',
+          sessionId: 'session-non-destructive-reuse',
+          status: 'VALID',
+          normalizedData: {
+            code: 'D-SATGURU-2',
+            name: 'SATGURU Tour 2',
+            importFormat: CUSTOMER_BUDGET_FORMAT,
+            customerName: 'Mr. Raj (SATGURU)',
+            phone: '0911222333',
+            email: 'ops@partner.com',
+            dateOfBirth: '1992-03-04',
+          },
+        },
+      ]);
+      dossierRepository.create.mockImplementation((data) => data);
+
+      const transactionManager = {
+        find: jest
+          .fn()
+          .mockResolvedValueOnce([
+            {
+              id: 'existing-satguru',
+              organizationId: 'org-id',
+              displayName: 'SATGURU Travel',
+              phone: '02439998888',
+              email: 'booking@satguru.com',
+              dateOfBirth: '1990-01-01',
+            },
+          ])
+          .mockResolvedValueOnce([
+            {
+              id: 'existing-partner-empty-phone',
+              organizationId: 'org-id',
+              displayName: 'Partner Agency',
+              phone: null,
+              email: 'ops@partner.com',
+              dateOfBirth: null,
+            },
+          ]),
+        create: jest.fn(),
+        save: jest.fn().mockImplementation((_entity, data) => data),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+      };
+      dataSource.transaction.mockImplementationOnce((callback: any) =>
+        callback(transactionManager),
+      );
+
+      await service.confirm('org-id', 'session-non-destructive-reuse');
+
+      // Row 1: existing customer already had phone, email, dateOfBirth -> NO update call for existing-satguru
+      expect(transactionManager.update).not.toHaveBeenCalledWith(
+        Customer,
+        { id: 'existing-satguru', organizationId: 'org-id' },
+        expect.anything(),
+      );
+      expect(dossierRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customerId: 'existing-satguru',
+          customerName: 'Ms. Priya (SATGURU)',
+        }),
+      );
+
+      // Row 2: existing customer had null phone and null dateOfBirth -> backfills ONLY empty fields, never email or displayName
+      expect(transactionManager.update).toHaveBeenCalledWith(
+        Customer,
+        { id: 'existing-partner-empty-phone', organizationId: 'org-id' },
+        {
+          phone: '0911222333',
+          dateOfBirth: '1992-03-04',
+        },
+      );
+      expect(dossierRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customerId: 'existing-partner-empty-phone',
+          customerName: 'Mr. Raj (SATGURU)',
+        }),
       );
     });
 

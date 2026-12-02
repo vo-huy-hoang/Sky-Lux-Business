@@ -1,8 +1,15 @@
 import '@testing-library/jest-dom';
 import React from 'react';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { ImportConfirmedResult } from '@/app/(main)/imports/components/ImportConfirmedResult';
 import { ConfirmImportResponse, ImportSession } from '@/types/import';
+
+const mockSubmit = jest.fn();
+jest.mock('@/services/workflow.service', () => ({
+  workflowService: {
+    submit: (...args: any[]) => mockSubmit(...args),
+  },
+}));
 
 const mockPush = jest.fn();
 jest.mock('next/navigation', () => ({
@@ -195,5 +202,117 @@ describe('Ticket 02: ImportConfirmedResult Actionable Success Hub', () => {
     const resetBtn = screen.getByText('Import file khác');
     fireEvent.click(resetBtn);
     expect(mockOnResetSession).toHaveBeenCalled();
+  });
+
+  it('submits a newly created single DRAFT dossier directly via "Gửi điều hành duyệt" and shows submitted tag', async () => {
+    mockSubmit.mockResolvedValue({ data: { id: 'dossier-abc-123', status: 'SUBMITTED' } });
+    const singleTourResult: ConfirmImportResponse = {
+      message: 'Import hoàn tất',
+      importedRowsCount: 15,
+      createdDossiers: [
+        {
+          dossierId: 'dossier-abc-123',
+          code: 'DOS-2026-TOUR01',
+          customerName: 'Công ty Cổ phần Alpha',
+          totalRevenue: 150000000,
+          totalCost: 110000000,
+          hasDuplicateWarning: false,
+        },
+      ],
+    };
+
+    render(
+      <ImportConfirmedResult
+        confirmedResult={singleTourResult}
+        onResetSession={mockOnResetSession}
+      />,
+    );
+
+    const submitBtn = screen.getByRole('button', { name: /Gửi điều hành duyệt/i });
+    expect(submitBtn).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(submitBtn);
+    });
+
+    await waitFor(() => {
+      expect(mockSubmit).toHaveBeenCalledWith('dossier-abc-123');
+      expect(screen.getByText('Đã gửi điều hành duyệt')).toBeInTheDocument();
+    });
+  });
+
+  it('supports per-row "Gửi điều hành duyệt" in multi-tour table when created in DRAFT', async () => {
+    mockSubmit.mockResolvedValue({ data: { id: 'tour-1', status: 'SUBMITTED' } });
+    const multiTourResult: ConfirmImportResponse = {
+      message: 'Import hoàn tất',
+      importedRowsCount: 25,
+      createdDossiers: [
+        {
+          dossierId: 'tour-1',
+          code: 'DOS-2026-MULTI-01',
+          customerName: 'Khách hàng 1',
+          totalRevenue: 50000000,
+          totalCost: 35000000,
+          hasDuplicateWarning: false,
+        },
+        {
+          dossierId: 'tour-2',
+          code: 'DOS-2026-MULTI-02',
+          customerName: 'Khách hàng 2',
+          totalRevenue: 75000000,
+          totalCost: 55000000,
+          hasDuplicateWarning: false,
+        },
+      ],
+    };
+
+    render(
+      <ImportConfirmedResult
+        confirmedResult={multiTourResult}
+        onResetSession={mockOnResetSession}
+      />,
+    );
+
+    const submitButtons = screen.getAllByRole('button', { name: /Gửi điều hành duyệt/i });
+    expect(submitButtons).toHaveLength(2);
+
+    await act(async () => {
+      fireEvent.click(submitButtons[0]);
+    });
+
+    await waitFor(() => {
+      expect(mockSubmit).toHaveBeenCalledWith('tour-1');
+      expect(screen.getByText('Đã gửi điều hành duyệt')).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: /Gửi điều hành duyệt/i })).toHaveLength(1);
+    });
+  });
+
+  it('hides "Gửi điều hành duyệt" when confirmedResult is already sentToOperations or underReview', () => {
+    const submittedResult: ConfirmImportResponse = {
+      message: 'Import hoàn tất',
+      importedRowsCount: 5,
+      sentToOperations: true,
+      createdDossiers: [
+        {
+          dossierId: 'dossier-sent-1',
+          code: 'DOS-2026-SENT',
+          customerName: 'Khách hàng Sent',
+          totalRevenue: 50000000,
+          totalCost: 30000000,
+          hasDuplicateWarning: false,
+        },
+      ],
+    };
+
+    render(
+      <ImportConfirmedResult
+        confirmedResult={submittedResult}
+        onResetSession={mockOnResetSession}
+      />,
+    );
+
+    expect(
+      screen.queryByRole('button', { name: /Gửi điều hành duyệt/i }),
+    ).not.toBeInTheDocument();
   });
 });
