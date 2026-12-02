@@ -29,9 +29,22 @@ import {
   AuditEntityType,
 } from '../audit-logs/audit-event.constants';
 
+export interface CustomerSummaryMetrics {
+  total: number;
+  active: number;
+  business: number;
+  individual: number;
+}
+
 type CustomerListItem = Customer & {
   customerIds: string[];
   dossierCount: number;
+};
+
+export type PaginatedCustomersResult = PaginatedResponse<CustomerListItem> & {
+  meta: PaginatedResponse['meta'] & {
+    summary?: CustomerSummaryMetrics;
+  };
 };
 
 @Injectable()
@@ -57,7 +70,7 @@ export class CustomersService {
     organizationId: string,
     queryDto: QueryCustomerDto,
     user?: CurrentUserPayload,
-  ): Promise<PaginatedResponse<CustomerListItem>> {
+  ): Promise<PaginatedCustomersResult> {
     const { page, limit, search, customerType, status } = queryDto;
     const queryBuilder = this.customerRepository
       .createQueryBuilder('customer')

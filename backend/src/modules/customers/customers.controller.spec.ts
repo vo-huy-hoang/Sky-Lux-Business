@@ -284,19 +284,25 @@ describe('CustomersController', () => {
   });
 
   describe('read permission checks across customer endpoints', () => {
-    const readOnlyUser = {
+    const readOnlyUser: CurrentUserPayload = {
       id: 'viewer-1',
       organizationId: 'org-uuid',
+      employeeCode: 'ACC-01',
+      fullName: 'Read Only Accountant',
+      email: 'accountant@skylux.vn',
       roles: ['ACCOUNTANT'],
       permissions: ['customer.view.all'],
-    } as CurrentUserPayload;
+    };
 
-    const unauthorizedUser = {
+    const unauthorizedUser: CurrentUserPayload = {
       id: 'unauth-1',
       organizationId: 'org-uuid',
+      employeeCode: 'VIEW-01',
+      fullName: 'Unauthorized Viewer',
+      email: 'viewer@skylux.vn',
       roles: ['VIEWER'],
       permissions: [],
-    } as CurrentUserPayload;
+    };
 
     it('allows users with customer.view.all (without customer.manage) on all GET endpoints', async () => {
       mockCustomersService.findAll.mockResolvedValue({ data: [], meta: { total: 0 } });
