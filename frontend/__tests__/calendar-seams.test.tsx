@@ -1,6 +1,7 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import dayjs from 'dayjs';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   resolveSegment,
   SEGMENT_CONFIGS,
@@ -8,12 +9,33 @@ import {
   WeekRow,
   WeekEventSpan,
 } from '@/app/main/tasks/components/calendar/calendar-types';
+import {
+  buildMonthWeeksMatrix,
+  doesDossierOverlapRange,
+  getCalendarVisibleRange,
+  projectCalendarSchedule,
+  projectDaySchedule,
+  projectWeekSchedule,
+} from '@/app/main/tasks/components/calendar/calendar-projection';
+import CeoCalendarView from '@/app/main/tasks/components/CeoCalendarView';
 import CalendarHeaderToolbar from '@/app/main/tasks/components/calendar/CalendarHeaderToolbar';
 import CalendarLegendBar from '@/app/main/tasks/components/calendar/CalendarLegendBar';
 import CalendarMonthGrid from '@/app/main/tasks/components/calendar/CalendarMonthGrid';
 import CalendarWeekGrid from '@/app/main/tasks/components/calendar/CalendarWeekGrid';
 import CalendarDayGrid from '@/app/main/tasks/components/calendar/CalendarDayGrid';
 import { DossierItem } from '@/types/dossier';
+import { dossiersService } from '@/services/dossiers.service';
+
+const mockPush = jest.fn();
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: mockPush }),
+}));
+
+jest.mock('@/services/dossiers.service', () => ({
+  dossiersService: {
+    getDossiers: jest.fn(),
+  },
+}));
 
 describe('Calendar Architecture Seams', () => {
   describe('calendar-types: resolveSegment', () => {
@@ -173,11 +195,12 @@ describe('Calendar Architecture Seams', () => {
     it('renders 7 day columns and handles empty state vs active dossier', () => {
       const onOpenDossier = jest.fn();
       const currentDate = dayjs('2026-10-05');
-      const lockedDossiers: DossierItem[] = [
+      const dossiers: DossierItem[] = [
         {
           id: 'dos-1',
           code: 'D1',
           name: 'Tour Hà Giang',
+          status: 'LOCKED',
           startDate: '2026-10-05',
           endDate: '2026-10-07',
           customer: { displayName: 'Khách VIP' },
@@ -187,7 +210,7 @@ describe('Calendar Architecture Seams', () => {
       render(
         <CalendarWeekGrid
           currentDate={currentDate}
-          lockedDossiers={lockedDossiers}
+          dossiers={dossiers}
           onOpenDossier={onOpenDossier}
         />,
       );
@@ -206,7 +229,7 @@ describe('Calendar Architecture Seams', () => {
       render(
         <CalendarDayGrid
           currentDate={dayjs('2026-10-05')}
-          lockedDossiers={[]}
+          dossiers={[]}
           onOpenDossier={jest.fn()}
         />,
       );
@@ -218,11 +241,12 @@ describe('Calendar Architecture Seams', () => {
 
     it('renders dossier cards with customer name and lock status when active', () => {
       const onOpenDossier = jest.fn();
-      const lockedDossiers: DossierItem[] = [
+      const dossiers: DossierItem[] = [
         {
           id: 'dos-2',
           code: 'DS-2026',
           name: 'Tour Phú Quốc 3N2D',
+          status: 'LOCKED',
           startDate: '2026-10-05',
           endDate: '2026-10-07',
           customer: { displayName: 'Chị Lan' },
@@ -232,7 +256,7 @@ describe('Calendar Architecture Seams', () => {
       render(
         <CalendarDayGrid
           currentDate={dayjs('2026-10-05')}
-          lockedDossiers={lockedDossiers}
+          dossiers={dossiers}
           onOpenDossier={onOpenDossier}
         />,
       );
@@ -244,6 +268,190 @@ describe('Calendar Architecture Seams', () => {
 
       fireEvent.click(screen.getByText('Chị Lan'));
       expect(onOpenDossier).toHaveBeenCalledWith('dos-2');
+    });
+
+    it('distinguishes COMPLETED (Hoàn tất) vs LOCKED (Đã khóa) status badges cleanly', () => {
+      const mixedDossiers: DossierItem[] = [
+        {
+          id: 'dos-comp',
+          code: 'DS-COMP',
+          name: 'Tour Đà Nẵng Hoàn Tất',
+          status: 'COMPLETED',
+          startDate: '2026-10-05',
+          endDate: '2026-10-07',
+          customer: { displayName: 'Khách Hoàn Tất' },
+        } as any,
+        {
+          id: 'dos-lock',
+          code: 'DS-LOCK',
+          name: 'Tour SaPa Đã Khóa',
+          status: 'LOCKED',
+          startDate: '2026-10-05',
+          endDate: '2026-10-06',
+          customer: { displayName: 'Khách Đã Khóa' },
+        } as any,
+      ];
+
+      render(
+        <CalendarDayGrid
+          currentDate={dayjs('2026-10-05')}
+          dossiers={mixedDossiers}
+          onOpenDossier={jest.fn()}
+        />,
+      );
+
+      expect(screen.getByText('Hoàn tất')).toBeInTheDocument();
+      expect(screen.getByText('Đã khóa')).toBeInTheDocument();
+    });
+  });
+
+  describe('calendar-projection pure module', () => {
+    it('projects overlapping COMPLETED and LOCKED dossiers across Month/Week/Day views and isolates unscheduled records', () => {
+      const decDate = dayjs('2026-12-10');
+      const weeks = buildMonthWeeksMatrix(decDate, '2026-12-10');
+      const visibleRange = getCalendarVisibleRange(decDate, 'MONTH');
+
+      expect(visibleRange.scheduleFrom).toBe('2026-11-30');
+      expect(visibleRange.scheduleTo).toBe('2027-01-03');
+
+      const dossiers: DossierItem[] = [
+        {
+          id: 'dos-completed',
+          code: 'HS-COMP',
+          name: 'Tour Hoàn Tất Tháng 12',
+          status: 'COMPLETED',
+          startDate: '2026-12-08',
+          endDate: '2026-12-12',
+          customer: { displayName: 'Công Ty A' },
+        } as any,
+        {
+          id: 'dos-locked',
+          code: 'HS-LOCK',
+          name: 'Tour Đã Khóa Vắt Qua Ngày',
+          status: 'LOCKED',
+          startDate: '2026-12-10',
+          endDate: '2026-12-14',
+          customerName: 'Công Ty B',
+        } as any,
+        {
+          id: 'dos-unscheduled',
+          code: 'HS-NODATE',
+          name: 'Tour Chưa Có Ngày',
+          status: 'COMPLETED',
+          startDate: undefined,
+          customerName: 'Công Ty C',
+        } as any,
+      ];
+
+      expect(doesDossierOverlapRange(dossiers[0], '2026-12-10', '2026-12-10')).toBe(true);
+      expect(doesDossierOverlapRange(dossiers[2], '2026-12-01', '2026-12-31')).toBe(false);
+
+      const projection = projectCalendarSchedule(dossiers, weeks);
+      expect(projection.unscheduledDossiers.map((d) => d.id)).toEqual(['dos-unscheduled']);
+
+      const dec10Day = projectDaySchedule(dossiers, decDate);
+      expect(dec10Day.map((d) => d.id)).toEqual(['dos-completed', 'dos-locked']);
+
+      const weekCols = projectWeekSchedule(dossiers, decDate, '2026-12-10');
+      expect(weekCols).toHaveLength(7);
+      const thursdayCol = weekCols.find((c) => c.dayStr === '2026-12-10');
+      expect(thursdayCol?.dossiers.map((d) => d.id)).toEqual([
+        'dos-completed',
+        'dos-locked',
+      ]);
+    });
+  });
+
+  describe('CeoCalendarView Executive Schedule Integration', () => {
+    it('fetches paginated COMPLETED & LOCKED dossiers for the visible window and surfaces unscheduled warning banner with direct links', async () => {
+      const qc = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const todayStr = dayjs().format('YYYY-MM-DD');
+
+      (dossiersService.getDossiers as jest.Mock).mockImplementation(async (params: any) => {
+        if (params.unscheduledOnly) {
+          return {
+            data: [
+              {
+                id: 'missing-date-1',
+                code: 'HS-MISSING-01',
+                name: 'Tour Hoàn Tất Thiếu Ngày',
+                status: 'COMPLETED',
+                customerName: 'Khách Thiếu Ngày',
+              },
+            ],
+            meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+          };
+        }
+
+        if (params.page === 1) {
+          return {
+            data: [
+              {
+                id: 'sched-page-1',
+                code: 'HS-SCHED-01',
+                name: 'Tour Page 1',
+                status: 'COMPLETED',
+                startDate: todayStr,
+                endDate: todayStr,
+                customer: { displayName: 'Khách Page 1' },
+              },
+            ],
+            meta: { page: 1, pageSize: 100, total: 2, totalPages: 2 },
+          };
+        }
+
+        return {
+          data: [
+            {
+              id: 'sched-page-2',
+              code: 'HS-SCHED-02',
+              name: 'Tour Page 2',
+              status: 'LOCKED',
+              startDate: todayStr,
+              endDate: todayStr,
+              customer: { displayName: 'Khách Page 2' },
+            },
+          ],
+          meta: { page: 2, pageSize: 100, total: 2, totalPages: 2 },
+        };
+      });
+
+      render(
+        <QueryClientProvider client={qc}>
+          <CeoCalendarView />
+        </QueryClientProvider>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('Khách Page 1')).toBeInTheDocument();
+        expect(screen.getByText('Khách Page 2')).toBeInTheDocument();
+      });
+
+      expect(
+        screen.getByText(/Hồ sơ chưa có ngày khởi hành \(1\)/i),
+      ).toBeInTheDocument();
+      const missingLink = screen.getByRole('link', { name: /HS-MISSING-01/i });
+      expect(missingLink).toHaveAttribute('href', '/dossiers/missing-date-1');
+
+      expect(dossiersService.getDossiers).toHaveBeenCalledWith(
+        expect.objectContaining({
+          statuses: ['COMPLETED', 'LOCKED'],
+          page: 1,
+          limit: 100,
+          scheduleFrom: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+          scheduleTo: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        }),
+        expect.any(Object),
+      );
+      expect(dossiersService.getDossiers).toHaveBeenCalledWith(
+        expect.objectContaining({
+          statuses: ['COMPLETED', 'LOCKED'],
+          unscheduledOnly: true,
+        }),
+        expect.any(Object),
+      );
     });
   });
 });

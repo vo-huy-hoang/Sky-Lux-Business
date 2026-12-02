@@ -1,12 +1,15 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { QueryClientContext } from '@tanstack/react-query';
 import {
   Alert,
+  App,
   Button,
   Card,
   Col,
+  message as staticMessage,
   Result,
   Row,
   Space,
@@ -20,6 +23,7 @@ import {
   CheckCircleOutlined,
   CopyOutlined,
   FileAddOutlined,
+  SendOutlined,
   UnorderedListOutlined,
   UserOutlined,
   WarningOutlined,
@@ -29,6 +33,9 @@ import {
   CreatedDossierMetadata,
   ImportSession,
 } from '@/types/import';
+import { workflowService } from '@/services/workflow.service';
+import { queryKeys } from '@/lib/query-keys';
+import { useAuthStore } from '@/lib/stores/auth-store';
 
 const { Text, Title } = Typography;
 
@@ -44,7 +51,80 @@ export function ImportConfirmedResult({
   onResetSession,
 }: ImportConfirmedResultProps) {
   const router = useRouter();
+  const queryClient = useContext(QueryClientContext);
+  const { message: appMessage } = App.useApp();
+  const messageApi =
+    appMessage && typeof appMessage.success === 'function'
+      ? appMessage
+      : staticMessage;
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [submittingIds, setSubmittingIds] = useState<Record<string, boolean>>({});
+  const [submittedIds, setSubmittedIds] = useState<Record<string, boolean>>({});
+
+  const authUser = useAuthStore((state) => state.user);
+  const isSales = useAuthStore((state) => state.isSales());
+  const isDraftCreated =
+    !confirmedResult?.sentToOperations &&
+    !confirmedResult?.underReview &&
+    (!authUser || isSales);
+
+  const renderDraftSubmitAction = (dossierId: string, size: 'small' | 'large') => {
+    if (!isDraftCreated) return null;
+    if (submittedIds[dossierId]) {
+      return (
+        <Tag
+          icon={<CheckCircleOutlined />}
+          className={
+            size === 'large'
+              ? 'm-0 px-3.5 py-1.5 text-sm font-semibold rounded-lg border border-[var(--color-success-border)] bg-[var(--color-success-soft)] text-[var(--color-success)] inline-flex items-center gap-1.5'
+              : 'm-0 px-2.5 py-0.5 text-xs font-medium rounded-md border border-[var(--color-success-border)] bg-[var(--color-success-soft)] text-[var(--color-success)] inline-flex items-center gap-1'
+          }
+        >
+          Đã gửi điều hành duyệt
+        </Tag>
+      );
+    }
+    return (
+      <Button
+        type="primary"
+        size={size}
+        icon={<SendOutlined />}
+        loading={Boolean(submittingIds[dossierId])}
+        className={
+          size === 'large'
+            ? 'skylux-primary-button w-full sm:w-auto text-base font-semibold px-6 py-2 h-auto'
+            : 'skylux-primary-button'
+        }
+        onClick={() => handleSubmitDossier(dossierId)}
+      >
+        Gửi điều hành duyệt
+      </Button>
+    );
+  };
+
+  const handleSubmitDossier = async (dossierId: string) => {
+    if (!dossierId || submittingIds[dossierId] || submittedIds[dossierId]) return;
+    setSubmittingIds((prev) => ({ ...prev, [dossierId]: true }));
+    try {
+      await workflowService.submit(dossierId);
+      setSubmittedIds((prev) => ({ ...prev, [dossierId]: true }));
+      messageApi.success('Đã gửi điều hành duyệt hồ sơ thành công!');
+      if (queryClient) {
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.dossiers.detail(dossierId),
+        });
+        queryClient.invalidateQueries({ queryKey: queryKeys.dossiers.all });
+        queryClient.invalidateQueries({ queryKey: queryKeys.approvals.all });
+        queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.all });
+      }
+    } catch (err: any) {
+      messageApi.error(
+        err?.message || 'Không thể gửi duyệt hồ sơ. Vui lòng thử lại.',
+      );
+    } finally {
+      setSubmittingIds((prev) => ({ ...prev, [dossierId]: false }));
+    }
+  };
 
   const handleCopyCode = async (code: string) => {
     try {
@@ -148,15 +228,26 @@ export function ImportConfirmedResult({
       title: 'Thao tác',
       key: 'actions',
       render: (_: unknown, record: CreatedDossierMetadata) => (
-        <Button
-          type="primary"
-          size="small"
-          className="skylux-primary-button"
-          icon={<ArrowRightOutlined />}
-          onClick={() => router.push(`/dossiers/${record.dossierId}`)}
-        >
-          Vào xem Tour
-        </Button>
+        <Space size="small" wrap>
+          {renderDraftSubmitAction(record.dossierId, 'small')}
+          <Button
+            type={
+              isDraftCreated && !submittedIds[record.dossierId]
+                ? 'default'
+                : 'primary'
+            }
+            size="small"
+            className={
+              isDraftCreated && !submittedIds[record.dossierId]
+                ? 'border-[var(--color-border)] text-[var(--color-text)]'
+                : 'skylux-primary-button'
+            }
+            icon={<ArrowRightOutlined />}
+            onClick={() => router.push(`/dossiers/${record.dossierId}`)}
+          >
+            Vào xem Tour
+          </Button>
+        </Space>
       ),
     },
   ];
@@ -252,17 +343,29 @@ export function ImportConfirmedResult({
             </div>
           </div>
 
-          {/* Primary High-Visibility Deep Link Action Button */}
+          {/* Primary High-Visibility Deep Link & Direct Submit Actions */}
           <div className="mt-6 pt-4 border-t border-[var(--color-border)] flex flex-col sm:flex-row items-center justify-between gap-3">
-            <Button
-              type="primary"
-              size="large"
-              icon={<ArrowRightOutlined />}
-              className="skylux-primary-button w-full sm:w-auto text-base font-semibold px-6 py-2 h-auto"
-              onClick={() => router.push(`/dossiers/${singleDossier.dossierId}`)}
-            >
-              Vào xem & gửi duyệt Tour ngay: {singleDossier.code}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+              {renderDraftSubmitAction(singleDossier.dossierId, 'large')}
+
+              <Button
+                type={
+                  isDraftCreated && !submittedIds[singleDossier.dossierId]
+                    ? 'default'
+                    : 'primary'
+                }
+                size="large"
+                icon={<ArrowRightOutlined />}
+                className={
+                  isDraftCreated && !submittedIds[singleDossier.dossierId]
+                    ? 'w-full sm:w-auto text-sm font-semibold px-5 py-2 h-auto border-[var(--color-border)] text-[var(--color-text)]'
+                    : 'skylux-primary-button w-full sm:w-auto text-base font-semibold px-6 py-2 h-auto'
+                }
+                onClick={() => router.push(`/dossiers/${singleDossier.dossierId}`)}
+              >
+                Vào xem & gửi duyệt Tour ngay: {singleDossier.code}
+              </Button>
+            </div>
 
             <Space wrap>
               <Button

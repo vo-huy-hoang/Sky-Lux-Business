@@ -45,11 +45,19 @@ import {
   CUSTOMER_BUDGET_FORMAT,
   CustomerBudgetLine,
 } from './customer-budget.parser';
+import { normalizeAndValidateStagingRowSync } from './staging-row-validator';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import {
   AuditAction,
   AuditEntityType,
 } from '../audit-logs/audit-event.constants';
+import { DossierWorkflowService } from '../approvals/dossier-workflow.service';
+import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
+import {
+  calculateWorkbookGrossAmount,
+  parseVatRate,
+  toFiniteNumber,
+} from '../../common/utils/estimate-valuation.util';
 
 function formatVnd(amount?: number): string {
   if (amount === undefined || amount === null) return '0 đ';
@@ -61,10 +69,7 @@ function calculateLinesGrossTotal(lines?: any[]): number {
   return lines.reduce(
     (sum: number, line: any) =>
       sum +
-      Number(line.quantity || 1) *
-        Number(line.multiplier || 1) *
-        Number(line.unitPrice || 0) *
-        (1 + Number(line.vatRate || 0) / 100),
+      calculateWorkbookGrossAmount(line) * (1 + parseVatRate(line.vatRate) / 100),
     0,
   );
 }
@@ -136,6 +141,8 @@ export class ImportsService {
     private readonly auditLogsService: AuditLogsService,
     @Optional()
     private readonly storageService?: StorageService,
+    @Optional()
+    private readonly dossierWorkflowService?: DossierWorkflowService,
   ) {
     // Ensure upload directory exists
     if (!fs.existsSync(this.uploadDir)) {
@@ -308,8 +315,8 @@ export class ImportsService {
     rowId: string,
     updateRowDto: UpdateImportRowDto,
   ) {
-    // Verify session ownership
-    await this.findOne(organizationId, id);
+    // Verify session ownership and load template mappingConfig
+    const session = await this.findOne(organizationId, id);
 
     const row = await this.rowRepository.findOne({
       where: { id: rowId, sessionId: id },
@@ -321,13 +328,41 @@ export class ImportsService {
       );
     }
 
-    // Update rawData and set status to PENDING for re-validation
-    row.rawData = updateRowDto.rawData;
-    row.status = 'PENDING';
+    const prevStatus = row.status;
+    const syncResult = normalizeAndValidateStagingRowSync({
+      incomingRawData: updateRowDto.rawData,
+      existingNormalizedData: row.normalizedData,
+      mappingConfig: session.template?.mappingConfig,
+    });
+
+    row.rawData = syncResult.rawData;
+    if (syncResult.normalizedData !== null) {
+      row.normalizedData = syncResult.normalizedData;
+    }
+    row.status = syncResult.status;
+
     const savedRow = await this.rowRepository.save(row);
 
-    // Re-trigger validation for this session asynchronously
-    await this.validateSession(organizationId, id);
+    // Keep session row counters immediately consistent before background re-validation completes
+    if (
+      prevStatus !== syncResult.status &&
+      (syncResult.status === 'VALID' || syncResult.status === 'ERROR')
+    ) {
+      if (prevStatus === 'ERROR' && syncResult.status === 'VALID') {
+        session.errorRows = Math.max(0, Number(session.errorRows || 0) - 1);
+        session.validRows = Number(session.validRows || 0) + 1;
+      } else if (prevStatus === 'VALID' && syncResult.status === 'ERROR') {
+        session.validRows = Math.max(0, Number(session.validRows || 0) - 1);
+        session.errorRows = Number(session.errorRows || 0) + 1;
+      }
+    }
+
+    // Re-trigger validation for this session asynchronously (full identity/supplier pass)
+    session.status = ImportSessionStatus.PROCESSING;
+    await this.sessionRepository.save(session);
+    await this.importQueue.add('validate-rows', {
+      sessionId: id,
+    });
 
     return savedRow;
   }
@@ -377,9 +412,39 @@ export class ImportsService {
     organizationId: string,
     id: string,
     actorUserId?: string,
-    importedDossierStatus = DossierStatus.DRAFT,
+    userOrStatus: CurrentUserPayload | DossierStatus = DossierStatus.DRAFT,
   ) {
     const session = await this.findOne(organizationId, id);
+
+    const userPayload: CurrentUserPayload =
+      typeof userOrStatus === 'object' && userOrStatus !== null
+        ? userOrStatus
+        : ({
+            id: actorUserId ?? session.uploadedBy ?? 'system-import',
+            organizationId,
+            employeeCode: '',
+            fullName: 'Import Actor',
+            email: '',
+            roles:
+              userOrStatus === DossierStatus.IN_REVIEW
+                ? ['CEO_ADMIN']
+                : userOrStatus === DossierStatus.SUBMITTED
+                  ? ['OPERATOR']
+                  : ['SALES'],
+            permissions: [],
+          } as CurrentUserPayload);
+
+    const legacyTargetStatus: DossierStatus =
+      typeof userOrStatus === 'string'
+        ? userOrStatus
+        : userPayload.roles.includes('CEO_ADMIN') ||
+            userPayload.roles.includes('SUPER_ADMIN')
+          ? DossierStatus.IN_REVIEW
+          : userPayload.roles.includes('OPERATOR')
+            ? DossierStatus.SUBMITTED
+            : DossierStatus.DRAFT;
+
+    let activeImportStatus: DossierStatus = legacyTargetStatus;
 
     // Reject if session contains error rows
     if (session.errorRows > 0) {
@@ -438,6 +503,7 @@ export class ImportsService {
         let resolvedCustomerId =
           importFormat === CUSTOMER_BUDGET_FORMAT ? undefined : customerId;
         let isNewlyCreatedCustomer = false;
+        let reusedCustomer: Customer | null = null;
 
         // Resolve or atomically create regular customer if staged as new
         if (!resolvedCustomerId && importFormat !== CUSTOMER_BUDGET_FORMAT && customerCode) {
@@ -446,6 +512,7 @@ export class ImportsService {
           });
           if (existingCustomer) {
             resolvedCustomerId = existingCustomer.id;
+            reusedCustomer = existingCustomer;
           } else {
             const nameToUse = customerName || `Khách hàng ${customerCode}`;
             const savedCustomer = await this.persistCustomerMaster(
@@ -486,6 +553,7 @@ export class ImportsService {
             // creates its own dossier, but matching phone/email reuses this
             // customer instead of creating a duplicate row.
             resolvedCustomerId = existingCustomer.id;
+            reusedCustomer = existingCustomer;
           } else {
             let generatedCode = `IMP-${id.slice(0, 8).toUpperCase()}`;
             let suffix = 1;
@@ -527,12 +595,20 @@ export class ImportsService {
             })
           : null;
 
+        const defaultRevenueRecognitionDate =
+          dossierFields.revenueRecognitionDate ||
+          dossierFields.endDate ||
+          dossierFields.startDate;
+
         // Map normalizedData directly to Dossier properties
         const dossierData = {
           ...dossierFields,
+          ...(defaultRevenueRecognitionDate
+            ? { revenueRecognitionDate: defaultRevenueRecognitionDate }
+            : {}),
           code: generateImportedDossierCode(dossierFields.name),
           organizationId,
-          status: importedDossierStatus,
+          status: legacyTargetStatus,
           customerId: resolvedCustomerId,
           ...(customerName ? { customerName } : {}),
           ...(businessLine ? { businessLineId: businessLine.id } : {}),
@@ -545,12 +621,11 @@ export class ImportsService {
           createdBy: session.uploadedBy,
         };
 
-        const dossier = this.dossierRepository.create(dossierData);
-        const savedDossier = await transactionalEntityManager.save(
-          Dossier,
-          dossier,
-        );
+        const dossier = this.dossierRepository.create(dossierData) || dossierData;
+        const savedDossier =
+          (await transactionalEntityManager.save(Dossier, dossier)) || dossier;
 
+        let estimate: Estimate | undefined;
         if (importFormat === CUSTOMER_BUDGET_FORMAT) {
           const passengerTypes = new Map<string, string>();
           const units = new Map<string, string>();
@@ -710,16 +785,16 @@ export class ImportsService {
             }
           }
 
-          const estimate = await transactionalEntityManager.save(
+          estimate = await transactionalEntityManager.save(
             Estimate,
             transactionalEntityManager.create(Estimate, {
               organizationId,
               dossierId: savedDossier.id,
               versionNo: 1,
               status:
-                importedDossierStatus === DossierStatus.IN_REVIEW
+                activeImportStatus === DossierStatus.IN_REVIEW
                   ? EstimateStatus.IN_REVIEW
-                  : importedDossierStatus === DossierStatus.SUBMITTED
+                  : activeImportStatus === DossierStatus.SUBMITTED
                     ? EstimateStatus.SUBMITTED
                     : EstimateStatus.DRAFT,
               sourceImportSessionId: id,
@@ -744,12 +819,14 @@ export class ImportsService {
           );
 
           for (const line of revenueLines) {
-            const netAmount =
-              Number(line.quantity || 1) *
-              Number(line.multiplier || 1) *
-              Number(line.unitPrice || 0);
-            const grossAmount =
-              netAmount * (1 + Number(line.vatRate || 0) / 100);
+            const multiplier = toFiniteNumber(line.multiplier, 1);
+            const vatRate = parseVatRate(line.vatRate);
+            const netAmount = calculateWorkbookGrossAmount({
+              quantity: line.quantity,
+              multiplier,
+              unitPrice: line.unitPrice,
+            });
+            const grossAmount = netAmount * (1 + vatRate / 100);
             await transactionalEntityManager.save(
               EstimateRevenueLine,
               transactionalEntityManager.create(EstimateRevenueLine, {
@@ -759,9 +836,9 @@ export class ImportsService {
                 description: line.description,
                 quantity: line.quantity,
                 unitId: units.get(line.unitCode),
-                multiplier: 1,
+                multiplier,
                 unitPrice: line.unitPrice,
-                vatRate: line.vatRate,
+                vatRate,
                 netAmount,
                 grossAmount,
                 sortOrder: line.sortOrder,
@@ -770,11 +847,13 @@ export class ImportsService {
           }
 
           for (const line of costLines) {
-            const quantity = Number(line.quantity ?? 1);
-            const multiplier = Number(line.multiplier ?? 1);
-            const unitPrice = Number(line.unitPrice ?? 0);
-            const vatRate = Number(line.vatRate ?? 0);
-            const netAmount = quantity * multiplier * unitPrice;
+            const multiplier = toFiniteNumber(line.multiplier, 1);
+            const vatRate = parseVatRate(line.vatRate);
+            const netAmount = calculateWorkbookGrossAmount({
+              quantity: line.quantity,
+              multiplier,
+              unitPrice: line.unitPrice,
+            });
             const grossAmount = netAmount * (1 + vatRate / 100);
             await transactionalEntityManager.save(
               EstimateCostLine,
@@ -788,9 +867,9 @@ export class ImportsService {
                 supplierId: line.supplierId,
                 description: line.description,
                 quantity: line.quantity,
-                multiplier: line.multiplier,
+                multiplier,
                 unitPrice: line.unitPrice,
-                vatRate: line.vatRate,
+                vatRate,
                 sourceAmount: line.sourceAmount,
                 netAmount,
                 grossAmount,
@@ -801,19 +880,50 @@ export class ImportsService {
           }
         }
 
-        // Update shared customer contact details only for existing customers.
+        // Backfill missing contact fields only for reused existing customers without overwriting non-empty values.
         // Newly created customers already have their contact fields set at creation.
         if (resolvedCustomerId && !isNewlyCreatedCustomer && (phone || email || dateOfBirth)) {
-          const updateCustomerData: any = {};
-          if (phone) updateCustomerData.phone = phone;
-          if (email) updateCustomerData.email = email;
-          if (dateOfBirth) updateCustomerData.dateOfBirth = dateOfBirth;
+          const canLookupCustomer =
+            typeof transactionalEntityManager.findOne === 'function';
+          if (!reusedCustomer && canLookupCustomer) {
+            reusedCustomer = await transactionalEntityManager.findOne(Customer, {
+              where: { id: resolvedCustomerId, organizationId },
+            });
+          }
 
-          await transactionalEntityManager.update(
-            Customer,
-            { id: resolvedCustomerId, organizationId },
-            updateCustomerData,
-          );
+          if (reusedCustomer || !canLookupCustomer) {
+            const updateCustomerData: Record<string, any> = {};
+            if (phone && (!reusedCustomer || !String(reusedCustomer.phone || '').trim())) {
+              updateCustomerData.phone = phone;
+            }
+            if (email && (!reusedCustomer || !String(reusedCustomer.email || '').trim())) {
+              updateCustomerData.email = email;
+            }
+            if (dateOfBirth && (!reusedCustomer || !reusedCustomer.dateOfBirth)) {
+              updateCustomerData.dateOfBirth = dateOfBirth;
+            }
+
+            if (Object.keys(updateCustomerData).length > 0) {
+              await transactionalEntityManager.update(
+                Customer,
+                { id: resolvedCustomerId, organizationId },
+                updateCustomerData,
+              );
+            }
+          }
+        }
+
+        if (this.dossierWorkflowService && savedDossier) {
+          const initResult =
+            await this.dossierWorkflowService.initializeImportedDossierInTx(
+              transactionalEntityManager,
+              {
+                user: userPayload,
+                dossier: savedDossier,
+                estimate,
+              },
+            );
+          activeImportStatus = initResult.initialStatus;
         }
 
         let rowRevenue = calculateLinesGrossTotal(revenueLines);
@@ -831,9 +941,9 @@ export class ImportsService {
         }
 
         const hasDuplicateWarning = Boolean(
-          row.normalizedData?.hasWarning ||
-            (row.normalizedData?.warnings &&
-              row.normalizedData.warnings.length > 0),
+          row.normalizedData?.warnings?.some(
+            (w: { type?: string }) => w?.type === 'DUPLICATE_ACTIVE_DOSSIER',
+          ),
         );
 
         const finalDossierId = savedDossier?.id || 'dossier-id';
@@ -880,10 +990,10 @@ export class ImportsService {
       message: 'Nhập dữ liệu thành công',
       importedRowsCount: validRows.length,
       createdDossiers,
-      ...(importedDossierStatus === DossierStatus.SUBMITTED
+      ...(activeImportStatus === DossierStatus.SUBMITTED
         ? { sentToOperations: true }
         : {}),
-      ...(importedDossierStatus === DossierStatus.IN_REVIEW
+      ...(activeImportStatus === DossierStatus.IN_REVIEW
         ? { underReview: true }
         : {}),
     };

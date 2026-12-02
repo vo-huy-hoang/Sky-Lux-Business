@@ -550,4 +550,56 @@ describe('customer-budget.parser', () => {
     expect(rec?.profitDelta).toBe(0);
     expect(rec?.warnings).toHaveLength(0);
   });
+
+  it('extracts native Excel Date cells with schedule labels without hijacking customer dob', () => {
+    const sheet = xlsx.utils.aoa_to_sheet([]);
+    sheet['A9'] = { v: 'DỰ TRÙ', t: 's' };
+    sheet['D9'] = { v: 'TOUR ĐÀ LẠT CAO CẤP', t: 's' };
+    sheet['B10'] = { v: 'Ngày sinh:', t: 's' };
+    sheet['C10'] = { v: new Date('1991-03-14T00:00:00.000Z'), t: 'd' };
+    sheet['B11'] = { v: 'Ngày đi:', t: 's' };
+    sheet['C11'] = { v: new Date(2026, 11, 2), t: 'd' };
+    sheet['E11'] = { v: 'Ngày về:', t: 's' };
+    sheet['F11'] = { v: new Date(2026, 11, 6), t: 'd' };
+    sheet['A18'] = { v: 'STT', t: 's' };
+    sheet['B18'] = { v: 'NỘI DUNG', t: 's' };
+
+    const workbook = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(workbook, sheet, 'DỰ TOÁN');
+
+    const row = parseCustomerBudgetWorkbook(workbook);
+    expect(row['Ngày sinh nhật']).toBe('1991-03-14');
+    expect(row['Ngày bắt đầu']).toBe('2026-12-02');
+    expect(row['Ngày kết thúc']).toBe('2026-12-06');
+  });
+
+  it('extracts prefixed ranges, duration-inferred endDate, and single-day tours accurately', () => {
+    const sheet = xlsx.utils.aoa_to_sheet([]);
+    sheet['A9'] = { v: 'DỰ TRÙ', t: 's' };
+    sheet['D9'] = { v: 'TOUR HẠ LONG 4N3Đ', t: 's' };
+    sheet['B11'] = { v: 'Ngày khởi hành:', t: 's' };
+    sheet['C11'] = { v: '02/12/2026', t: 's' };
+    sheet['G11'] = { v: 'Số ngày:', t: 's' };
+    sheet['H11'] = { v: '4 ngày 3 đêm', t: 's' };
+    sheet['A18'] = { v: 'STT', t: 's' };
+    sheet['B18'] = { v: 'NỘI DUNG', t: 's' };
+
+    const wb = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(wb, sheet, 'DỰ TOÁN');
+    const inferredRow = parseCustomerBudgetWorkbook(wb);
+    expect(inferredRow['Ngày bắt đầu']).toBe('2026-12-02');
+    expect(inferredRow['Ngày kết thúc']).toBe('2026-12-05');
+
+    const singleSheet = xlsx.utils.aoa_to_sheet([]);
+    singleSheet['A9'] = { v: 'DỰ TRÙ', t: 's' };
+    singleSheet['D9'] = { v: 'THUÊ XE 1 NGÀY', t: 's' };
+    singleSheet['B11'] = { v: 'Từ ngày: 15.12.2026', t: 's' };
+    singleSheet['A18'] = { v: 'STT', t: 's' };
+    singleSheet['B18'] = { v: 'NỘI DUNG', t: 's' };
+    const singleWb = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(singleWb, singleSheet, 'DỰ TOÁN');
+    const singleRow = parseCustomerBudgetWorkbook(singleWb);
+    expect(singleRow['Ngày bắt đầu']).toBe('2026-12-15');
+    expect(singleRow['Ngày kết thúc']).toBe('2026-12-15');
+  });
 });

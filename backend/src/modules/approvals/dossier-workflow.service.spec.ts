@@ -51,6 +51,7 @@ describe('DossierWorkflowService', () => {
       save: jest.fn(),
       createQueryBuilder: jest.fn(() => ({
         setLock: jest.fn().mockReturnThis(),
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
         where: jest.fn().mockReturnThis(),
         andWhere: jest.fn().mockReturnThis(),
         getOne: jest.fn(async () => dossierRepository.findOne()),
@@ -97,10 +98,23 @@ describe('DossierWorkflowService', () => {
     const redisService = {
       delByPattern: jest.fn().mockResolvedValue(undefined),
     };
+    const dossierAccessPolicy = {
+      canViewDossier: jest.fn().mockReturnValue(true),
+      assertCanViewDossierEntity: jest.fn((u, d) => d),
+      assertCanView: jest.fn().mockImplementation(async (u, id) => ({
+        id,
+        organizationId: u.organizationId,
+        salesUserId: u.id,
+      })),
+      isAdmin: jest.fn((u) =>
+        u.roles?.some((r: string) => ['SUPER_ADMIN', 'CEO_ADMIN'].includes(r)),
+      ),
+    };
     return {
       service: new DossierWorkflowService(
         dataSource,
         auditLogsService as any,
+        dossierAccessPolicy as any,
         notificationsService as any,
         redisService as any,
       ),
@@ -160,11 +174,127 @@ describe('DossierWorkflowService', () => {
       operatorUserId: 'operator-user-2',
     });
 
+    expect(context.notificationsService.notify).toHaveBeenCalledTimes(1);
     expect(context.notificationsService.notify).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: 'operator-user-2',
         type: 'DOSSIER',
         title: expect.stringContaining('HS-001'),
+      }),
+    );
+    expect((context.service as any).dataSource.getRepository).not.toHaveBeenCalled();
+  });
+
+  it('rejects CEO_ADMIN approval directly from DRAFT status', async () => {
+    const context = createService();
+    context.dossierRepository.findOne.mockResolvedValue({
+      ...dossier,
+      status: DossierStatus.DRAFT,
+    });
+    const ceoUser = {
+      ...user,
+      id: 'ceo-admin-id',
+      roles: ['CEO_ADMIN'],
+      permissions: ['*'],
+    };
+
+    await expect(
+      context.service.approve(ceoUser, dossier.id, {}),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('falls back to notifying active OPERATOR and CEO_ADMIN users in same org when SUBMIT has no operatorUserId', async () => {
+    const context = createService();
+    const draftDossier = { ...dossier, operatorUserId: null };
+    context.dossierRepository.findOne.mockResolvedValue(draftDossier);
+    context.dossierRepository.save.mockImplementation((val) => val);
+    context.estimateRepository.findOne.mockResolvedValue({ ...estimate });
+    context.estimateRepository.save.mockImplementation((val) => val);
+
+    const userQb = {
+      innerJoin: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue([
+        { id: 'operator-fallback-1' },
+        { id: 'ceo-fallback-1' },
+        { id: user.id },
+      ]),
+    };
+    (context.service as any).dataSource.getRepository = jest.fn(() => ({
+      createQueryBuilder: jest.fn(() => userQb),
+    }));
+
+    await context.service.submit(user, draftDossier.id, {});
+
+    expect(context.notificationsService.notify).toHaveBeenCalledTimes(2);
+    expect(context.notificationsService.notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: user.organizationId,
+        userId: 'operator-fallback-1',
+        type: 'DOSSIER',
+        linkUrl: `/dossiers/${dossier.id}`,
+        title: expect.stringContaining('HS-001'),
+        metadata: { dossierId: dossier.id, action: 'SUBMIT' },
+      }),
+    );
+    expect(context.notificationsService.notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: user.organizationId,
+        userId: 'ceo-fallback-1',
+        type: 'DOSSIER',
+        linkUrl: `/dossiers/${dossier.id}`,
+        title: expect.stringContaining('HS-001'),
+        metadata: { dossierId: dossier.id, action: 'SUBMIT' },
+      }),
+    );
+  });
+
+  it('falls back to notifying active OPERATOR and CEO_ADMIN users when RESUBMIT has no operatorUserId', async () => {
+    const context = createService();
+    const needChangesDossier = {
+      ...dossier,
+      status: DossierStatus.NEED_CHANGES,
+      operatorUserId: undefined,
+    };
+    context.dossierRepository.findOne.mockResolvedValue(needChangesDossier);
+    context.dossierRepository.save.mockImplementation((val) => val);
+    context.estimateRepository.findOne.mockResolvedValue({
+      ...estimate,
+      status: EstimateStatus.NEED_CHANGES,
+    });
+    context.estimateRepository.save.mockImplementation((val) => val);
+
+    const userQb = {
+      innerJoin: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue([
+        { id: 'operator-fallback-2' },
+        { id: 'ceo-fallback-2' },
+      ]),
+    };
+    (context.service as any).dataSource.getRepository = jest.fn(() => ({
+      createQueryBuilder: jest.fn(() => userQb),
+    }));
+
+    await context.service.resubmit(user, needChangesDossier.id, {
+      note: 'Đã bổ sung dự toán',
+    });
+
+    expect(context.notificationsService.notify).toHaveBeenCalledTimes(2);
+    expect(context.notificationsService.notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'operator-fallback-2',
+        metadata: { dossierId: dossier.id, action: 'RESUBMIT' },
+      }),
+    );
+    expect(context.notificationsService.notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'ceo-fallback-2',
+        metadata: { dossierId: dossier.id, action: 'RESUBMIT' },
       }),
     );
   });

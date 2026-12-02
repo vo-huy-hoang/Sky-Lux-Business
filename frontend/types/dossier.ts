@@ -140,6 +140,10 @@ export interface QueryDossierParams {
   limit?: number;
   search?: string;
   status?: string;
+  statuses?: string[];
+  scheduleFrom?: string;
+  scheduleTo?: string;
+  unscheduledOnly?: boolean;
   priority?: string;
   salesUserId?: string;
 }

@@ -18,8 +18,15 @@ import { queryKeys } from "@/lib/query-keys";
 import { importsService } from "@/services/imports.service";
 import {
   calculateImportSummary,
+  collectImportRowWarnings,
+  getDuplicateWarningCount,
   useImportValidation,
 } from "../hooks/useImportValidation";
+import { formatScheduleDateDisplay } from "@/lib/schedule-date-utils";
+import {
+  parseVatRate,
+  reconcileEstimateValuation,
+} from "@/lib/estimate-valuation";
 import {
   BarChartOutlined,
   CalculatorOutlined,
@@ -67,16 +74,6 @@ function formatVND(num: number | string | undefined | null) {
     return vndFormatter.format(Math.round(parsed));
   }
   return String(num);
-}
-
-function vatRateOf(value: unknown): number {
-  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
-  const normalized = String(value ?? "")
-    .trim()
-    .replace(/%/g, "")
-    .replace(/,/g, ".");
-  const parsed = Number(normalized);
-  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 export function ImportPreviewTable({
@@ -133,24 +130,22 @@ export function ImportPreviewTable({
     });
   }, [allCosts, vatOverrides]);
 
-  const duplicateWarnings = useMemo(() => {
-    const list: Array<{ rowNumber?: number; warning: any; rowId?: string }> = [];
-    if (_previewData?.data) {
-      _previewData.data.forEach((r) => {
-        const rowWarns = r.warnings || r.normalizedData?.warnings || [];
-        rowWarns.forEach((w: any) => {
-          if (w.type === "DUPLICATE_ACTIVE_DOSSIER") {
-            list.push({ rowNumber: r.rowNumber, warning: w, rowId: r.id });
-          }
-        });
-      });
-    }
-    return list;
-  }, [_previewData]);
+  const duplicateWarnings = useMemo(
+    () => collectImportRowWarnings(_previewData?.data, "DUPLICATE_ACTIVE_DOSSIER"),
+    [_previewData?.data],
+  );
 
-  const duplicateWarningCount =
-    session?.summary?.warningRows ?? duplicateWarnings.length;
+  const missingScheduleWarnings = useMemo(
+    () => collectImportRowWarnings(_previewData?.data, "MISSING_SCHEDULE_DATE"),
+    [_previewData?.data],
+  );
+
+  const duplicateWarningCount = getDuplicateWarningCount(
+    session,
+    _previewData?.data,
+  );
   const primaryDuplicateWarning = duplicateWarnings[0]?.warning;
+  const hasMissingScheduleWarning = missingScheduleWarnings.length > 0;
 
   const summary = useMemo(() => {
     return calculateImportSummary(allRevenues, costsWithOverrides);
@@ -164,87 +159,29 @@ export function ImportPreviewTable({
   }, [costsWithOverrides]);
 
   const currentReconciliation = useMemo(() => {
-    const calcRev = totalRevenue;
-    const calcCost = totalCost;
-
-    // Use VAT-adjusted net gross profit from calculateImportSummary (standard travel agency formula)
-    const netGrossProfit = summary.total.grossProfit;
-    const netProfitMargin =
-      summary.total.netRevenue > 0
-        ? Number(
-            ((netGrossProfit / summary.total.netRevenue) * 100).toFixed(2),
-          )
-        : 0;
-
-    const grossProfit = calcRev - calcCost;
-    const grossProfitMargin =
-      calcRev > 0 ? Number(((grossProfit / calcRev) * 100).toFixed(2)) : 0;
-
-    let calcGrossProfit = grossProfit;
-    let calcProfitMargin = grossProfitMargin;
-    let prfDelta = 0;
-
-    if (sourceSummary.totalProfit !== undefined) {
-      const netDelta = Math.abs(netGrossProfit - sourceSummary.totalProfit);
-      const grossDelta = Math.abs(grossProfit - sourceSummary.totalProfit);
-      if (netDelta <= 1000 && netDelta < grossDelta) {
-        calcGrossProfit = netGrossProfit;
-        calcProfitMargin = netProfitMargin;
-        prfDelta = netDelta;
-      } else if (grossDelta <= 1000) {
-        calcGrossProfit = grossProfit;
-        calcProfitMargin = grossProfitMargin;
-        prfDelta = grossDelta;
-      } else {
-        if (netDelta < grossDelta) {
-          calcGrossProfit = netGrossProfit;
-          calcProfitMargin = netProfitMargin;
-          prfDelta = netDelta;
-        } else {
-          calcGrossProfit = grossProfit;
-          calcProfitMargin = grossProfitMargin;
-          prfDelta = grossDelta;
-        }
-      }
-    }
-
-    const revDelta = sourceSummary.totalRevenue
-      ? Math.abs(calcRev - sourceSummary.totalRevenue)
-      : 0;
-    const cstDelta = sourceSummary.totalCost
-      ? Math.abs(calcCost - sourceSummary.totalCost)
-      : 0;
-
-    const hasLineTampering = costsWithOverrides.some((c) => c.isTamperedFormula);
-    let status: "MATCHED" | "ROUNDING_TOLERANCE" | "MISMATCH" = "MATCHED";
-    if (
-      revDelta > 1000 ||
-      cstDelta > 1000 ||
-      prfDelta > 1000 ||
-      hasLineTampering
-    ) {
-      status = "MISMATCH";
-    } else if (revDelta > 1 || cstDelta > 1 || prfDelta > 1) {
-      status = "ROUNDING_TOLERANCE";
-    }
+    const recon = reconcileEstimateValuation(
+      allRevenues,
+      costsWithOverrides,
+      sourceSummary,
+    );
 
     return {
-      calculatedRevenue: calcRev,
-      calculatedCost: calcCost,
-      calculatedGrossProfit: calcGrossProfit,
-      calculatedProfitMarginPercent: calcProfitMargin,
-      revenueDelta: revDelta,
-      costDelta: cstDelta,
-      profitDelta: prfDelta,
-      status,
+      calculatedRevenue: totalRevenue,
+      calculatedCost: totalCost,
+      calculatedGrossProfit: recon.calculatedProfit,
+      calculatedProfitMarginPercent: recon.calculatedMargin,
+      revenueDelta: recon.revenueDelta,
+      costDelta: recon.costDelta,
+      profitDelta: recon.profitDelta,
+      status: recon.status,
       warnings: hookReconciliation.warnings || [],
     };
   }, [
     totalRevenue,
     totalCost,
-    summary,
-    sourceSummary,
+    allRevenues,
     costsWithOverrides,
+    sourceSummary,
     hookReconciliation.warnings,
   ]);
 
@@ -554,6 +491,22 @@ export function ImportPreviewTable({
                 Loại hình: {metadata.marketType || "NỘI ĐỊA"}
               </Tag>
 
+              {hasMissingScheduleWarning && (
+                <Tooltip
+                  title={
+                    missingScheduleWarnings[0]?.warning?.message ||
+                    "Chưa trích xuất được ngày khởi hành / kết thúc từ file. Bấm Chỉnh sửa thông tin để bổ sung hoặc cập nhật sau khi tạo hồ sơ."
+                  }
+                >
+                  <Tag
+                    icon={<WarningOutlined className="text-[var(--color-warning)]" />}
+                    className="font-semibold text-xs m-0 border border-[var(--color-warning)]/40 bg-[var(--color-warning-soft)] text-[var(--color-text)] px-2.5 py-0.5 rounded-full inline-flex items-center gap-1"
+                  >
+                    Chưa có ngày lịch trình
+                  </Tag>
+                </Tooltip>
+              )}
+
               {primaryDuplicateWarning && (
                 <Tooltip
                   title={
@@ -655,8 +608,9 @@ export function ImportPreviewTable({
             <div className="text-[var(--color-text-muted)] font-medium text-[11px] mb-1 uppercase tracking-wider">
               Thời gian khởi hành
             </div>
-            <div className="font-bold text-slate-800">
-              {metadata.startDate || "Chưa rõ"} &rarr; {metadata.endDate || "Chưa rõ"}
+            <div className="font-bold text-[var(--color-text)]">
+              {formatScheduleDateDisplay(metadata.startDate)} &rarr;{" "}
+              {formatScheduleDateDisplay(metadata.endDate)}
             </div>
             <div className="text-[var(--color-text-soft)] mt-0.5 truncate">
               Email: {metadata.email || "-"}
@@ -1151,7 +1105,7 @@ export function ImportPreviewTable({
                           <td className="py-1.5 px-2 text-center tabular-nums font-mono text-xs">
                             <Select
                               size="small"
-                              value={vatRateOf(row.vatRate)}
+                              value={parseVatRate(row.vatRate)}
                               onChange={(val) => handleVatChange(row.id, val)}
                               className={`w-20 text-xs tabular-nums font-mono font-semibold ${
                                 isVatOverridden

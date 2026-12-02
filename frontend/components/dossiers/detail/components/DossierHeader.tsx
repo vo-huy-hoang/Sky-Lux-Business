@@ -49,7 +49,8 @@ export function DossierHeader({
   const {
     canDelete: canDeleteThisDossier,
     disableReason,
-    isApprovedOrCompleted,
+    requiresDangerConfirmation,
+    confirmTooltip,
   } = getDossierDeleteEligibility(dossier, currentUser, {
     hasPermission,
     hasRole: (role) => {
@@ -107,17 +108,19 @@ export function DossierHeader({
               </Link>
             )}
             {canDeleteThisDossier ? (
-              isApprovedOrCompleted ? (
-                <Button
-                  size="small"
-                  danger
-                  icon={<DeleteOutlined />}
-                  loading={isDeleting}
-                  onClick={() => setDangerModalOpen(true)}
-                  aria-label={`Xóa hồ sơ ${dossier.code || ""}`}
-                >
-                  Xóa
-                </Button>
+              requiresDangerConfirmation ? (
+                <Tooltip title={confirmTooltip}>
+                  <Button
+                    size="small"
+                    danger
+                    icon={<DeleteOutlined />}
+                    loading={isDeleting}
+                    onClick={() => setDangerModalOpen(true)}
+                    aria-label={`Xóa hồ sơ ${dossier.code || ""}`}
+                  >
+                    Xóa
+                  </Button>
+                </Tooltip>
               ) : (
                 <Popconfirm
                   title="Xác nhận xóa hồ sơ"
@@ -228,8 +231,8 @@ export function DossierHeader({
 
         {dossier?.id && (
           canDeleteThisDossier ? (
-            isApprovedOrCompleted ? (
-              <Tooltip title="Xóa hồ sơ đã duyệt/hoàn tất (Cần xác nhận 2 lớp)">
+            requiresDangerConfirmation ? (
+              <Tooltip title={confirmTooltip}>
                 <Button
                   danger
                   icon={<DeleteOutlined />}

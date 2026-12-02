@@ -27,10 +27,9 @@ import { CalendarOutlined, AppstoreOutlined } from '@ant-design/icons';
 const { Title } = Typography;
 
 export default function TasksPage() {
-  const hasRole = useAuthStore((state) => state.hasRole);
   const currentUserId = useAuthStore((state) => state.user?.id);
-  const isOperator = hasRole('OPERATOR');
-  const isCeoAdmin = hasRole(['CEO_ADMIN', 'SUPER_ADMIN']);
+  const isOperator = useAuthStore((state) => state.isOperator());
+  const isCeoAdmin = useAuthStore((state) => state.isExecutiveAdmin());
   const isPersonalTasks = !isOperator && !isCeoAdmin;
   const [ceoView, setCeoView] = useState<'CALENDAR' | 'BOARD'>('CALENDAR');
 
@@ -170,14 +169,14 @@ export default function TasksPage() {
         </div>
 
         {isCeoAdmin && (
-          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1 shadow-2xs">
+          <div className="inline-flex rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-1 shadow-2xs">
             <button
               type="button"
               onClick={() => setCeoView('CALENDAR')}
               className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                 ceoView === 'CALENDAR'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[var(--color-primary-700)] text-white shadow-xs'
+                  : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
               }`}
             >
               <CalendarOutlined /> Lịch điều hành
@@ -187,8 +186,8 @@ export default function TasksPage() {
               onClick={() => setCeoView('BOARD')}
               className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                 ceoView === 'BOARD'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[var(--color-primary-700)] text-white shadow-xs'
+                  : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
               }`}
             >
               <AppstoreOutlined /> Bảng Kanban

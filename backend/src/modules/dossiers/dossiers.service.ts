@@ -64,7 +64,18 @@ export class DossiersService {
     user: CurrentUserPayload,
     queryDto: QueryDossierDto,
   ): Promise<PaginatedResponse<Dossier>> {
-    const { page, limit, search, status, priority, salesUserId } = queryDto;
+    const {
+      page,
+      limit,
+      search,
+      status,
+      statuses,
+      scheduleFrom,
+      scheduleTo,
+      unscheduledOnly,
+      priority,
+      salesUserId,
+    } = queryDto;
     const organizationId = user.organizationId;
 
     const queryBuilder = this.dossierRepository
@@ -92,8 +103,29 @@ export class DossiersService {
       operatorUserAlias: 'operatorUser',
     });
 
-    if (status) {
+    if (statuses && statuses.length > 0) {
+      queryBuilder.andWhere('dossier.status IN (:...statuses)', { statuses });
+    } else if (status) {
       queryBuilder.andWhere('dossier.status = :status', { status });
+    }
+
+    if (unscheduledOnly) {
+      queryBuilder.andWhere('dossier.startDate IS NULL');
+    } else if (scheduleFrom && scheduleTo) {
+      queryBuilder.andWhere(
+        'dossier.startDate IS NOT NULL AND dossier.startDate <= :scheduleTo AND COALESCE(dossier.endDate, dossier.startDate) >= :scheduleFrom',
+        { scheduleFrom, scheduleTo },
+      );
+    } else if (scheduleFrom) {
+      queryBuilder.andWhere(
+        'dossier.startDate IS NOT NULL AND COALESCE(dossier.endDate, dossier.startDate) >= :scheduleFrom',
+        { scheduleFrom },
+      );
+    } else if (scheduleTo) {
+      queryBuilder.andWhere(
+        'dossier.startDate IS NOT NULL AND dossier.startDate <= :scheduleTo',
+        { scheduleTo },
+      );
     }
 
     if (priority) {
@@ -122,14 +154,7 @@ export class DossiersService {
     const [items, total] = await queryBuilder.getManyAndCount();
     const totalPages = Math.ceil(total / limit);
 
-    items.forEach((dossier) => {
-      dossier.salesUser = toPublicUser(
-        dossier.salesUser,
-      ) as typeof dossier.salesUser;
-      dossier.operatorUser = toPublicUser(
-        dossier.operatorUser,
-      ) as typeof dossier.operatorUser;
-    });
+    await this.hydrateListMetadata(organizationId, items);
 
     return {
       data: items,
@@ -175,28 +200,15 @@ export class DossiersService {
       .where('dossier.organizationId = :organizationId', { organizationId })
       .andWhere('dossier.deletedAt IS NOT NULL');
 
-    const roles = user.roles || [];
-    const isSalesOnly =
-      roles.includes('SALES') &&
-      !this.isAdmin(user) &&
-      !roles.includes('OPERATOR');
-
-    if (isSalesOnly) {
-      queryBuilder.andWhere(
-        '(dossier.salesUserId = :currentUserId OR dossier.createdBy = :currentUserId)',
-        { currentUserId: user.id },
-      );
-    } else {
-      this.dossierAccessPolicy.applyVisibilityScope(
-        queryBuilder,
-        'dossier',
-        user,
-        {
-          salesUserAlias: 'salesUser',
-          operatorUserAlias: 'operatorUser',
-        },
-      );
-    }
+    this.dossierAccessPolicy.applyVisibilityScope(
+      queryBuilder,
+      'dossier',
+      user,
+      {
+        salesUserAlias: 'salesUser',
+        operatorUserAlias: 'operatorUser',
+      },
+    );
 
     if (status) {
       queryBuilder.andWhere('dossier.status = :status', { status });
@@ -224,14 +236,7 @@ export class DossiersService {
     const [items, total] = await queryBuilder.getManyAndCount();
     const totalPages = Math.ceil(total / limit);
 
-    items.forEach((dossier) => {
-      dossier.salesUser = toPublicUser(
-        dossier.salesUser,
-      ) as typeof dossier.salesUser;
-      dossier.operatorUser = toPublicUser(
-        dossier.operatorUser,
-      ) as typeof dossier.operatorUser;
-    });
+    await this.hydrateListMetadata(organizationId, items);
 
     const dossierIds = items.map((d) => d.id);
     const auditMap = new Map<string, AuditLog>();
@@ -407,6 +412,7 @@ export class DossiersService {
     updateDossierDto: UpdateDossierDto,
   ): Promise<Dossier> {
     const initialDossier = await this.findOne(user, id, false);
+    this.dossierAccessPolicy.assertCanMutate(user, initialDossier, id);
     const organizationId = user.organizationId;
     const {
       code,
@@ -473,6 +479,8 @@ export class DossiersService {
         const prevStatus = dossier.status;
         const prevSalesUserId = dossier.salesUserId;
         const prevOperatorUserId = dossier.operatorUserId;
+        const prevStartDate = dossier.startDate;
+        const prevEndDate = dossier.endDate;
 
         if (code && code !== dossier.code) {
           const existingCode = await txDossierRepo.findOne({
@@ -484,9 +492,10 @@ export class DossiersService {
           dossier.code = code;
         }
 
-        if (status && status !== dossier.status) {
-          this.validateStatusTransition(dossier.status, status);
-          dossier.status = status;
+        if (status !== undefined && status !== dossier.status) {
+          throw new BadRequestException(
+            'Không thể thay đổi trạng thái hồ sơ trực tiếp qua API cập nhật thông tin chung. Vui lòng sử dụng quy trình phê duyệt (workflow).',
+          );
         }
 
         if (updateData.customerId) {
@@ -507,8 +516,45 @@ export class DossiersService {
         );
 
         Object.assign(dossier, updateData);
+
+        const normalizedStart = dossier.startDate
+          ? String(dossier.startDate).slice(0, 10)
+          : undefined;
+        const normalizedEnd = dossier.endDate
+          ? String(dossier.endDate).slice(0, 10)
+          : undefined;
+
         if (
-          !dossier.revenueRecognitionDate &&
+          normalizedStart &&
+          normalizedEnd &&
+          normalizedEnd < normalizedStart
+        ) {
+          throw new BadRequestException(
+            'Ngày kết thúc không thể trước Ngày khởi hành',
+          );
+        }
+
+        const scheduleUpdated =
+          updateData.startDate !== undefined || updateData.endDate !== undefined;
+        const prevStartOnly = prevStartDate
+          ? String(prevStartDate).slice(0, 10)
+          : undefined;
+        const prevEndOnly = prevEndDate
+          ? String(prevEndDate).slice(0, 10)
+          : undefined;
+        const currentRecogOnly = dossier.revenueRecognitionDate
+          ? String(dossier.revenueRecognitionDate).slice(0, 10)
+          : undefined;
+
+        const recognitionWasDefaulted =
+          !currentRecogOnly ||
+          (scheduleUpdated &&
+            (currentRecogOnly === prevEndOnly ||
+              currentRecogOnly === prevStartOnly));
+
+        if (
+          updateData.revenueRecognitionDate === undefined &&
+          recognitionWasDefaulted &&
           (dossier.endDate || dossier.startDate)
         ) {
           dossier.revenueRecognitionDate =
@@ -610,50 +656,8 @@ export class DossiersService {
   ): Promise<void> {
     const dossier = await this.findOne(user, id, false);
 
-    // 1. Role & Lifecycle Status Matrix Check
-    const roles = user.roles || [];
-    const isSuperAdmin = roles.includes('SUPER_ADMIN');
-    const isCeoAdmin = roles.includes('CEO_ADMIN');
-    const isAdmin = isSuperAdmin || isCeoAdmin;
-    const isOperator = roles.includes('OPERATOR');
-    const isOwner =
-      dossier.salesUserId === user.id ||
-      dossier.operatorUserId === user.id ||
-      dossier.createdBy === user.id;
-
-    if (dossier.status === DossierStatus.LOCKED) {
-      if (!isSuperAdmin) {
-        throw new BadRequestException(
-          'Không thể xóa hồ sơ khi đang ở trạng thái LOCKED',
-        );
-      }
-    } else if (
-      dossier.status === DossierStatus.APPROVED ||
-      dossier.status === DossierStatus.COMPLETED
-    ) {
-      if (!isAdmin) {
-        throw new BadRequestException(
-          `Không thể xóa hồ sơ khi đang ở trạng thái ${dossier.status}. Chỉ Ban Giám Đốc (CEO) hoặc Quản trị viên mới có quyền.`,
-        );
-      }
-    } else if (
-      dossier.status === DossierStatus.SUBMITTED ||
-      dossier.status === DossierStatus.IN_REVIEW ||
-      dossier.status === DossierStatus.RESUBMITTED
-    ) {
-      if (!isOwner && !isOperator && !isAdmin) {
-        throw new ForbiddenException(
-          'Bạn không có quyền xóa hồ sơ đang trong quy trình duyệt',
-        );
-      }
-    } else {
-      // DRAFT, NEED_CHANGES, CANCELLED
-      if (!isOwner && !isOperator && !isAdmin) {
-        throw new ForbiddenException(
-          'Bạn không có quyền xóa hồ sơ của người khác',
-        );
-      }
-    }
+    // 1. Centralized deletion authorization guard
+    this.dossierAccessPolicy.assertCanDelete(user, dossier, id);
 
     // 2. Transactional Cascade Soft-Delete & Financial Integrity Guard
     await this.dataSource.transaction(async (manager) => {
@@ -661,9 +665,7 @@ export class DossiersService {
       const payments = await manager.find(Payment, {
         where: { dossierId: id, organizationId: user.organizationId },
       });
-      const hasRealPayment = payments.some(
-        (p) => p.status !== PaymentStatus.CANCELLED && Number(p.amount) > 0,
-      );
+      const hasRealPayment = payments.some((p) => this.isActiveRealPayment(p));
       if (hasRealPayment) {
         throw new ConflictException(
           'Không thể xóa hồ sơ đã phát sinh phiếu thu tiền thực tế. Vui lòng hủy các phiếu thu liên quan trước.',
@@ -711,30 +713,7 @@ export class DossiersService {
       throw new NotFoundException(`Không tìm thấy hồ sơ đã xóa với ID "${id}"`);
     }
 
-    const roles = user.roles || [];
-    const isAdmin = this.isAdmin(user);
-    const isOperator = roles.includes('OPERATOR');
-    const isSales = roles.includes('SALES');
-    const isOwner =
-      dossier.salesUserId === user.id || dossier.createdBy === user.id;
-
-    if (isSales && !isAdmin && !isOperator) {
-      if (!isOwner) {
-        throw new ForbiddenException(
-          'Bạn không có quyền khôi phục hồ sơ của người khác',
-        );
-      }
-      if (
-        dossier.status !== DossierStatus.DRAFT &&
-        dossier.status !== DossierStatus.NEED_CHANGES
-      ) {
-        throw new ForbiddenException(
-          'Nhân viên kinh doanh chỉ có quyền khôi phục hồ sơ ở trạng thái nháp',
-        );
-      }
-    } else if (!isAdmin && !isOperator) {
-      throw new ForbiddenException('Bạn không có quyền khôi phục hồ sơ này');
-    }
+    this.dossierAccessPolicy.assertCanRestore(user, dossier, id);
 
     await this.dataSource.transaction(async (manager) => {
       // 1. Collision check: if original code is currently taken by an active dossier
@@ -808,19 +787,13 @@ export class DossiersService {
       );
     }
 
-    if (!this.isAdmin(user)) {
-      throw new ForbiddenException(
-        'Chỉ Ban Giám đốc (CEO/Admin) mới có quyền xóa vĩnh viễn hồ sơ',
-      );
-    }
+    this.dossierAccessPolicy.assertCanPurge(user, dossier, id);
 
     // Financial Integrity Guard: Block purge if real payments exist
     const payments = await this.dataSource.getRepository(Payment).find({
       where: { dossierId: id, organizationId: user.organizationId },
     });
-    const hasRealPayment = payments.some(
-      (p) => p.status !== PaymentStatus.CANCELLED && Number(p.amount) > 0,
-    );
+    const hasRealPayment = payments.some((p) => this.isActiveRealPayment(p));
     if (hasRealPayment) {
       throw new ConflictException(
         'Không thể xóa vĩnh viễn hồ sơ đã phát sinh phiếu thu tiền thực tế.',
@@ -854,13 +827,7 @@ export class DossiersService {
   }
 
   private isAdmin(user: CurrentUserPayload): boolean {
-    return (
-      Boolean(
-        user.roles &&
-          (user.roles.includes('SUPER_ADMIN') ||
-            user.roles.includes('CEO_ADMIN')),
-      ) || Boolean(user.permissions && user.permissions.includes('*'))
-    );
+    return this.dossierAccessPolicy.isAdmin(user);
   }
 
   private auditSnapshot(dossier: Dossier): Record<string, unknown> {
@@ -1050,6 +1017,49 @@ export class DossiersService {
     };
   }
 
+  private isActiveRealPayment(
+    payment: Pick<Payment, 'status' | 'amount'>,
+  ): boolean {
+    return payment.status !== PaymentStatus.CANCELLED && Number(payment.amount) > 0;
+  }
+
+  private async hydrateListMetadata(
+    organizationId: string,
+    items: Dossier[],
+  ): Promise<void> {
+    const dossierIds = items.map((dossier) => dossier.id).filter(Boolean);
+    const paidDossierIds = new Set<string>();
+
+    if (dossierIds.length > 0) {
+      try {
+        const payments = await this.dataSource.getRepository(Payment).find({
+          where: { organizationId, dossierId: In(dossierIds) },
+          select: { dossierId: true, status: true, amount: true },
+        });
+        for (const payment of payments || []) {
+          if (this.isActiveRealPayment(payment)) {
+            paidDossierIds.add(payment.dossierId);
+          }
+        }
+      } catch (err) {
+        this.logger.warn(
+          `Không thể kiểm tra trạng thái phiếu thu cho danh sách hồ sơ: ${(err as Error)?.message}`,
+        );
+      }
+    }
+
+    items.forEach((dossier) => {
+      dossier.salesUser = toPublicUser(
+        dossier.salesUser,
+      ) as typeof dossier.salesUser;
+      dossier.operatorUser = toPublicUser(
+        dossier.operatorUser,
+      ) as typeof dossier.operatorUser;
+      (dossier as Dossier & { hasPayments?: boolean }).hasPayments =
+        paidDossierIds.has(dossier.id);
+    });
+  }
+
   private mapComment(comment: Comment) {
     return {
       id: comment.id,
@@ -1071,58 +1081,5 @@ export class DossiersService {
           }
         : {}),
     };
-  }
-
-  private validateStatusTransition(
-    current: DossierStatus,
-    next: DossierStatus,
-  ) {
-    if (current === next) {
-      return;
-    }
-
-    const validTransitions: Record<DossierStatus, DossierStatus[]> = {
-      [DossierStatus.DRAFT]: [DossierStatus.SUBMITTED, DossierStatus.CANCELLED],
-      [DossierStatus.SUBMITTED]: [
-        DossierStatus.IN_REVIEW,
-        DossierStatus.CANCELLED,
-        DossierStatus.DRAFT,
-      ],
-      [DossierStatus.IN_REVIEW]: [
-        DossierStatus.NEED_CHANGES,
-        DossierStatus.APPROVED,
-        DossierStatus.CANCELLED,
-        DossierStatus.SUBMITTED,
-      ],
-      [DossierStatus.NEED_CHANGES]: [
-        DossierStatus.RESUBMITTED,
-        DossierStatus.CANCELLED,
-        DossierStatus.DRAFT,
-      ],
-      [DossierStatus.RESUBMITTED]: [
-        DossierStatus.IN_REVIEW,
-        DossierStatus.CANCELLED,
-      ],
-      [DossierStatus.EDITING]: [
-        DossierStatus.RESUBMITTED,
-        DossierStatus.CANCELLED,
-      ],
-      [DossierStatus.APPROVED]: [
-        DossierStatus.EDITING,
-        DossierStatus.COMPLETED,
-        DossierStatus.LOCKED,
-        DossierStatus.CANCELLED,
-      ],
-      [DossierStatus.COMPLETED]: [DossierStatus.LOCKED],
-      [DossierStatus.LOCKED]: [],
-      [DossierStatus.CANCELLED]: [],
-    };
-
-    const allowed = validTransitions[current] || [];
-    if (!allowed.includes(next)) {
-      throw new BadRequestException(
-        `Không thể chuyển đổi trạng thái hồ sơ từ ${current} sang ${next}`,
-      );
-    }
   }
 }
