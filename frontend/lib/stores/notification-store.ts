@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
 import { NotificationItem } from '@/types/notification';
 
 export interface AppNotification {
@@ -70,112 +69,96 @@ export function mapBackendToAppNotification(item: NotificationItem): AppNotifica
   };
 }
 
-export const useNotificationStore = create<NotificationState>()(
-  persist(
-    (set, get) => ({
-      // Khởi tạo hoàn toàn rỗng, dữ liệu sẽ được đồng bộ từ backend
-      notifications: [],
-      serverUnreadCount: null,
+/**
+ * Pure in-memory notification store.
+ * LocalStorage persistence is eliminated in favor of TanStack Query cache as single source of truth.
+ */
+export const useNotificationStore = create<NotificationState>()((set, get) => ({
+  notifications: [],
+  serverUnreadCount: null,
 
-      addNotification: (item) => {
-        const newNotif: AppNotification = {
-          id: item.id || generateId(),
-          title: item.title,
-          message: item.message,
-          type: item.type || 'info',
-          read: false,
-          createdAt: new Date().toISOString(),
-          actionUrl: item.actionUrl,
-          metadata: item.metadata,
-        };
-        set((state) => ({
-          notifications: [
-            newNotif,
-            ...state.notifications.filter((n) => n.id !== newNotif.id),
-          ].slice(0, 50),
-          serverUnreadCount:
-            state.serverUnreadCount !== null ? state.serverUnreadCount + 1 : null,
-        }));
-      },
+  addNotification: (item) => {
+    const newNotif: AppNotification = {
+      id: item.id || generateId(),
+      title: item.title,
+      message: item.message,
+      type: item.type || 'info',
+      read: false,
+      createdAt: new Date().toISOString(),
+      actionUrl: item.actionUrl,
+      metadata: item.metadata,
+    };
+    set((state) => ({
+      notifications: [
+        newNotif,
+        ...state.notifications.filter((n) => n.id !== newNotif.id),
+      ].slice(0, 50),
+      serverUnreadCount:
+        state.serverUnreadCount !== null ? state.serverUnreadCount + 1 : null,
+    }));
+  },
 
-      setNotifications: (items: AppNotification[]) => {
-        set({ notifications: items.slice(0, 50) });
-      },
+  setNotifications: (items: AppNotification[]) => {
+    set({ notifications: items.slice(0, 50) });
+  },
 
-      syncBackendNotifications: (items: NotificationItem[]) => {
-        const mapped = items.map(mapBackendToAppNotification);
-        set({ notifications: mapped.slice(0, 50) });
-      },
+  syncBackendNotifications: (items: NotificationItem[]) => {
+    const mapped = items.map(mapBackendToAppNotification);
+    set({ notifications: mapped.slice(0, 50) });
+  },
 
-      syncSingleBackendNotification: (item: NotificationItem) => {
-        const mapped = mapBackendToAppNotification(item);
-        set((state) => ({
-          notifications: [
-            mapped,
-            ...state.notifications.filter((n) => n.id !== mapped.id),
-          ].slice(0, 50),
-          serverUnreadCount:
-            state.serverUnreadCount !== null && !mapped.read
-              ? state.serverUnreadCount + 1
-              : state.serverUnreadCount,
-        }));
-      },
+  syncSingleBackendNotification: (item: NotificationItem) => {
+    const mapped = mapBackendToAppNotification(item);
+    set((state) => ({
+      notifications: [
+        mapped,
+        ...state.notifications.filter((n) => n.id !== mapped.id),
+      ].slice(0, 50),
+      serverUnreadCount:
+        state.serverUnreadCount !== null && !mapped.read
+          ? state.serverUnreadCount + 1
+          : state.serverUnreadCount,
+    }));
+  },
 
-      setServerUnreadCount: (count: number) => {
-        set({ serverUnreadCount: count });
-      },
+  setServerUnreadCount: (count: number) => {
+    set({ serverUnreadCount: count });
+  },
 
-      markAsRead: (id: string) => {
-        set((state) => ({
-          notifications: state.notifications.map((n) =>
-            n.id === id ? { ...n, read: true } : n,
-          ),
-          serverUnreadCount:
-            state.serverUnreadCount !== null
-              ? Math.max(0, state.serverUnreadCount - 1)
-              : null,
-        }));
-      },
+  markAsRead: (id: string) => {
+    set((state) => ({
+      notifications: state.notifications.map((n) =>
+        n.id === id ? { ...n, read: true } : n,
+      ),
+      serverUnreadCount:
+        state.serverUnreadCount !== null
+          ? Math.max(0, state.serverUnreadCount - 1)
+          : null,
+    }));
+  },
 
-      markAllAsRead: () => {
-        set((state) => ({
-          notifications: state.notifications.map((n) => ({ ...n, read: true })),
-          serverUnreadCount: 0,
-        }));
-      },
+  markAllAsRead: () => {
+    set((state) => ({
+      notifications: state.notifications.map((n) => ({ ...n, read: true })),
+      serverUnreadCount: 0,
+    }));
+  },
 
-      removeNotification: (id: string) => {
-        set((state) => ({
-          notifications: state.notifications.filter((n) => n.id !== id),
-        }));
-      },
+  removeNotification: (id: string) => {
+    set((state) => ({
+      notifications: state.notifications.filter((n) => n.id !== id),
+    }));
+  },
 
-      clearAll: () => {
-        set({ notifications: [], serverUnreadCount: null });
-      },
+  clearAll: () => {
+    set({ notifications: [], serverUnreadCount: null });
+  },
 
-      getUnreadCount: () => {
-        const state = get();
-        if (state.serverUnreadCount !== null) {
-          return state.serverUnreadCount;
-        }
-        return state.notifications.filter((n) => !n.read).length;
-      },
-    }),
-    {
-      name: 'skylux-notifications-storage',
-      version: 2,
-      migrate: (persistedState: any, version: number) => {
-        // Tự động dọn dữ liệu cũ từng lưu trong localStorage của trình duyệt
-        if (!version || version < 2) {
-          return {
-            notifications: [],
-            serverUnreadCount: null,
-          };
-        }
-        return persistedState;
-      },
-      storage: createJSONStorage(() => localStorage),
-    },
-  ),
-);
+  getUnreadCount: () => {
+    const state = get();
+    if (state.serverUnreadCount !== null) {
+      return state.serverUnreadCount;
+    }
+    return state.notifications.filter((n) => !n.read).length;
+  },
+}));

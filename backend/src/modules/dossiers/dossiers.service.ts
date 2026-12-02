@@ -39,14 +39,16 @@ import {
   AuditAction,
   AuditEntityType,
 } from '../audit-logs/audit-event.constants';
+import { createTenantScopedRepository, TenantScopedRepositoryType } from '../../common/tenant';
 
 @Injectable()
 export class DossiersService {
   private readonly logger = new Logger(DossiersService.name);
+  private readonly dossierRepository: TenantScopedRepositoryType<Dossier>;
 
   constructor(
     @InjectRepository(Dossier)
-    private readonly dossierRepository: Repository<Dossier>,
+    dossierRepository: Repository<Dossier>,
     @InjectRepository(Comment)
     private readonly commentRepository: Repository<Comment>,
     @InjectRepository(Customer)
@@ -58,7 +60,9 @@ export class DossiersService {
     private readonly dataSource: DataSource,
     @Optional()
     private readonly notificationsService?: NotificationsService,
-  ) {}
+  ) {
+    this.dossierRepository = createTenantScopedRepository(dossierRepository);
+  }
 
   async findAll(
     user: CurrentUserPayload,

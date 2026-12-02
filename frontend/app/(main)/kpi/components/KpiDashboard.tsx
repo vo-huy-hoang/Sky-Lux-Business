@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { Card, Tabs, Table, Button, Tag, Space, Progress, Typography, DatePicker } from 'antd';
 import { PlusOutlined, UserOutlined, TeamOutlined, ReloadOutlined, EditOutlined } from '@ant-design/icons';
-import { useKpis } from '@/hooks/use-kpis';
+import { useKpiMe, useAllKpis, useSalesKpis } from '@/hooks/use-kpis';
 import { KpiMetric, KpiPeriodType, KpiResultData, KpiTarget } from '@/types/kpi';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import KpiTargetModal from './KpiTargetModal';
@@ -20,8 +20,6 @@ export default function KpiDashboard() {
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const canManage = hasPermission('kpi.manage');
   const canViewTeam = hasPermission('kpi.view.team') || hasPermission('kpi.view.all');
-
-  const { useKpiMe, useAllKpis, useSalesKpis } = useKpis();
 
   // Parse filters
   const periodStart = selectedDate?.startOf('month').format('YYYY-MM-DD');

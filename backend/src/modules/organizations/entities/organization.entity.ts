@@ -6,15 +6,21 @@ import { User } from '../../users/entities/user.entity';
 
 @Entity('organizations')
 export class Organization extends BaseEntity {
-  @Index({ unique: true })
-  @Column({ type: 'varchar', length: 50, unique: true })
+  @Index('idx_organizations_code_partial', ['code'], {
+    unique: true,
+    where: '"deleted_at" IS NULL',
+  })
+  @Column({ type: 'varchar', length: 50 })
   code: string;
 
   @Column({ type: 'varchar', length: 255 })
   name: string;
 
-  @Index({ unique: true })
-  @Column({ type: 'varchar', length: 100, unique: true })
+  @Index('idx_organizations_slug_partial', ['slug'], {
+    unique: true,
+    where: '"deleted_at" IS NULL',
+  })
+  @Column({ type: 'varchar', length: 100 })
   slug: string;
 
   @Column({ name: 'logo_url', type: 'text', nullable: true })

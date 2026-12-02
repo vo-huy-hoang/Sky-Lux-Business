@@ -31,11 +31,13 @@ describe('DocumentsService (Frontend)', () => {
 
   it('API-DOCUMENT-001: getDossierDocuments calls GET /dossiers/:id/documents', async () => {
     const mockResponse = {
-      items: [mockDocItem],
-      total: 1,
-      page: 1,
-      limit: 20,
-      totalPages: 1,
+      data: [mockDocItem],
+      meta: {
+        page: 1,
+        pageSize: 20,
+        total: 1,
+        totalPages: 1,
+      },
     };
     (apiClient.get as jest.Mock).mockResolvedValueOnce(mockResponse);
 
@@ -118,17 +120,25 @@ describe('DocumentsService (Frontend)', () => {
   });
 
   it('API-DOCVER-001: getDocumentVersions calls GET /documents/:id/versions', async () => {
-    const mockVersions = [
-      {
-        id: 'ver-1',
-        organizationId: 'org-uuid',
-        documentId: docId,
-        versionNo: 1,
-        fileSize: 102400,
-        createdAt: '2026-08-30T00:00:00.000Z',
-        updatedAt: '2026-08-30T00:00:00.000Z',
+    const mockVersions = {
+      data: [
+        {
+          id: 'ver-1',
+          organizationId: 'org-uuid',
+          documentId: docId,
+          versionNo: 1,
+          fileSize: 102400,
+          createdAt: '2026-08-30T00:00:00.000Z',
+          updatedAt: '2026-08-30T00:00:00.000Z',
+        },
+      ],
+      meta: {
+        page: 1,
+        pageSize: 20,
+        total: 1,
+        totalPages: 1,
       },
-    ];
+    };
     (apiClient.get as jest.Mock).mockResolvedValueOnce(mockVersions);
 
     const result = await documentsService.getDocumentVersions(docId);

@@ -1,4 +1,4 @@
-import { apiClient, RequestOptions } from '@/lib/api-client';
+import { http, RequestOptions } from '@/lib/http-transport';
 import {
   UserItem,
   CreateUserResponse,
@@ -9,23 +9,23 @@ import {
 } from '@/types/user';
 
 export const usersService = {
-  createCeo: (data: CreateCeoUserInput) => {
-    return apiClient.post<any, CreateUserResponse>('/users/ceo', data);
+  createCeo: (data: CreateCeoUserInput): Promise<CreateUserResponse> => {
+    return http.post<CreateUserResponse>('/users/ceo', data);
   },
-  getCeoUsers: (params?: QueryUserParams, options?: RequestOptions) =>
-    apiClient.get<any, PaginatedUsersResponse>('/users/ceos', {
+  getCeoUsers: (params?: QueryUserParams, options?: RequestOptions): Promise<PaginatedUsersResponse> =>
+    http.getPaginated<UserItem>('/users/ceos', {
       params,
       signal: options?.signal,
     }),
-  updateCeo: (id: string, data: UpdateCeoUserInput) =>
-    apiClient.patch<any, UserItem>(`/users/ceos/${id}`, data),
-  deleteCeo: (id: string) =>
-    apiClient.delete<any, { message: string; data?: { deleted: boolean } }>(`/users/ceos/${id}`),
+  updateCeo: (id: string, data: UpdateCeoUserInput): Promise<UserItem> =>
+    http.patch<UserItem>(`/users/ceos/${id}`, data),
+  deleteCeo: (id: string): Promise<{ message: string; data?: { deleted: boolean } }> =>
+    http.delete<{ message: string; data?: { deleted: boolean } }>(`/users/ceos/${id}`),
   /**
    * API-USERS-001: Lấy danh sách người dùng phân trang và lọc
    */
-  getUsers: (params?: QueryUserParams, options?: RequestOptions) => {
-    return apiClient.get<any, PaginatedUsersResponse>('/users', {
+  getUsers: (params?: QueryUserParams, options?: RequestOptions): Promise<PaginatedUsersResponse> => {
+    return http.getPaginated<UserItem>('/users', {
       params,
       signal: options?.signal,
     });
@@ -34,8 +34,8 @@ export const usersService = {
   /**
    * API-USERS-002: Lấy chi tiết thông tin người dùng theo ID
    */
-  getUser: (id: string, options?: RequestOptions) => {
-    return apiClient.get<any, UserItem>(`/users/${id}`, {
+  getUser: (id: string, options?: RequestOptions): Promise<UserItem> => {
+    return http.get<UserItem>(`/users/${id}`, {
       signal: options?.signal,
     });
   },
@@ -43,22 +43,22 @@ export const usersService = {
   /**
    * API-USERS-003: Tạo người dùng mới
    */
-  createUser: (data: CreateUserInput) => {
-    return apiClient.post<any, CreateUserResponse>('/users', data);
+  createUser: (data: CreateUserInput): Promise<CreateUserResponse> => {
+    return http.post<CreateUserResponse>('/users', data);
   },
 
   /**
    * API-USERS-004: Cập nhật thông tin người dùng
    */
-  updateUser: (id: string, data: UpdateUserInput) => {
-    return apiClient.patch<any, UserItem>(`/users/${id}`, data);
+  updateUser: (id: string, data: UpdateUserInput): Promise<UserItem> => {
+    return http.patch<UserItem>(`/users/${id}`, data);
   },
 
   /**
    * API-USERS-005: Khóa tài khoản người dùng và thu hồi mọi phiên đăng nhập
    */
-  lockUser: (id: string) => {
-    return apiClient.post<any, { message: string; data?: UserItem }>(
+  lockUser: (id: string): Promise<{ message: string; data?: UserItem }> => {
+    return http.post<{ message: string; data?: UserItem }>(
       `/users/${id}/lock`,
     );
   },
@@ -66,8 +66,8 @@ export const usersService = {
   /**
    * API-USERS-006: Mở khóa tài khoản người dùng
    */
-  unlockUser: (id: string) => {
-    return apiClient.post<any, { message: string; data?: UserItem }>(
+  unlockUser: (id: string): Promise<{ message: string; data?: UserItem }> => {
+    return http.post<{ message: string; data?: UserItem }>(
       `/users/${id}/unlock`,
     );
   },
@@ -75,18 +75,15 @@ export const usersService = {
   /**
    * API-USERS-007: Xóa người dùng (Soft delete)
    */
-  deleteUser: (id: string) => {
-    return apiClient.delete<
-      any,
-      { message: string; data?: { deleted: boolean } }
-    >(`/users/${id}`);
+  deleteUser: (id: string): Promise<{ message: string; data?: { deleted: boolean } }> => {
+    return http.delete<{ message: string; data?: { deleted: boolean } }>(`/users/${id}`);
   },
 
   /**
    * API-RBAC-006: Gán vai trò cho nhân viên
    */
   assignRoles: (userId: string, roleIds: string[]) => {
-    return apiClient.put<any, { message: string }>(`/users/${userId}/roles`, {
+    return http.put<{ message: string }>(`/users/${userId}/roles`, {
       roleIds,
     });
   },

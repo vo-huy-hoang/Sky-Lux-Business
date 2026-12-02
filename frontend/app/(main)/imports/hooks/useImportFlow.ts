@@ -33,7 +33,7 @@ export function useImportFlow() {
     isLoading: isLoadingSession,
     refetch: refetchSession,
   } = useQuery<ImportSession>({
-    queryKey: queryKeys.imports.sessions({ sessionId: currentSessionId || undefined }),
+    queryKey: queryKeys.imports.session(currentSessionId || undefined),
     queryFn: ({ signal }) => importsService.getSession(currentSessionId!, { signal }),
     enabled: !!currentSessionId,
     refetchInterval: (query) => {
@@ -49,7 +49,7 @@ export function useImportFlow() {
     isLoading: isLoadingPreview,
     refetch: refetchPreview,
   } = useQuery({
-    queryKey: queryKeys.imports.sessions({ currentSessionId, activeTab, page, pageSize }),
+    queryKey: queryKeys.imports.preview(currentSessionId || undefined, { activeTab, page, pageSize }),
     queryFn: ({ signal }) =>
       importsService.getPreview(
         currentSessionId!,
@@ -181,6 +181,14 @@ export function useImportFlow() {
         if (scope !== 'imports') return false;
 
         if (resource === 'errors') {
+          return params === sessionIdToReset;
+        }
+
+        if (resource === 'session') {
+          return params === sessionIdToReset;
+        }
+
+        if (resource === 'preview') {
           return params === sessionIdToReset;
         }
 

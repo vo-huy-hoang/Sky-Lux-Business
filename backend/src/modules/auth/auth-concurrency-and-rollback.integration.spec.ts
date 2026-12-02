@@ -16,7 +16,7 @@ import { RolePermission } from '../permissions/entities/role-permission.entity';
 import { RefreshToken } from './entities/refresh-token.entity';
 import { Department } from '../departments/entities/department.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
-import { SettingsService } from '../settings/settings.service';
+import { OrganizationSetting } from '../organizations/entities/organization-setting.entity';
 import * as bcrypt from 'bcrypt';
 
 jest.mock('bcrypt', () => ({
@@ -202,11 +202,6 @@ describe('Auth Concurrency, 0ms Realtime Revocation & Rollback (Integration)', (
       record: jest.fn().mockResolvedValue(undefined),
     } as unknown as AuditLogsService;
 
-    const mockSettingsService = {
-      getOrganizationSettings: jest.fn().mockResolvedValue([]),
-      updateOrganizationSetting: jest.fn().mockResolvedValue({}),
-    } as unknown as SettingsService;
-
     // Instantiate Guard and Services
     guard = new JwtAuthGuard(
       mockReflector,
@@ -242,11 +237,15 @@ describe('Auth Concurrency, 0ms Realtime Revocation & Rollback (Integration)', (
       mockRedisService,
     );
 
+    const mockSettingRepo = {
+      find: jest.fn().mockResolvedValue([]),
+      findOne: jest.fn().mockResolvedValue(null),
+      save: jest.fn().mockImplementation((val) => Promise.resolve(val)),
+    };
+
     orgService = new OrganizationsService(
       mockOrgRepo,
-      mockRoleRepo,
-      mockRolePermRepo,
-      mockSettingsService,
+      mockSettingRepo as any,
       mockDataSource as DataSource,
     );
   });

@@ -88,11 +88,13 @@ describe('DossiersService (Frontend)', () => {
 
   it('API-DOSSIER-001: getDossiers calls GET /dossiers with params', async () => {
     const mockList = {
-      items: [],
-      total: 0,
-      page: 1,
-      limit: 10,
-      totalPages: 0,
+      data: [],
+      meta: {
+        page: 1,
+        pageSize: 10,
+        total: 0,
+        totalPages: 0,
+      },
     };
     (apiClient.get as jest.Mock).mockResolvedValueOnce(mockList);
 

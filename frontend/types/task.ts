@@ -1,3 +1,5 @@
+import { PaginatedResponse } from './api';
+
 export type TaskStatus = 'TODO' | 'IN_PROGRESS' | 'WAITING' | 'COMPLETED' | 'CANCELLED';
 
 export type TaskPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
@@ -56,15 +58,7 @@ export interface QueryTaskParams {
   status?: TaskStatus;
 }
 
-export interface PaginatedTasksResponse {
-  data: TaskItem[];
-  meta: {
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages: number;
-  };
-}
+export type PaginatedTasksResponse = PaginatedResponse<TaskItem>;
 
 export interface CreateTaskInput {
   dossierId?: string;

@@ -25,14 +25,18 @@ import { RedisService } from '../../common/redis/redis.service';
 import { DataSource } from 'typeorm';
 import { User } from '../users/entities/user.entity';
 import * as crypto from 'crypto';
+import { createTenantScopedRepository, TenantScopedRepositoryType } from '../../common/tenant';
 
 @Injectable()
 export class TasksService {
+  private readonly taskRepository: TenantScopedRepositoryType<Task>;
+  private readonly checklistItemRepository: TenantScopedRepositoryType<TaskChecklistItem>;
+
   constructor(
     @InjectRepository(Task)
-    private readonly taskRepository: Repository<Task>,
+    taskRepository: Repository<Task>,
     @InjectRepository(TaskChecklistItem)
-    private readonly checklistItemRepository: Repository<TaskChecklistItem>,
+    checklistItemRepository: Repository<TaskChecklistItem>,
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
     private readonly dossiersService: DossiersService,
@@ -42,7 +46,10 @@ export class TasksService {
     private readonly dataSource: DataSource,
     @Optional()
     private readonly notificationsService?: NotificationsService,
-  ) {}
+  ) {
+    this.taskRepository = createTenantScopedRepository(taskRepository);
+    this.checklistItemRepository = createTenantScopedRepository(checklistItemRepository);
+  }
 
   async findAll(
     user: CurrentUserPayload,

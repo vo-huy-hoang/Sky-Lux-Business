@@ -27,6 +27,7 @@ import {
   AuditAction,
   AuditEntityType,
 } from '../audit-logs/audit-event.constants';
+import { createTenantScopedRepository, TenantScopedRepositoryType } from '../../common/tenant';
 
 type CustomerGroup = {
   customer: Customer;
@@ -50,20 +51,28 @@ function normalizeEmail(value?: string | null): string {
 
 @Injectable()
 export class CustomersService {
+  private readonly customerRepository: TenantScopedRepositoryType<Customer>;
+  private readonly contactRepository: TenantScopedRepositoryType<CustomerContact>;
+  private readonly dossierRepository: TenantScopedRepositoryType<Dossier>;
+
   constructor(
     @InjectRepository(Customer)
-    private readonly customerRepository: Repository<Customer>,
+    customerRepository: Repository<Customer>,
     @InjectRepository(CustomerContact)
-    private readonly contactRepository: Repository<CustomerContact>,
+    contactRepository: Repository<CustomerContact>,
     @InjectRepository(Dossier)
-    private readonly dossierRepository: Repository<Dossier>,
+    dossierRepository: Repository<Dossier>,
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
     private readonly auditLogsService: AuditLogsService,
     private readonly financialReadModel: FinancialReadModelService,
     @Optional()
     private readonly dossierAccessPolicy?: DossierAccessPolicyService,
-  ) {}
+  ) {
+    this.customerRepository = createTenantScopedRepository(customerRepository);
+    this.contactRepository = createTenantScopedRepository(contactRepository);
+    this.dossierRepository = createTenantScopedRepository(dossierRepository);
+  }
 
   async findAll(
     organizationId: string,

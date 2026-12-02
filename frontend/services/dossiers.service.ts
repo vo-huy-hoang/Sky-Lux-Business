@@ -1,4 +1,4 @@
-import { apiClient, RequestOptions } from '@/lib/api-client';
+import { http, RequestOptions } from '@/lib/http-transport';
 import {
   DossierItem,
   DossierComment,
@@ -15,8 +15,8 @@ export const dossiersService = {
   /**
    * API-DOSSIER-001: Lấy danh sách hồ sơ phân trang và tìm kiếm
    */
-  getDossiers: (params?: QueryDossierParams, options?: RequestOptions) => {
-    return apiClient.get<any, PaginatedDossiersResponse>('/dossiers', {
+  getDossiers: (params?: QueryDossierParams, options?: RequestOptions): Promise<PaginatedDossiersResponse> => {
+    return http.getPaginated<DossierItem>('/dossiers', {
       params,
       signal: options?.signal,
     });
@@ -25,41 +25,36 @@ export const dossiersService = {
   /**
    * API-DOSSIER-002: Lấy chi tiết hồ sơ theo ID
    */
-  getDossier: (id: string, options?: RequestOptions) => {
-    return options?.signal
-      ? apiClient.get<any, DossierItem>(`/dossiers/${id}`, { signal: options.signal })
-      : apiClient.get<any, DossierItem>(`/dossiers/${id}`);
+  getDossier: (id: string, options?: RequestOptions): Promise<DossierItem> => {
+    return http.get<DossierItem>(`/dossiers/${id}`, options);
   },
-
-
 
   /**
    * API-DOSSIER-003: Cập nhật metadata hồ sơ
    */
-  updateDossier: (id: string, data: Partial<DossierItem>) => {
-    return apiClient.patch<any, DossierItem>(`/dossiers/${id}`, data);
+  updateDossier: (id: string, data: Partial<DossierItem>): Promise<DossierItem> => {
+    return http.patch<DossierItem>(`/dossiers/${id}`, data);
   },
 
   /**
    * API-COMMENT-001: Lấy danh sách bình luận của hồ sơ tour
    */
-  getDossierComments: (dossierId: string, params?: QueryCommentParams, options?: RequestOptions) => {
-    return apiClient.get<any, DossierCommentsResponse>(
+  getDossierComments: (dossierId: string, params?: QueryCommentParams, options?: RequestOptions): Promise<DossierCommentsResponse> => {
+    return http.get<DossierCommentsResponse>(
       `/dossiers/${dossierId}/comments`,
       { params, signal: options?.signal },
     );
   },
 
-
   /**
    * API-COMMENT-002: Tạo bình luận cho hồ sơ tour
    */
-  createDossierComment: (dossierId: string, payload: CreateCommentPayload) => {
-    return apiClient.post<any, DossierComment>(`/dossiers/${dossierId}/comments`, payload);
+  createDossierComment: (dossierId: string, payload: CreateCommentPayload): Promise<DossierComment> => {
+    return http.post<DossierComment>(`/dossiers/${dossierId}/comments`, payload);
   },
 
-  getDossierChangeRequests: (dossierId: string, options?: RequestOptions) => {
-    return apiClient.get<any, DossierChangeRequestsResponse>(
+  getDossierChangeRequests: (dossierId: string, options?: RequestOptions): Promise<DossierChangeRequestsResponse> => {
+    return http.get<DossierChangeRequestsResponse>(
       `/dossiers/${dossierId}/change-requests`,
       { signal: options?.signal },
     );
@@ -69,8 +64,8 @@ export const dossiersService = {
     dossierId: string,
     requestId: string,
     payload: RespondChangeRequestPayload,
-  ) => {
-    return apiClient.post<any, unknown>(
+  ): Promise<unknown> => {
+    return http.post<unknown>(
       `/dossiers/${dossierId}/change-requests/${requestId}/respond`,
       payload,
     );
@@ -79,8 +74,8 @@ export const dossiersService = {
   /**
    * API-DOSSIER-005: Xóa hồ sơ
    */
-  deleteDossier: (id: string, reason?: string, options?: RequestOptions) => {
-    return apiClient.delete<any, void>(`/dossiers/${id}`, {
+  deleteDossier: (id: string, reason?: string, options?: RequestOptions): Promise<void> => {
+    return http.delete<void>(`/dossiers/${id}`, {
       params: reason ? { reason } : undefined,
       signal: options?.signal,
     });
@@ -89,8 +84,8 @@ export const dossiersService = {
   /**
    * API-DOSSIER-ARCHIVED: Lấy danh sách hồ sơ trong thùng rác / đã lưu trữ
    */
-  getArchivedDossiers: (params?: QueryDossierParams, options?: RequestOptions) => {
-    return apiClient.get<any, PaginatedDossiersResponse>('/dossiers/archived', {
+  getArchivedDossiers: (params?: QueryDossierParams, options?: RequestOptions): Promise<PaginatedDossiersResponse> => {
+    return http.getPaginated<DossierItem>('/dossiers/archived', {
       params,
       signal: options?.signal,
     });
@@ -99,8 +94,8 @@ export const dossiersService = {
   /**
    * API-DOSSIER-RESTORE: Khôi phục hồ sơ đã xóa
    */
-  restoreDossier: (id: string, options?: RequestOptions) => {
-    return apiClient.post<any, DossierItem>(
+  restoreDossier: (id: string, options?: RequestOptions): Promise<DossierItem> => {
+    return http.post<DossierItem>(
       `/dossiers/${id}/restore`,
       {},
       { signal: options?.signal },
@@ -110,8 +105,8 @@ export const dossiersService = {
   /**
    * API-DOSSIER-PURGE: Xóa vĩnh viễn hồ sơ khỏi hệ thống (CEO/Admin only)
    */
-  purgeDossier: (id: string, options?: RequestOptions) => {
-    return apiClient.delete<any, void>(`/dossiers/${id}/purge`, {
+  purgeDossier: (id: string, options?: RequestOptions): Promise<void> => {
+    return http.delete<void>(`/dossiers/${id}/purge`, {
       signal: options?.signal,
     });
   },

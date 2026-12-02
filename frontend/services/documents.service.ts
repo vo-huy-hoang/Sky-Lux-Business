@@ -1,4 +1,4 @@
-import { apiClient } from '@/lib/api-client';
+import { http, RequestOptions } from '@/lib/http-transport';
 import {
   DocumentItem,
   DocumentVersionItem,
@@ -9,16 +9,16 @@ import {
   CreateDocumentVersionPayload,
   QueryDocumentVersionParams,
 } from '@/types/document';
-import { PaginatedResponse, PaginatedMetaResponse } from '@/types/api';
+import { PaginatedResponse } from '@/types/api';
 
 export const documentsService = {
   /**
    * API-DOCUMENT-001: Lấy danh sách tài liệu của hồ sơ
    */
-  getDossierDocuments: (dossierId: string, params?: QueryDocumentParams) => {
-    return apiClient.get<any, PaginatedResponse<DocumentItem>>(
+  getDossierDocuments: (dossierId: string, params?: QueryDocumentParams, options?: RequestOptions): Promise<PaginatedResponse<DocumentItem>> => {
+    return http.getPaginated<DocumentItem>(
       `/dossiers/${dossierId}/documents`,
-      { params },
+      { params, signal: options?.signal },
     );
   },
 
@@ -28,7 +28,7 @@ export const documentsService = {
   uploadDossierDocument: (
     dossierId: string,
     payload: UploadDocumentPayload,
-  ) => {
+  ): Promise<DocumentItem> => {
     const formData = new FormData();
     formData.append('file', payload.file);
     if (payload.documentTypeId) {
@@ -41,7 +41,7 @@ export const documentsService = {
       formData.append('changeNote', payload.changeNote);
     }
 
-    return apiClient.post<any, DocumentItem>(
+    return http.post<DocumentItem>(
       `/dossiers/${dossierId}/documents`,
       formData,
       {
@@ -55,34 +55,34 @@ export const documentsService = {
   /**
    * API-DOCUMENT-003: Lấy chi tiết tài liệu theo ID
    */
-  getDocument: (id: string) => {
-    return apiClient.get<any, DocumentItem>(`/documents/${id}`);
+  getDocument: (id: string, options?: RequestOptions): Promise<DocumentItem> => {
+    return http.get<DocumentItem>(`/documents/${id}`, options);
   },
 
   /**
    * API-DOCUMENT-004: Xóa tài liệu
    */
-  deleteDocument: (id: string) => {
-    return apiClient.delete<any, { deleted: boolean }>(`/documents/${id}`);
+  deleteDocument: (id: string, options?: RequestOptions): Promise<{ deleted: boolean }> => {
+    return http.delete<{ deleted: boolean }>(`/documents/${id}`, options);
   },
 
   /**
    * API-DOCUMENT-005: Lấy signed URL download tài liệu
    */
-  getDownloadUrl: (id: string, params?: DownloadUrlParams) => {
-    return apiClient.get<any, DownloadUrlResponse>(
+  getDownloadUrl: (id: string, params?: DownloadUrlParams, options?: RequestOptions): Promise<DownloadUrlResponse> => {
+    return http.get<DownloadUrlResponse>(
       `/documents/${id}/download-url`,
-      { params },
+      { params, signal: options?.signal },
     );
   },
 
   /**
    * API-DOCVER-001: Lấy danh sách các phiên bản của tài liệu
    */
-  getDocumentVersions: (id: string, params?: QueryDocumentVersionParams) => {
-    return apiClient.get<any, PaginatedMetaResponse<DocumentVersionItem>>(
+  getDocumentVersions: (id: string, params?: QueryDocumentVersionParams, options?: RequestOptions): Promise<PaginatedResponse<DocumentVersionItem>> => {
+    return http.getPaginated<DocumentVersionItem>(
       `/documents/${id}/versions`,
-      ...(params ? [{ params }] : []),
+      params ? { params, signal: options?.signal } : options,
     );
   },
 
@@ -92,7 +92,7 @@ export const documentsService = {
   createDocumentVersion: (
     id: string,
     payload: CreateDocumentVersionPayload,
-  ) => {
+  ): Promise<DocumentItem> => {
     const formData = new FormData();
     formData.append('file', payload.file);
     if (payload.documentTypeId) {
@@ -108,7 +108,7 @@ export const documentsService = {
       formData.append('description', payload.description);
     }
 
-    return apiClient.post<any, DocumentItem>(
+    return http.post<DocumentItem>(
       `/documents/${id}/versions`,
       formData,
       {

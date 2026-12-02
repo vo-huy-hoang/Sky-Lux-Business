@@ -36,7 +36,8 @@ import {
   AuthMeResponse,
   UpdateUserSettingsPayload,
 } from '@/services/auth.service';
-import { kpiService, MyKpiItem } from '@/services/kpi.service';
+import { kpisService } from '@/services/kpis.service';
+import { KpiResultData } from '@/types/kpi';
 import { dossiersService } from '@/services/dossiers.service';
 import { normalizeProfile, teardownSession } from '@/lib/session-manager';
 import { DossierItem } from '@/types/dossier';
@@ -68,7 +69,7 @@ function formatPercent(value: number | undefined) {
   return `${Number(value).toFixed(0)}%`;
 }
 
-function getKpiMetric(items: MyKpiItem[], metricCode: string) {
+function getKpiMetric(items: KpiResultData[], metricCode: string) {
   return items.find((item) => item.target?.metricCode === metricCode);
 }
 
@@ -142,8 +143,8 @@ export default function ProfilePage() {
   }, [isProfileEditing, profile, profileForm]);
 
   const { data: kpiData } = useQuery({
-    queryKey: queryKeys.kpis.myResults({ periodType: 'MONTHLY' }),
-    queryFn: ({ signal }) => kpiService.getMyKpi({ periodType: 'MONTHLY' }, { signal }),
+    queryKey: queryKeys.kpis.me({ periodType: 'MONTHLY' }),
+    queryFn: ({ signal }) => kpisService.getKpiMe({ periodType: 'MONTHLY' }, { signal }),
     enabled: !!profile?.id,
   });
 
@@ -219,7 +220,7 @@ export default function ProfilePage() {
     },
   });
 
-  const kpiItems = Array.isArray(kpiData) ? kpiData : [];
+  const kpiItems = kpiData?.data || (Array.isArray(kpiData) ? kpiData : []);
   const dossierItems: DossierItem[] = dossierData?.data || [];
   const revenueKpi = getKpiMetric(kpiItems, 'REVENUE');
   const closeRateKpi = getKpiMetric(kpiItems, 'CLOSE_RATE');

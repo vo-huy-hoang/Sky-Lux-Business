@@ -33,27 +33,13 @@ import { themeTokens } from '@/lib/theme/tokens.config';
 import OperatorMetricsGrid from './widgets/OperatorMetricsGrid';
 import OperatorDossierStatusTable from './widgets/OperatorDossierStatusTable';
 import OperatorQuickReminders from './widgets/OperatorQuickReminders';
+import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
+import { formatDate } from '@/lib/formatters';
 
 const { Text } = Typography;
 
-const statusMeta: Record<string, { label: string; color: string; className: string }> = {
-  DRAFT: { label: 'Mới tiếp nhận', color: themeTokens.semantic.info.main, className: 'op-status-info' },
-  SUBMITTED: { label: 'Đã gửi duyệt', color: themeTokens.semantic.purple.main, className: 'op-status-purple' },
-  IN_REVIEW: { label: 'Đang xử lý', color: themeTokens.brand.gold.main, className: 'op-status-warning' },
-  APPROVED: { label: 'Đã duyệt', color: themeTokens.semantic.success.main, className: 'op-status-valid' },
-  COMPLETED: { label: 'Hoàn thành', color: themeTokens.semantic.success.dark, className: 'op-status-valid' },
-  CANCELLED: { label: 'Đã hủy', color: themeTokens.semantic.danger.main, className: 'op-status-danger' },
-  NEED_CHANGES: { label: 'Cần bổ sung', color: themeTokens.semantic.warning.main, className: 'op-status-warning' },
-  RESUBMITTED: { label: 'Đã gửi lại', color: themeTokens.semantic.info.neutral, className: 'op-status-neutral' },
-  EDITING: { label: 'Đang sửa', color: themeTokens.brand.gold.strong, className: 'op-status-warning' },
-};
-
 function getStatus(status?: string) {
-  return statusMeta[status || ''] || { label: status || 'Chưa rõ', color: themeTokens.neutral.textMuted, className: 'op-status-neutral' };
-}
-
-function formatDate(value?: string) {
-  return value ? new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(value)) : '-';
+  return getDossierStatusMeta(status);
 }
 
 function formatMoney(value?: number) {

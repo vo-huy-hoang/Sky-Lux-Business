@@ -1,3 +1,4 @@
+import '../setup-numeric-parser';
 import dataSource from '../data-source';
 import { runInitialSeed } from './initial.seed';
 

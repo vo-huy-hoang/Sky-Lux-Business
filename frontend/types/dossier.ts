@@ -1,3 +1,5 @@
+import { PaginatedResponse } from './api';
+
 export interface DossierCommentUser {
   id: string;
   fullName: string;
@@ -144,12 +146,4 @@ export interface QueryDossierParams {
   salesUserId?: string;
 }
 
-export interface PaginatedDossiersResponse {
-  data: DossierItem[];
-  meta: {
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages: number;
-  };
-}
+export type PaginatedDossiersResponse = PaginatedResponse<DossierItem>;

@@ -1,3 +1,5 @@
+import { PaginatedResponse } from './api';
+
 export enum KpiMetric {
   REVENUE = 'REVENUE',
   PROFIT = 'PROFIT',
@@ -43,15 +45,7 @@ export interface KpiAssignee {
   employeeCode: string;
 }
 
-export interface PaginatedKpisResponse {
-  data: KpiResultData[];
-  meta: {
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages: number;
-  };
-}
+export type PaginatedKpisResponse = PaginatedResponse<KpiResultData>;
 
 export interface KpisMeResponse {
   data: KpiResultData[];
@@ -64,13 +58,14 @@ export interface KpisMeResponse {
 }
 
 export interface QueryKpisDto {
-  periodType?: KpiPeriodType;
+  periodType?: KpiPeriodType | `${KpiPeriodType}`;
   periodStart?: string;
   periodEnd?: string;
   departmentId?: string;
   userId?: string;
   page?: number;
   pageSize?: number;
+  date?: string;
 }
 
 export interface CreateKpiTargetDto {

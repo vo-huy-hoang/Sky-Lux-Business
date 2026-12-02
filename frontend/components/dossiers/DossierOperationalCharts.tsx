@@ -16,24 +16,12 @@ import { Bar, Doughnut } from 'react-chartjs-2';
 import { DossierItem } from '@/types/dossier';
 import { WidgetErrorBoundary } from '@/components/common/widget-error-boundary';
 import { themeTokens } from '@/lib/theme/tokens.config';
+import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, ArcElement, Tooltip, Legend);
 
-const statusConfig: Record<string, { label: string; className: string; color: string }> = {
-  DRAFT: { label: 'Mới nhập', className: 'skylux-status-info', color: themeTokens.semantic.info.main },
-  SUBMITTED: { label: 'Đã gửi', className: 'skylux-status-purple', color: themeTokens.semantic.purple.main },
-  IN_REVIEW: { label: 'Đang xử lý', className: 'skylux-status-warning', color: themeTokens.semantic.warning.main },
-  APPROVED: { label: 'Đã duyệt', className: 'skylux-status-valid', color: themeTokens.brand.primary[700] },
-  COMPLETED: { label: 'Thành công', className: 'skylux-status-valid', color: themeTokens.brand.primary[800] },
-  CANCELLED: { label: 'Đã hủy', className: 'skylux-status-danger', color: themeTokens.semantic.danger.main },
-};
-
 function getStatus(status?: string) {
-  return statusConfig[status || ''] || {
-    label: status || 'Chưa rõ',
-    className: 'skylux-status-info',
-    color: themeTokens.neutral.textMuted,
-  };
+  return getDossierStatusMeta(status);
 }
 
 function buildDailyCounts(items: DossierItem[]) {

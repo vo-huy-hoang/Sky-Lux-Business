@@ -47,7 +47,13 @@ import { useAuthStore } from '@/lib/stores/auth-store';
 import { useDebounce } from '@/hooks/use-debounce';
 import { DossierDangerDeleteModal } from '@/components/dossiers/DossierDangerDeleteModal';
 import { DossierPurgeModal } from '@/components/dossiers/DossierPurgeModal';
-import { getDossierDeleteEligibility } from '@/lib/dossier-delete-policy';
+import {
+  getDossierDeleteEligibility,
+  getDossierRestoreEligibility,
+  getDossierPurgeEligibility,
+} from '@/lib/dossier-delete-policy';
+import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
+import { formatDate, compactDate } from '@/lib/formatters';
 
 const { Title, Text } = Typography;
 
@@ -71,40 +77,8 @@ const priorityOptions = [
   { label: 'Thấp', value: 'LOW' },
 ];
 
-const statusConfig: Record<string, { label: string; className: string }> = {
-  DRAFT: { label: 'Mới nhập', className: 'skylux-status-info' },
-  SUBMITTED: { label: 'Đã gửi', className: 'skylux-status-purple' },
-  RESUBMITTED: { label: 'Đã gửi lại', className: 'skylux-status-purple' },
-  IN_REVIEW: { label: 'Đang xử lý', className: 'skylux-status-warning' },
-  APPROVED: { label: 'Đã duyệt', className: 'skylux-status-valid' },
-  COMPLETED: { label: 'Thành công', className: 'skylux-status-valid' },
-  LOCKED: { label: 'Đã khóa', className: 'skylux-status-danger' },
-  CANCELLED: { label: 'Đã hủy', className: 'skylux-status-danger' },
-  NEED_CHANGES: { label: 'Cần bổ sung', className: 'skylux-status-purple' },
-  EDITING: { label: 'Đang sửa', className: 'skylux-status-warning' },
-};
-
-function formatDate(value?: string) {
-  if (!value) return '-';
-  return new Date(value).toLocaleString('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-function compactDate(value?: string) {
-  if (!value) return '-';
-  return new Date(value).toLocaleDateString('vi-VN');
-}
-
 function getStatus(status?: string) {
-  return statusConfig[status || ''] || {
-    label: status || 'Chưa rõ',
-    className: 'skylux-status-info',
-  };
+  return getDossierStatusMeta(status);
 }
 
 function DossiersContent() {
@@ -247,13 +221,9 @@ function DossiersContent() {
   });
 
   const summary = useMemo(() => {
-    const legacyData = data as (typeof data & {
-      items?: DossierItem[];
-      total?: number;
-    }) | undefined;
-    const items = data?.data || legacyData?.items || [];
+    const items = data?.data ?? [];
     return {
-      total: data?.meta?.total ?? legacyData?.total ?? 0,
+      total: data?.meta?.total ?? 0,
       waiting: items.filter((item: DossierItem) => ['DRAFT', 'SUBMITTED', 'IN_REVIEW'].includes(item.status)).length,
       approved: items.filter((item: DossierItem) => ['APPROVED', 'COMPLETED'].includes(item.status)).length,
       needsCare: items.filter((item: DossierItem) => item.status === 'NEED_CHANGES').length,
@@ -547,16 +517,20 @@ function DossiersContent() {
       render: (_: unknown, record: DossierItem) => {
         const isRestoringThis = restoringId === record.id;
         const isPurgingThis = purgingId === record.id;
-        const isSales = !isCeoAdmin && !isOperator;
-        const isRestoreBlocked =
-          isSales &&
-          record.status !== 'DRAFT' &&
-          record.status !== 'NEED_CHANGES';
+        const { canRestore, disableReason: restoreDisableReason } =
+          getDossierRestoreEligibility(record, currentUser, {
+            hasRole,
+            hasPermission,
+          });
+        const { canPurge } = getDossierPurgeEligibility(record, currentUser, {
+          hasRole,
+          hasPermission,
+        });
 
         return (
           <Space size={8}>
-            {isRestoreBlocked ? (
-              <Tooltip title="Nhân viên kinh doanh chỉ có quyền khôi phục hồ sơ ở trạng thái nháp">
+            {!canRestore ? (
+              <Tooltip title={restoreDisableReason || 'Không có quyền khôi phục hồ sơ'}>
                 <Button
                   disabled
                   icon={<RollbackOutlined />}
@@ -592,7 +566,7 @@ function DossiersContent() {
               </Popconfirm>
             )}
 
-            {isCeoAdmin && (
+            {canPurge && (
               <Tooltip title="Xóa vĩnh viễn khỏi hệ thống (Cần xác nhận mã)">
                 <Button
                   danger
@@ -746,7 +720,7 @@ function DossiersContent() {
             <span>
               Đang hiển thị hồ sơ của nhân sự Sales:{' '}
               <strong className="text-emerald-800 underline">
-                {(data?.data?.[0] || (data as any)?.items?.[0])?.salesUser?.fullName || 'Nhân sự đã chọn'}
+                {data?.data?.[0]?.salesUser?.fullName || 'Nhân sự đã chọn'}
               </strong>
             </span>
           </div>
@@ -819,7 +793,7 @@ function DossiersContent() {
 
         {activeTab === 'active' ? (
           <Table
-            dataSource={data?.data || (data as any)?.items || []}
+            dataSource={data?.data ?? []}
             columns={visibleColumns}
             rowKey="id"
             loading={isLoading}
@@ -829,11 +803,11 @@ function DossiersContent() {
             pagination={{
               current: page,
               pageSize,
-              total: data?.meta?.total ?? (data as any)?.total ?? 0,
+              total: data?.meta?.total ?? 0,
               showSizeChanger: true,
               pageSizeOptions: ['10', '20', '50'],
               showTotal: (total) =>
-                `Hiển thị ${data?.data?.length || (data as any)?.items?.length || 0} trong tổng số ${total} hồ sơ`,
+                `Hiển thị ${data?.data?.length || 0} trong tổng số ${total} hồ sơ`,
               onChange: (nextPage, nextPageSize) => {
                 setPage(nextPage);
                 setPageSize(nextPageSize);

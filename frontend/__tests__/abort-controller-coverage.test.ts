@@ -11,7 +11,7 @@ import { masterDataService } from '../services/master-data.service';
 import { authService } from '../services/auth.service';
 import { dashboardsService } from '../services/dashboards.service';
 import { dossiersService } from '../services/dossiers.service';
-import { kpiService } from '../services/kpi.service';
+import { kpisService } from '../services/kpis.service';
 import { importsService } from '../services/imports.service';
 
 jest.mock('../lib/api-client', () => {
@@ -124,7 +124,7 @@ describe('Phase 29: Universal AbortController Synchronization Across All Service
       }));
     });
 
-    it('authService, dashboardsService, dossiersService, kpiService, and importsService should pass signal', async () => {
+    it('authService, dashboardsService, dossiersService, kpisService, and importsService should pass signal', async () => {
       const controller = new AbortController();
       (apiClient.get as jest.Mock).mockResolvedValue({});
 
@@ -143,7 +143,7 @@ describe('Phase 29: Universal AbortController Synchronization Across All Service
         signal: controller.signal,
       }));
 
-      await kpiService.getMyKpi({ periodType: 'MONTHLY' }, { signal: controller.signal });
+      await kpisService.getKpiMe({ periodType: 'MONTHLY' }, { signal: controller.signal });
       expect(apiClient.get).toHaveBeenCalledWith('/kpis/me', expect.objectContaining({
         signal: controller.signal,
       }));

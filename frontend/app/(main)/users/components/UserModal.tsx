@@ -63,7 +63,7 @@ export default function UserModal() {
     isSuperAdmin || ['OPERATOR', 'SALES'].includes(role.code),
   );
   const { data: organizations = [] } = useQuery({
-    queryKey: ['organizations', 'all'],
+    queryKey: queryKeys.organizations.list(),
     queryFn: ({ signal }) => organizationsService.listOrganizations({ signal }),
     enabled: isSuperAdmin && isUserModalOpen && !isEditing,
   });

@@ -1,3 +1,5 @@
+import { PaginatedResponse } from './api';
+
 export interface CustomerContact {
   id?: string;
   customerId?: string;
@@ -57,15 +59,7 @@ export interface QueryCustomerParams {
   status?: string;
 }
 
-export interface PaginatedCustomersResponse {
-  data: CustomerItem[];
-  meta: {
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages: number;
-  };
-}
+export type PaginatedCustomersResponse = PaginatedResponse<CustomerItem>;
 
 export type CustomerActivityType =
   | 'CALL'
@@ -108,12 +102,4 @@ export interface QueryCustomerActivityParams {
   to?: string;
 }
 
-export interface PaginatedCustomerActivitiesResponse {
-  data: CustomerActivityItem[];
-  meta: {
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages: number;
-  };
-}
+export type PaginatedCustomerActivitiesResponse = PaginatedResponse<CustomerActivityItem>;

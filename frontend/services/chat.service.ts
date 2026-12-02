@@ -1,4 +1,4 @@
-import { apiClient, RequestOptions } from '@/lib/api-client';
+import { http, RequestOptions } from '@/lib/http-transport';
 import {
   Conversation,
   Message,
@@ -13,35 +13,31 @@ export const chatService = {
   /**
    * Tải lên tệp đính kèm / hình ảnh cho tin nhắn chat
    */
-  uploadAttachment: (file: File) => {
+  uploadAttachment: (file: File): Promise<ChatAttachment> => {
     const formData = new FormData();
     formData.append('file', file);
-    return apiClient.post<any, ChatAttachment>('/chat/upload', formData);
+    return http.post<ChatAttachment>('/chat/upload', formData);
   },
 
   /**
    * API-CHAT-001: Lấy danh sách các cuộc hội thoại
    */
-  getConversations: (options?: RequestOptions) => {
-    return apiClient.get<any, Conversation[]>('/conversations', {
-      signal: options?.signal,
-    });
+  getConversations: (options?: RequestOptions): Promise<Conversation[]> => {
+    return http.get<Conversation[]>('/conversations', options);
   },
 
   /**
    * API-CHAT-002: Tạo cuộc hội thoại mới
    */
-  createConversation: (data: CreateConversationPayload) => {
-    return apiClient.post<any, Conversation>('/conversations', data);
+  createConversation: (data: CreateConversationPayload): Promise<Conversation> => {
+    return http.post<Conversation>('/conversations', data);
   },
 
   /**
    * API-CHAT-003: Lấy chi tiết một cuộc hội thoại
    */
-  getConversationDetail: (id: string, options?: RequestOptions) => {
-    return apiClient.get<any, Conversation>(`/conversations/${id}`, {
-      signal: options?.signal,
-    });
+  getConversationDetail: (id: string, options?: RequestOptions): Promise<Conversation> => {
+    return http.get<Conversation>(`/conversations/${id}`, options);
   },
 
   /**
@@ -51,7 +47,7 @@ export const chatService = {
     id: string,
     paramsOrOptions?: { limit?: number; before?: string } | RequestOptions,
     options?: RequestOptions,
-  ) => {
+  ): Promise<Message[]> => {
     let params: { limit?: number; before?: string } | undefined;
     let reqOptions: RequestOptions | undefined = options;
 
@@ -70,11 +66,9 @@ export const chatService = {
       queryParts.push(`before=${encodeURIComponent(params.before)}`);
     const queryStr = queryParts.length > 0 ? `?${queryParts.join('&')}` : '';
 
-    return apiClient.get<any, Message[]>(
+    return http.get<Message[]>(
       `/conversations/${id}/messages${queryStr}`,
-      {
-        signal: reqOptions?.signal,
-      },
+      reqOptions,
     );
   },
 
@@ -86,75 +80,73 @@ export const chatService = {
     content: string,
     clientMessageId?: string,
     attachments?: ChatAttachment[],
-  ) => {
-    return apiClient.post<any, Message>(`/conversations/${id}/messages`, {
+  ): Promise<Message> => {
+    return http.post<Message>(`/conversations/${id}/messages`, {
       content,
       clientMessageId,
       attachments,
     });
   },
 
-
   /**
    * API-CHAT-004: Lấy cuộc hội thoại liên kết với hồ sơ tour
    */
-  getDossierConversation: (dossierId: string, options?: RequestOptions) => {
-    return apiClient.get<any, Conversation | null>(
+  getDossierConversation: (dossierId: string, options?: RequestOptions): Promise<Conversation | null> => {
+    return http.get<Conversation | null>(
       `/dossiers/${dossierId}/conversation`,
-      { signal: options?.signal },
+      options,
     );
   },
 
   /**
    * Xóa/Thu hồi tin nhắn
    */
-  deleteMessage: (messageId: string) => {
-    return apiClient.delete<any, void>(`/messages/${messageId}`);
+  deleteMessage: (messageId: string): Promise<void> => {
+    return http.delete<void>(`/messages/${messageId}`);
   },
 
   /**
    * Đánh dấu đã đọc tin nhắn (API-PARTICIPANT-001)
    */
-  markAsRead: (conversationId: string, payload?: MarkReadPayload) => {
-    return apiClient.post<any, any>(`/conversations/${conversationId}/read`, payload || {});
+  markAsRead: (conversationId: string, payload?: MarkReadPayload): Promise<unknown> => {
+    return http.post<unknown>(`/conversations/${conversationId}/read`, payload || {});
   },
 
   /**
    * Lấy danh sách thành viên trong cuộc hội thoại (API-PARTICIPANT-002)
    */
-  getParticipants: (conversationId: string, options?: RequestOptions) => {
-    return apiClient.get<any, ConversationMember[]>(
+  getParticipants: (conversationId: string, options?: RequestOptions): Promise<ConversationMember[]> => {
+    return http.get<ConversationMember[]>(
       `/conversations/${conversationId}/participants`,
-      { signal: options?.signal },
+      options,
     );
   },
-
 
   /**
    * Thêm thành viên vào cuộc hội thoại (API-PARTICIPANT-003)
    */
-  addParticipants: (conversationId: string, payload: AddParticipantsPayload) => {
-    return apiClient.post<any, any>(`/conversations/${conversationId}/participants`, payload);
+  addParticipants: (conversationId: string, payload: AddParticipantsPayload): Promise<unknown> => {
+    return http.post<unknown>(`/conversations/${conversationId}/participants`, payload);
   },
 
   /**
    * Xóa thành viên khỏi cuộc hội thoại (API-PARTICIPANT-004)
    */
-  removeParticipant: (conversationId: string, userId: string) => {
-    return apiClient.delete<any, any>(`/conversations/${conversationId}/participants/${userId}`);
+  removeParticipant: (conversationId: string, userId: string): Promise<unknown> => {
+    return http.delete<unknown>(`/conversations/${conversationId}/participants/${userId}`);
   },
 
   /**
    * Báo hiệu bắt đầu gõ phím (API-CHAT-005)
    */
-  startTyping: (conversationId: string) => {
-    return apiClient.post<any, void>(`/conversations/${conversationId}/typing/start`);
+  startTyping: (conversationId: string): Promise<void> => {
+    return http.post<void>(`/conversations/${conversationId}/typing/start`);
   },
 
   /**
    * Báo hiệu dừng gõ phím (API-CHAT-006)
    */
-  stopTyping: (conversationId: string) => {
-    return apiClient.post<any, void>(`/conversations/${conversationId}/typing/stop`);
+  stopTyping: (conversationId: string): Promise<void> => {
+    return http.post<void>(`/conversations/${conversationId}/typing/stop`);
   },
 };

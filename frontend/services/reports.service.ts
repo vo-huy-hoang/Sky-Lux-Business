@@ -1,4 +1,4 @@
-import { apiClient, RequestOptions } from '@/lib/api-client';
+import { http, RequestOptions } from '@/lib/http-transport';
 import {
   CustomerReportRow,
   ExportReportPayload,
@@ -26,7 +26,7 @@ export const reportsService = {
     params?: ReportQueryParams,
     options?: RequestOptions,
   ): Promise<PaginatedReportResponse<RevenueReportRow>> =>
-    apiClient.get<any, PaginatedReportResponse<RevenueReportRow>>('/reports/revenue', {
+    http.get<PaginatedReportResponse<RevenueReportRow>>('/reports/revenue', {
       params,
       signal: options?.signal,
     }),
@@ -36,7 +36,7 @@ export const reportsService = {
     params?: ReportQueryParams,
     options?: RequestOptions,
   ): Promise<PaginatedReportResponse<SalesPerformanceReportRow>> =>
-    apiClient.get<any, PaginatedReportResponse<SalesPerformanceReportRow>>(
+    http.get<PaginatedReportResponse<SalesPerformanceReportRow>>(
       '/reports/sales-performance',
       { params, signal: options?.signal },
     ),
@@ -46,7 +46,7 @@ export const reportsService = {
     params?: ReportQueryParams,
     options?: RequestOptions,
   ): Promise<PaginatedReportResponse<CustomerReportRow>> =>
-    apiClient.get<any, PaginatedReportResponse<CustomerReportRow>>('/reports/customer', {
+    http.get<PaginatedReportResponse<CustomerReportRow>>('/reports/customer', {
       params,
       signal: options?.signal,
     }),
@@ -56,7 +56,7 @@ export const reportsService = {
     params?: ReportQueryParams,
     options?: RequestOptions,
   ): Promise<PaginatedReportResponse<SupplierReportRow>> =>
-    apiClient.get<any, PaginatedReportResponse<SupplierReportRow>>('/reports/supplier', {
+    http.get<PaginatedReportResponse<SupplierReportRow>>('/reports/supplier', {
       params,
       signal: options?.signal,
     }),
@@ -66,7 +66,7 @@ export const reportsService = {
     payload: ExportReportPayload,
     options?: RequestOptions,
   ): Promise<Blob> =>
-    apiClient.post<any, Blob>('/reports/export', payload, {
+    http.post<Blob>('/reports/export', payload, {
       signal: options?.signal,
       responseType: 'blob',
     }),
@@ -74,8 +74,8 @@ export const reportsService = {
   getSaved: (
     params?: { page?: number; pageSize?: number; search?: string },
     options?: RequestOptions,
-  ) =>
-    apiClient.get<any, PaginatedResponse<SavedReport>>('/reports', {
+  ): Promise<PaginatedResponse<SavedReport>> =>
+    http.getPaginated<SavedReport>('/reports', {
       params,
       signal: options?.signal,
     }),
@@ -83,13 +83,13 @@ export const reportsService = {
   createSaved: (
     data: { name: string; reportType: string; filters?: Record<string, unknown> },
     options?: RequestOptions,
-  ) =>
-    apiClient.post<any, { data: SavedReport }>('/reports', data, {
+  ): Promise<SavedReport> =>
+    http.post<SavedReport>('/reports', data, {
       signal: options?.signal,
     }),
 
-  removeSaved: (id: string, options?: RequestOptions) =>
-    apiClient.delete<any, { data: { deleted: boolean } }>(`/reports/${id}`, {
+  removeSaved: (id: string, options?: RequestOptions): Promise<{ deleted: boolean }> =>
+    http.delete<{ deleted: boolean }>(`/reports/${id}`, {
       signal: options?.signal,
     }),
 };

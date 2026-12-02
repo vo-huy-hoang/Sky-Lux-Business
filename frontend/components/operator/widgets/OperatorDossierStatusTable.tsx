@@ -6,38 +6,13 @@ import { Card, Table, Tag, Typography } from 'antd';
 import { RightOutlined } from '@ant-design/icons';
 import { DossierItem } from '@/types/dossier';
 import { themeTokens } from '@/lib/theme/tokens.config';
+import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
+import { formatDate } from '@/lib/formatters';
 
 const { Text } = Typography;
 
-const statusMeta: Record<string, { label: string; color: string; className: string }> = {
-  DRAFT: { label: 'Bản nháp', color: themeTokens.neutral.textMuted, className: 'op-status-neutral' },
-  SUBMITTED: { label: 'Chờ duyệt', color: themeTokens.brand.gold.strong, className: 'op-status-gold' },
-  IN_REVIEW: { label: 'Đang xử lý', color: themeTokens.brand.primary.hoverBorder, className: 'op-status-info' },
-  APPROVED: { label: 'Đã duyệt', color: themeTokens.semantic.success.main, className: 'op-status-success' },
-  REJECTED: { label: 'Từ chối', color: themeTokens.semantic.danger.main, className: 'op-status-danger' },
-  COMPLETED: { label: 'Hoàn thành', color: themeTokens.semantic.success.dark, className: 'op-status-success' },
-  CANCELLED: { label: 'Đã hủy', color: themeTokens.neutral.textMuted, className: 'op-status-neutral' },
-  EDITING: { label: 'Đang sửa', color: themeTokens.brand.gold.strong, className: 'op-status-warning' },
-};
-
 function getStatus(status?: string) {
-  return (
-    statusMeta[status || ''] || {
-      label: status || 'Chưa rõ',
-      color: themeTokens.neutral.textMuted,
-      className: 'op-status-neutral',
-    }
-  );
-}
-
-function formatDate(value?: string) {
-  return value
-    ? new Intl.DateTimeFormat('vi-VN', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-      }).format(new Date(value))
-    : '-';
+  return getDossierStatusMeta(status);
 }
 
 interface OperatorDossierStatusTableProps {

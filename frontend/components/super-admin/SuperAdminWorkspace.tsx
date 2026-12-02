@@ -21,7 +21,7 @@ import type { MenuProps } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { useUIStore } from '@/lib/stores/ui-store';
-import { useNotificationStore } from '@/lib/stores/notification-store';
+import { useUnreadNotificationsCountQuery } from '@/hooks/useNotificationsRealtime';
 import { teardownSession } from '@/lib/session-manager';
 import type { UserContext } from '@/lib/routes.config';
 import { BrandLogo } from '@/components/ui';
@@ -51,9 +51,8 @@ export function SuperAdminWorkspace({ children, routeMeta }: SuperAdminWorkspace
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const setNotificationsDrawerOpen = useUIStore((state) => state.setNotificationsDrawerOpen);
-  const serverUnreadCount = useNotificationStore((state) => state.serverUnreadCount);
-  const notifications = useNotificationStore((state) => state.notifications);
-  const unreadCount = serverUnreadCount ?? notifications.filter((item) => !item.read).length;
+  const { data: unreadCountData } = useUnreadNotificationsCountQuery();
+  const unreadCount = unreadCountData?.unreadCount ?? 0;
 
   const handleLogout = async () => {
     await teardownSession({

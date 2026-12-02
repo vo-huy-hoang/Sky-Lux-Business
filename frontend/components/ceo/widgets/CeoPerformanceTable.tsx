@@ -9,38 +9,11 @@ import { OperatorSalesSummaryItem } from '@/types/dashboard';
 import { WidgetErrorBoundary } from '@/components/common/widget-error-boundary';
 import { formatCurrency } from '@/lib/financial-calculations';
 import { themeTokens } from '@/lib/theme/tokens.config';
-
-const STATUS_META: Record<string, { label: string; className: string; color: string }> = {
-  DRAFT: { label: 'Mới tạo', className: 'skylux-status-info', color: themeTokens.neutral.textSoft },
-  SUBMITTED: { label: 'Chờ duyệt', className: 'skylux-status-purple', color: themeTokens.semantic.purple.main },
-  RESUBMITTED: { label: 'Đã gửi lại', className: 'skylux-status-purple', color: themeTokens.semantic.purple.main },
-  IN_REVIEW: { label: 'Đang xử lý', className: 'skylux-status-warning', color: themeTokens.brand.gold.main },
-  APPROVED: { label: 'Đã duyệt', className: 'skylux-status-valid', color: themeTokens.semantic.success.main },
-  NEED_CHANGES: { label: 'Cần sửa đổi', className: 'skylux-status-warning', color: themeTokens.brand.gold.main },
-  EDITING: { label: 'Đang sửa đổi', className: 'skylux-status-info', color: themeTokens.neutral.textSoft },
-  COMPLETED: { label: 'Đã hoàn thành', className: 'skylux-status-valid', color: themeTokens.semantic.success.dark },
-  CANCELLED: { label: 'Đã hủy', className: 'skylux-status-danger', color: themeTokens.semantic.danger.main },
-};
+import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
+import { formatDateTime } from '@/lib/formatters';
 
 function statusMeta(status?: string) {
-  return (
-    STATUS_META[status || ''] || {
-      label: status || 'Chưa rõ',
-      className: 'skylux-status-info',
-      color: themeTokens.neutral.textSoft,
-    }
-  );
-}
-
-function formatDateTime(value?: string) {
-  if (!value) return '-';
-  return new Intl.DateTimeFormat('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(value));
+  return getDossierStatusMeta(status);
 }
 
 export function CeoSalesRanking({

@@ -1,4 +1,4 @@
-import { apiClient, RequestOptions } from '@/lib/api-client';
+import { http, RequestOptions } from '@/lib/http-transport';
 import {
   CustomerItem,
   CustomerContact,
@@ -8,15 +8,16 @@ import {
   PaginatedCustomersResponse,
   QueryCustomerActivityParams,
   PaginatedCustomerActivitiesResponse,
+  CustomerActivityItem,
 } from '@/types/customer';
-import { DossierItem, QueryDossierParams } from '@/types/dossier';
+import { DossierItem, QueryDossierParams, PaginatedDossiersResponse } from '@/types/dossier';
 
 export const customersService = {
   /**
    * API-CUSTOMER-001: Lấy danh sách khách hàng phân trang và tìm kiếm
    */
-  getCustomers: (params?: QueryCustomerParams, options?: RequestOptions) => {
-    return apiClient.get<any, PaginatedCustomersResponse>('/customers', {
+  getCustomers: (params?: QueryCustomerParams, options?: RequestOptions): Promise<PaginatedCustomersResponse> => {
+    return http.getPaginated<CustomerItem>('/customers', {
       params,
       signal: options?.signal,
     });
@@ -25,8 +26,8 @@ export const customersService = {
   /**
    * API-CUSTOMER-002: Lấy chi tiết khách hàng theo ID
    */
-  getCustomer: (id: string, options?: RequestOptions) => {
-    return apiClient.get<any, CustomerItem>(`/customers/${id}`, {
+  getCustomer: (id: string, options?: RequestOptions): Promise<CustomerItem> => {
+    return http.get<CustomerItem>(`/customers/${id}`, {
       signal: options?.signal,
     });
   },
@@ -34,29 +35,29 @@ export const customersService = {
   /**
    * API-CUSTOMER-003: Tạo khách hàng mới
    */
-  createCustomer: (data: Partial<CustomerItem>) => {
-    return apiClient.post<any, CustomerItem>('/customers', data);
+  createCustomer: (data: Partial<CustomerItem>): Promise<CustomerItem> => {
+    return http.post<CustomerItem>('/customers', data);
   },
 
   /**
    * API-CUSTOMER-004: Cập nhật thông tin khách hàng
    */
-  updateCustomer: (id: string, data: Partial<CustomerItem>) => {
-    return apiClient.patch<any, CustomerItem>(`/customers/${id}`, data);
+  updateCustomer: (id: string, data: Partial<CustomerItem>): Promise<CustomerItem> => {
+    return http.patch<CustomerItem>(`/customers/${id}`, data);
   },
 
   /**
    * API-CUSTOMER-005: Xóa khách hàng
    */
-  deleteCustomer: (id: string) => {
-    return apiClient.delete<any, void>(`/customers/${id}`);
+  deleteCustomer: (id: string): Promise<void> => {
+    return http.delete<void>(`/customers/${id}`);
   },
 
   /**
    * API-CONTACT-002: Tạo người liên hệ mới cho khách hàng
    */
-  createContact: (customerId: string, data: CreateContactInput) => {
-    return apiClient.post<any, CustomerContact>(
+  createContact: (customerId: string, data: CreateContactInput): Promise<CustomerContact> => {
+    return http.post<CustomerContact>(
       `/customers/${customerId}/contacts`,
       data,
     );
@@ -69,8 +70,8 @@ export const customersService = {
     customerId: string,
     contactId: string,
     data: UpdateContactInput,
-  ) => {
-    return apiClient.patch<any, CustomerContact>(
+  ): Promise<CustomerContact> => {
+    return http.patch<CustomerContact>(
       `/customers/${customerId}/contacts/${contactId}`,
       data,
     );
@@ -79,11 +80,10 @@ export const customersService = {
   /**
    * API-CONTACT-004: Xóa người liên hệ của khách hàng
    */
-  deleteContact: (customerId: string, contactId: string) => {
-    return apiClient.delete<
-      any,
-      { message: string; data?: { deleted: boolean } }
-    >(`/customers/${customerId}/contacts/${contactId}`);
+  deleteContact: (customerId: string, contactId: string): Promise<{ message: string; data?: { deleted: boolean } }> => {
+    return http.delete<{ message: string; data?: { deleted: boolean } }>(
+      `/customers/${customerId}/contacts/${contactId}`,
+    );
   },
 
   /**
@@ -93,19 +93,11 @@ export const customersService = {
     customerId: string,
     params?: QueryDossierParams,
     options?: RequestOptions,
-  ) => {
-    return apiClient.get<
-      any,
-      {
-        data: DossierItem[];
-        meta: {
-          page: number;
-          pageSize: number;
-          total: number;
-          totalPages: number;
-        };
-      }
-    >(`/customers/${customerId}/dossiers`, { params, signal: options?.signal });
+  ): Promise<PaginatedDossiersResponse> => {
+    return http.getPaginated<DossierItem>(`/customers/${customerId}/dossiers`, {
+      params,
+      signal: options?.signal,
+    });
   },
 
   /**
@@ -115,11 +107,8 @@ export const customersService = {
     customerId: string,
     params?: QueryCustomerActivityParams,
     options?: RequestOptions,
-  ) => {
-    return apiClient.get<
-      any,
-      PaginatedCustomerActivitiesResponse
-    >(`/customers/${customerId}/activities`, {
+  ): Promise<PaginatedCustomerActivitiesResponse> => {
+    return http.getPaginated<CustomerActivityItem>(`/customers/${customerId}/activities`, {
       params,
       signal: options?.signal,
     });

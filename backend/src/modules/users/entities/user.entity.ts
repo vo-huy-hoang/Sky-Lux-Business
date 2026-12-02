@@ -14,8 +14,9 @@ import { Role } from '../../roles/entities/role.entity';
 import { UserStatus } from '../../../common/enums';
 
 @Entity('users')
-@Index('idx_users_org_employee_code', ['organizationId', 'employeeCode'], {
+@Index('idx_users_org_employee_code_partial', ['organizationId', 'employeeCode'], {
   unique: true,
+  where: '"deleted_at" IS NULL',
 })
 export class User extends BaseEntity {
   @Column({ name: 'organization_id', type: 'uuid' })
@@ -30,8 +31,11 @@ export class User extends BaseEntity {
   @Column({ name: 'full_name', type: 'varchar', length: 255 })
   fullName: string;
 
-  @Index({ unique: true })
-  @Column({ type: 'varchar', length: 255, unique: true })
+  @Index('idx_users_email_partial', ['email'], {
+    unique: true,
+    where: '"deleted_at" IS NULL',
+  })
+  @Column({ type: 'varchar', length: 255 })
   email: string;
 
   @Column({ type: 'varchar', length: 20, nullable: true })

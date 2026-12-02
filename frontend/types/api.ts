@@ -17,12 +17,4 @@ export interface PaginatedResponse<T = any> {
   };
 }
 
-export interface PaginatedMetaResponse<T = any> {
-  data: T[];
-  meta: {
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages?: number;
-  };
-}
+export type PaginatedMetaResponse<T = any> = PaginatedResponse<T>;

@@ -27,6 +27,7 @@ describe('MasterDataService (Frontend)', () => {
       page: 1,
       pageSize: 20,
       total: 1,
+      totalPages: 1,
     },
   };
 

@@ -5,16 +5,16 @@ import { DataSource, Repository } from 'typeorm';
 import { OrganizationsController } from './organizations.controller';
 import { OrganizationsService } from './organizations.service';
 import { Organization } from './entities/organization.entity';
+import { OrganizationSetting } from './entities/organization-setting.entity';
 import { Role } from '../roles/entities/role.entity';
 import { RolePermission } from '../permissions/entities/role-permission.entity';
-import { SettingsService } from '../settings/settings.service';
 import { UpdateOrganizationDto } from './dto/update-organization.dto';
-import { UpdateSettingDto } from '../settings/dto/update-setting.dto';
+import { UpdateSettingDto } from './dto/update-setting.dto';
 
 describe('Organization & Settings Module (Integration)', () => {
   let controller: OrganizationsController;
   let orgRepository: jest.Mocked<Repository<Organization>>;
-  let settingsService: jest.Mocked<SettingsService>;
+  let settingRepository: jest.Mocked<Repository<OrganizationSetting>>;
 
   // Shared constants for tests
   const orgIdA = 'org-A-uuid';
@@ -37,7 +37,7 @@ describe('Organization & Settings Module (Integration)', () => {
     currency: 'JPY',
   } as Organization;
 
-  // Mock repository and settings service
+  // Mock repository and settings repository
   const mockOrgRepository = {
     findOne: jest.fn(),
     save: jest.fn(),
@@ -45,9 +45,11 @@ describe('Organization & Settings Module (Integration)', () => {
     find: jest.fn(),
   };
 
-  const mockSettingsService = {
-    getOrganizationSettings: jest.fn(),
-    updateOrganizationSetting: jest.fn(),
+  const mockSettingRepository = {
+    find: jest.fn().mockResolvedValue([]),
+    findOne: jest.fn().mockResolvedValue(null),
+    create: jest.fn((data) => data),
+    save: jest.fn().mockImplementation((data) => Promise.resolve(data)),
   };
 
   const mockDataSource = {
@@ -76,23 +78,8 @@ describe('Organization & Settings Module (Integration)', () => {
           useValue: mockOrgRepository,
         },
         {
-          provide: getRepositoryToken(Role),
-          useValue: {
-            find: jest.fn().mockResolvedValue([]),
-            create: jest.fn((data) => data),
-            save: jest.fn(),
-          },
-        },
-        {
-          provide: getRepositoryToken(RolePermission),
-          useValue: {
-            create: jest.fn((data) => data),
-            save: jest.fn(),
-          },
-        },
-        {
-          provide: SettingsService,
-          useValue: mockSettingsService,
+          provide: getRepositoryToken(OrganizationSetting),
+          useValue: mockSettingRepository,
         },
         {
           provide: DataSource,
@@ -105,9 +92,9 @@ describe('Organization & Settings Module (Integration)', () => {
     orgRepository = module.get<Repository<Organization>>(
       getRepositoryToken(Organization),
     ) as jest.Mocked<Repository<Organization>>;
-    settingsService = module.get<SettingsService>(
-      SettingsService,
-    ) as jest.Mocked<SettingsService>;
+    settingRepository = module.get<Repository<OrganizationSetting>>(
+      getRepositoryToken(OrganizationSetting),
+    ) as jest.Mocked<Repository<OrganizationSetting>>;
   });
 
   afterEach(() => {
@@ -175,18 +162,18 @@ describe('Organization & Settings Module (Integration)', () => {
     it('Doanh nghiệp A chỉ lấy được danh sách cấu hình của Doanh nghiệp A', async () => {
       const mockSettingsA = { MAIL_SENDER: { email: 'senderA@skylux.vn' } };
       orgRepository.findOne.mockResolvedValue(mockOrgProfileA);
-      mockSettingsService.getOrganizationSettings.mockResolvedValue(
-        mockSettingsA,
-      );
+      mockSettingRepository.find.mockResolvedValue([
+        { key: 'MAIL_SENDER', value: { email: 'senderA@skylux.vn' } } as any,
+      ]);
 
       const result = await controller.getSettings(orgIdA);
 
       expect(orgRepository.findOne).toHaveBeenCalledWith({
         where: { id: orgIdA },
       });
-      expect(settingsService.getOrganizationSettings).toHaveBeenCalledWith(
-        orgIdA,
-      );
+      expect(mockSettingRepository.find).toHaveBeenCalledWith({
+        where: { organizationId: orgIdA },
+      });
       expect(result).toEqual(mockSettingsA);
     });
 
@@ -200,9 +187,8 @@ describe('Organization & Settings Module (Integration)', () => {
       };
 
       orgRepository.findOne.mockResolvedValue(mockOrgProfileA);
-      mockSettingsService.updateOrganizationSetting.mockResolvedValue(
-        mockSettingResult,
-      );
+      mockSettingRepository.findOne.mockResolvedValue(null);
+      mockSettingRepository.save.mockResolvedValue(mockSettingResult);
 
       const result = await controller.updateSetting(
         orgIdA,
@@ -213,11 +199,7 @@ describe('Organization & Settings Module (Integration)', () => {
       expect(orgRepository.findOne).toHaveBeenCalledWith({
         where: { id: orgIdA },
       });
-      expect(settingsService.updateOrganizationSetting).toHaveBeenCalledWith(
-        orgIdA,
-        'MAIL_SENDER',
-        updateSettingDto.value,
-      );
+      expect(mockSettingRepository.save).toHaveBeenCalled();
       expect(result).toEqual(mockSettingResult);
     });
   });

@@ -34,11 +34,13 @@ describe('NotificationsService (Frontend)', () => {
 
   it('API-NOTIF-001: getNotifications calls GET /notifications without params', async () => {
     const mockResponse = {
-      items: [mockNotifItem],
-      page: 1,
-      limit: 20,
-      total: 1,
-      totalPages: 1,
+      data: [mockNotifItem],
+      meta: {
+        page: 1,
+        pageSize: 20,
+        total: 1,
+        totalPages: 1,
+      },
     };
     (apiClient.get as jest.Mock).mockResolvedValueOnce(mockResponse);
 
@@ -53,11 +55,13 @@ describe('NotificationsService (Frontend)', () => {
 
   it('API-NOTIF-001: getNotifications calls GET /notifications with query params', async () => {
     const mockResponse = {
-      items: [mockNotifItem],
-      page: 1,
-      limit: 10,
-      total: 1,
-      totalPages: 1,
+      data: [mockNotifItem],
+      meta: {
+        page: 1,
+        pageSize: 10,
+        total: 1,
+        totalPages: 1,
+      },
     };
     (apiClient.get as jest.Mock).mockResolvedValueOnce(mockResponse);
 

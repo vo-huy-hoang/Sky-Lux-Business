@@ -23,7 +23,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 
 import { UpdateOrganizationDto } from './dto/update-organization.dto';
-import { UpdateSettingDto } from '../settings/dto/update-setting.dto';
+import { UpdateSettingDto } from './dto/update-setting.dto';
 import { CreateOrganizationDto } from './dto/create-organization.dto';
 import { Roles } from '../../common/decorators/roles.decorator';
 

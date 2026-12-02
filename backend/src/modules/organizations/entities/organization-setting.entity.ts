@@ -1,8 +1,9 @@
-import { Entity, Column, ManyToOne, JoinColumn, Index } from 'typeorm';
+import { Entity, Column, ManyToOne, JoinColumn, Index, Unique } from 'typeorm';
 import { BaseEntity } from '../../../common/entities/base.entity';
 import { Organization } from './organization.entity';
 
 @Entity('organization_settings')
+@Unique('uq_org_settings_key', ['organizationId', 'key'])
 export class OrganizationSetting extends BaseEntity {
   @Column({ name: 'organization_id', type: 'uuid' })
   organizationId: string;

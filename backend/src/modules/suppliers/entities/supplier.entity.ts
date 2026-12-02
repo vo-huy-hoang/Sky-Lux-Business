@@ -4,6 +4,10 @@ import { Organization } from '../../organizations/entities/organization.entity';
 import { SupplierType } from './supplier-type.entity';
 
 @Entity('suppliers')
+@Index('idx_suppliers_org_code_partial', ['organizationId', 'code'], {
+  unique: true,
+  where: '"deleted_at" IS NULL',
+})
 export class Supplier extends BaseEntity {
   @Index()
   @Column({ name: 'organization_id', type: 'uuid' })

@@ -1,3 +1,5 @@
+import { PaginatedResponse } from './api';
+
 export type ImportSessionStatus =
   | 'UPLOADED'
   | 'PROCESSING'
@@ -78,25 +80,9 @@ export interface QueryImportParams {
   status?: string;
 }
 
-export interface PaginatedImportRowsResponse {
-  data: ImportRow[];
-  meta: {
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages: number;
-  };
-}
+export type PaginatedImportRowsResponse = PaginatedResponse<ImportRow>;
 
-export interface PaginatedImportErrorsResponse {
-  data: ImportError[];
-  meta: {
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages: number;
-  };
-}
+export type PaginatedImportErrorsResponse = PaginatedResponse<ImportError>;
 
 export interface UploadImportInput {
   file: File;

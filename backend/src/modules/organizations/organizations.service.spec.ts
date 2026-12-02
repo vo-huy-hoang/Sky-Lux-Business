@@ -4,16 +4,16 @@ import { NotFoundException, ConflictException } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
 import { OrganizationsService } from './organizations.service';
 import { Organization } from './entities/organization.entity';
+import { OrganizationSetting } from './entities/organization-setting.entity';
 import { Role } from '../roles/entities/role.entity';
 import { RolePermission } from '../permissions/entities/role-permission.entity';
 import { UpdateOrganizationDto } from './dto/update-organization.dto';
 import { CreateOrganizationDto } from './dto/create-organization.dto';
-import { SettingsService } from '../settings/settings.service';
 
 describe('OrganizationsService', () => {
   let service: OrganizationsService;
   let repository: jest.Mocked<Repository<Organization>>;
-  let settingsService: SettingsService;
+  let settingRepository: jest.Mocked<Repository<OrganizationSetting>>;
 
   const mockOrganization = {
     id: 'org-uuid',
@@ -29,6 +29,13 @@ describe('OrganizationsService', () => {
     save: jest.fn(),
     create: jest.fn((data) => ({ ...data, id: 'new-org-uuid' })),
     find: jest.fn(),
+  };
+
+  const mockSettingRepository = {
+    find: jest.fn().mockResolvedValue([]),
+    findOne: jest.fn().mockResolvedValue(null),
+    create: jest.fn((data) => data),
+    save: jest.fn().mockImplementation((data) => Promise.resolve(data)),
   };
 
   const mockRoleRepository = {
@@ -47,17 +54,13 @@ describe('OrganizationsService', () => {
       if (entity === Organization) return mockOrgRepository;
       if (entity === Role) return mockRoleRepository;
       if (entity === RolePermission) return mockRolePermissionRepository;
+      if (entity === OrganizationSetting) return mockSettingRepository;
       return {};
     }),
   };
 
   const mockDataSource = {
     transaction: jest.fn(async (callback) => callback(mockEntityManager)),
-  };
-
-  const mockSettingsService = {
-    getOrganizationSettings: jest.fn(),
-    updateOrganizationSetting: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -69,16 +72,8 @@ describe('OrganizationsService', () => {
           useValue: mockOrgRepository,
         },
         {
-          provide: getRepositoryToken(Role),
-          useValue: mockRoleRepository,
-        },
-        {
-          provide: getRepositoryToken(RolePermission),
-          useValue: mockRolePermissionRepository,
-        },
-        {
-          provide: SettingsService,
-          useValue: mockSettingsService,
+          provide: getRepositoryToken(OrganizationSetting),
+          useValue: mockSettingRepository,
         },
         {
           provide: DataSource,
@@ -91,7 +86,9 @@ describe('OrganizationsService', () => {
     repository = module.get<Repository<Organization>>(
       getRepositoryToken(Organization),
     ) as jest.Mocked<Repository<Organization>>;
-    settingsService = module.get<SettingsService>(SettingsService);
+    settingRepository = module.get<Repository<OrganizationSetting>>(
+      getRepositoryToken(OrganizationSetting),
+    ) as jest.Mocked<Repository<OrganizationSetting>>;
   });
 
   afterEach(() => {
@@ -161,18 +158,18 @@ describe('OrganizationsService', () => {
     it('should fetch organization settings if organization exists', async () => {
       const mockSettings = { MAIL_SENDER: { email: 'test@skylux.vn' } };
       repository.findOne.mockResolvedValue(mockOrganization);
-      mockSettingsService.getOrganizationSettings.mockResolvedValue(
-        mockSettings,
-      );
+      mockSettingRepository.find.mockResolvedValue([
+        { key: 'MAIL_SENDER', value: { email: 'test@skylux.vn' } } as any,
+      ]);
 
       const result = await service.getSettings('org-uuid');
 
       expect(repository.findOne).toHaveBeenCalledWith({
         where: { id: 'org-uuid' },
       });
-      expect(settingsService.getOrganizationSettings).toHaveBeenCalledWith(
-        'org-uuid',
-      );
+      expect(mockSettingRepository.find).toHaveBeenCalledWith({
+        where: { organizationId: 'org-uuid' },
+      });
       expect(result).toEqual(mockSettings);
     });
   });
@@ -188,21 +185,16 @@ describe('OrganizationsService', () => {
 
     it('should update organization setting if organization exists', async () => {
       repository.findOne.mockResolvedValue(mockOrganization);
-      const mockSettingResult = { key: 'KEY', value: 'VALUE' };
-      mockSettingsService.updateOrganizationSetting.mockResolvedValue(
-        mockSettingResult,
-      );
+      const mockSettingResult = { key: 'KEY', value: 'VALUE' } as any;
+      mockSettingRepository.findOne.mockResolvedValue(null);
+      mockSettingRepository.save.mockResolvedValue(mockSettingResult);
 
       const result = await service.updateSetting('org-uuid', 'KEY', 'VALUE');
 
       expect(repository.findOne).toHaveBeenCalledWith({
         where: { id: 'org-uuid' },
       });
-      expect(settingsService.updateOrganizationSetting).toHaveBeenCalledWith(
-        'org-uuid',
-        'KEY',
-        'VALUE',
-      );
+      expect(mockSettingRepository.save).toHaveBeenCalled();
       expect(result).toEqual(mockSettingResult);
     });
   });

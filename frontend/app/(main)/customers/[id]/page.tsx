@@ -44,8 +44,11 @@ import {
   CustomerContact,
 } from '@/types/customer';
 import { DossierItem } from '@/types/dossier';
+import { queryKeys } from '@/lib/query-keys';
 import { ContactModal } from '../components/ContactModal';
 import { formatCurrency } from '@/lib/financial-calculations';
+import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
+import { formatDate, formatDateOnly } from '@/lib/formatters';
 
 function getInitials(name?: string) {
   if (!name) return 'KH';
@@ -73,35 +76,7 @@ function getAvatarBgColor(initials: string) {
   return colors[sum % colors.length];
 }
 
-const dossierStatusMap: Record<string, { label: string; dotColor: string; bg: string }> = {
-  DRAFT: { label: 'Đề xuất', dotColor: 'bg-amber-500', bg: 'text-amber-700' },
-  SUBMITTED: { label: 'Đang xử lý', dotColor: 'bg-blue-500', bg: 'text-blue-700' },
-  IN_REVIEW: { label: 'Đàm phán', dotColor: 'bg-sky-500', bg: 'text-sky-700' },
-  APPROVED: { label: 'Thành công', dotColor: 'bg-emerald-500', bg: 'text-emerald-700' },
-  LOCKED: { label: 'Hoàn thành', dotColor: 'bg-emerald-600', bg: 'text-emerald-800' },
-  CANCELLED: { label: 'Mất nhịp', dotColor: 'bg-purple-500', bg: 'text-purple-700' },
-};
 
-
-function formatDate(dateStr?: string) {
-  if (!dateStr) return '-';
-  const d = new Date(dateStr);
-  if (isNaN(d.getTime())) return dateStr;
-  return d.toLocaleString('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-function formatDateOnly(dateStr?: string) {
-  if (!dateStr) return '-';
-  const match = dateStr.slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (match) return `${match[3]}/${match[2]}/${match[1]}`;
-  return formatDate(dateStr);
-}
 
 const activityPresentation: Record<
   string,
@@ -147,7 +122,7 @@ export default function CustomerDetailPage() {
 
   // 1. Fetch Customer Detail
   const { data: customer, isLoading: isLoadingCustomer } = useQuery<CustomerItem>({
-    queryKey: ['customer', customerId],
+    queryKey: queryKeys.customers.detail(customerId),
     queryFn: () => customersService.getCustomer(customerId),
     enabled: !!customerId,
   });
@@ -157,7 +132,7 @@ export default function CustomerDetailPage() {
     data: DossierItem[];
     meta: { page: number; pageSize: number; total: number; totalPages: number };
   }>({
-    queryKey: ['customer-dossiers', customerId],
+    queryKey: queryKeys.customers.dossiers(customerId, { page: 1, limit: 50 }),
     queryFn: () => customersService.getCustomerDossiers(customerId, { page: 1, limit: 50 }),
     enabled: !!customerId,
   });
@@ -172,8 +147,8 @@ export default function CustomerDetailPage() {
       customersService.deleteContact(customerId, contactId),
     onSuccess: () => {
       message.success('Đã xóa người liên hệ');
-      queryClient.invalidateQueries({ queryKey: ['customer', customerId] });
-      queryClient.invalidateQueries({ queryKey: ['customers'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.customers.detail(customerId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.customers.all });
     },
     onError: (err: any) => {
       message.error(err?.response?.data?.message || 'Không thể xóa người liên hệ');
@@ -366,11 +341,7 @@ export default function CustomerDetailPage() {
       key: 'status',
       width: 120,
       render: (status: string) => {
-        const info = dossierStatusMap[status] || {
-          label: status,
-          dotColor: 'bg-slate-400',
-          bg: 'text-slate-600',
-        };
+        const info = getDossierStatusMeta(status);
         return (
           <div className="flex items-center gap-1.5 text-xs">
             <span className={`h-1.5 w-1.5 rounded-full ${info.dotColor}`} />
@@ -599,7 +570,7 @@ export default function CustomerDetailPage() {
               </div>
               <div className="text-[11px] text-slate-500 font-normal mt-1 truncate">
                 {latestDossier
-                  ? `${latestDossier.code} - ${dossierStatusMap[latestDossier.status]?.label || latestDossier.status}`
+                  ? `${latestDossier.code} - ${getDossierStatusMeta(latestDossier.status).label || latestDossier.status}`
                   : 'Chưa có hồ sơ'}
               </div>
             </div>

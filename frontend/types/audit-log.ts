@@ -1,3 +1,5 @@
+import { PaginatedResponse } from './api';
+
 export interface AuditLogActor {
   id: string;
   fullName: string;
@@ -44,7 +46,4 @@ export interface AuditLogPaginationMeta {
   totalPages: number;
 }
 
-export interface PaginatedAuditLogResponse {
-  data: AuditLogItem[];
-  meta: AuditLogPaginationMeta;
-}
+export type PaginatedAuditLogResponse = PaginatedResponse<AuditLogItem>;
