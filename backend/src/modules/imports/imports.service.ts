@@ -391,6 +391,7 @@ export class ImportsService {
     phone?: string,
     email?: string,
     dateOfBirth?: string,
+    assignedSalesId?: string,
   ): Promise<Customer> {
     const customer = manager.create(Customer, {
       organizationId,
@@ -403,6 +404,7 @@ export class ImportsService {
         dateOfBirth && !isNaN(Date.parse(dateOfBirth))
           ? new Date(dateOfBirth).toISOString().slice(0, 10)
           : undefined,
+      ...(assignedSalesId ? { assignedSalesId } : {}),
       status: 'ACTIVE',
     });
     return manager.save(Customer, customer);
@@ -416,11 +418,13 @@ export class ImportsService {
   ) {
     const session = await this.findOne(organizationId, id);
 
+const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
+
     const userPayload: CurrentUserPayload =
       typeof userOrStatus === 'object' && userOrStatus !== null
         ? userOrStatus
         : ({
-            id: actorUserId ?? session.uploadedBy ?? 'system-import',
+            id: actorUserId ?? session.uploadedBy ?? SYSTEM_IMPORT_ACTOR_ID,
             organizationId,
             employeeCode: '',
             fullName: 'Import Actor',
@@ -445,6 +449,23 @@ export class ImportsService {
             : DossierStatus.DRAFT;
 
     let activeImportStatus: DossierStatus = legacyTargetStatus;
+
+    const validActorId =
+      userPayload.id &&
+      userPayload.id !== SYSTEM_IMPORT_ACTOR_ID &&
+      (!userPayload.organizationId ||
+        userPayload.organizationId === organizationId)
+        ? userPayload.id
+        : undefined;
+    const validUploadedBy =
+      session.uploadedBy &&
+      session.uploadedBy !== SYSTEM_IMPORT_ACTOR_ID &&
+      (!session.uploader?.organizationId ||
+        session.uploader.organizationId === organizationId)
+        ? session.uploadedBy
+        : undefined;
+    const assignedSalesId = validUploadedBy ?? validActorId;
+    const importingUserId = validUploadedBy ?? validActorId;
 
     // Reject if session contains error rows
     if (session.errorRows > 0) {
@@ -523,6 +544,7 @@ export class ImportsService {
               phone,
               email,
               dateOfBirth,
+              assignedSalesId,
             );
             resolvedCustomerId = savedCustomer.id;
             isNewlyCreatedCustomer = true;
@@ -572,6 +594,7 @@ export class ImportsService {
               phone,
               email,
               dateOfBirth,
+              assignedSalesId,
             );
             resolvedCustomerId = savedCustomer.id;
             isNewlyCreatedCustomer = true;
@@ -615,10 +638,10 @@ export class ImportsService {
           ...(marketType ? { marketTypeId: marketType.id } : {}),
           ...(businessLineName ? { businessLineName } : {}),
           ...(marketTypeName ? { marketTypeName } : {}),
-          // Imported dossiers belong to the user who uploaded the file unless
+          // Imported dossiers belong to the user who uploaded/imported the file unless
           // an explicit assignment workflow is introduced later.
-          ...(session.uploadedBy ? { salesUserId: session.uploadedBy } : {}),
-          createdBy: session.uploadedBy,
+          ...(importingUserId ? { salesUserId: importingUserId } : {}),
+          createdBy: importingUserId,
         };
 
         const dossier = this.dossierRepository.create(dossierData) || dossierData;

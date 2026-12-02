@@ -57,6 +57,13 @@ export interface QueryCustomerParams {
   status?: string;
 }
 
+export interface CustomerSummaryMetrics {
+  total: number;
+  active: number;
+  business: number;
+  individual: number;
+}
+
 export interface PaginatedCustomersResponse {
   data: CustomerItem[];
   meta: {
@@ -64,6 +71,7 @@ export interface PaginatedCustomersResponse {
     pageSize: number;
     total: number;
     totalPages: number;
+    summary?: CustomerSummaryMetrics;
   };
 }
 

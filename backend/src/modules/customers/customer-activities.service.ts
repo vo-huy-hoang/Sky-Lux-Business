@@ -2,14 +2,17 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { PaginatedResponse } from '../../common/interfaces/api-response.interface';
 import { toPublicUser } from '../../common/utils/public-user';
+import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { Customer } from './entities/customer.entity';
 import { CustomerActivity } from './entities/customer-activity.entity';
 import { QueryCustomerActivityDto } from './dto/query-customer-activity.dto';
+import { CustomerAccessPolicyService } from './customer-access-policy.service';
 
 export interface CustomerActivityResponse {
   id: string;
@@ -37,21 +40,28 @@ export class CustomerActivitiesService {
     private readonly activityRepository: Repository<CustomerActivity>,
     @InjectRepository(Customer)
     private readonly customerRepository: Repository<Customer>,
+    @Optional()
+    private readonly customerAccessPolicy?: CustomerAccessPolicyService,
   ) {}
 
   async findByCustomer(
     organizationId: string,
     customerId: string,
     queryDto: QueryCustomerActivityDto,
+    user?: CurrentUserPayload,
   ): Promise<PaginatedResponse<CustomerActivityResponse>> {
-    const customer = await this.customerRepository.findOne({
-      where: { id: customerId, organizationId },
-    });
+    if (user && this.customerAccessPolicy) {
+      await this.customerAccessPolicy.assertCanAccessCustomer(user, customerId);
+    } else {
+      const customer = await this.customerRepository.findOne({
+        where: { id: customerId, organizationId },
+      });
 
-    if (!customer) {
-      throw new NotFoundException(
-        `Không tìm thấy khách hàng với ID "${customerId}" trong doanh nghiệp của bạn`,
-      );
+      if (!customer) {
+        throw new NotFoundException(
+          `Không tìm thấy khách hàng với ID "${customerId}" trong doanh nghiệp của bạn`,
+        );
+      }
     }
 
     const { page, limit, type, from, to } = queryDto;

@@ -13,6 +13,8 @@ import { Dossier } from '../dossiers/entities/dossier.entity';
 import { Customer } from '../customers/entities/customer.entity';
 import { getQueueToken } from '@nestjs/bullmq';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
+import { CustomerAccessPolicyService } from '../customers/customer-access-policy.service';
+import { CUSTOMER_BUDGET_FORMAT } from './customer-budget.parser';
 
 describe('Imports Module (Integration)', () => {
   let controller: ImportsController;
@@ -320,6 +322,251 @@ describe('Imports Module (Integration)', () => {
       expect(mockQueue.add).toHaveBeenCalledWith('validate-rows', {
         sessionId: 'session-zero-mutations',
       });
+    });
+  });
+
+  describe('4. Cross-module Import Attribution & CustomerAccessPolicy Visibility (Ticket 02)', () => {
+    it('attributes newly imported customer to SALES_A (hidden from SALES_B), and lets SALES_B reuse shared customer without mutating SALES_A ownership while surfacing to both', async () => {
+      const salesA: CurrentUserPayload = {
+        id: 'sales-a-uuid',
+        organizationId: orgA,
+        employeeCode: 'SALES-A',
+        fullName: 'Sales A',
+        email: 'salesa@example.com',
+        roles: ['SALES'],
+        permissions: ['import.manage', 'customer.manage', 'dossier.view.own'],
+      };
+      const salesB: CurrentUserPayload = {
+        id: 'sales-b-uuid',
+        organizationId: orgA,
+        employeeCode: 'SALES-B',
+        fullName: 'Sales B',
+        email: 'salesb@example.com',
+        roles: ['SALES'],
+        permissions: ['import.manage', 'customer.manage', 'dossier.view.own'],
+      };
+      const salesC: CurrentUserPayload = {
+        id: 'sales-c-uuid',
+        organizationId: orgA,
+        employeeCode: 'SALES-C',
+        fullName: 'Sales C',
+        email: 'salesc@example.com',
+        roles: ['SALES'],
+        permissions: ['import.manage', 'customer.manage', 'dossier.view.own'],
+      };
+      const operatorUser: CurrentUserPayload = {
+        id: 'operator-uuid',
+        organizationId: orgA,
+        employeeCode: 'OP-1',
+        fullName: 'Operator',
+        email: 'op@example.com',
+        roles: ['OPERATOR'],
+        permissions: ['customer.manage'],
+      };
+
+      const customerStore: Array<Record<string, any>> = [];
+      const dossierStore: Array<Record<string, any>> = [];
+
+      const createStatefulTxManager = () => ({
+        find: jest.fn().mockImplementation(async (entityClass: any, opts?: any) => {
+          if (entityClass === Customer) {
+            const targetOrg = opts?.where?.organizationId;
+            return customerStore.filter(
+              (c) => (!targetOrg || c.organizationId === targetOrg) && !c.deletedAt,
+            );
+          }
+          return [];
+        }),
+        findOne: jest.fn().mockImplementation(async (entityClass: any, opts?: any) => {
+          if (entityClass === Customer) {
+            const where = opts?.where || {};
+            return (
+              customerStore.find(
+                (c) =>
+                  !c.deletedAt &&
+                  (!where.id || c.id === where.id) &&
+                  (!where.organizationId || c.organizationId === where.organizationId) &&
+                  (!where.code || c.code === where.code),
+              ) || null
+            );
+          }
+          return null;
+        }),
+        create: jest.fn((_entityClass: any, data: any) => ({ ...data })),
+        save: jest.fn().mockImplementation(async (entityClass: any, data: any) => {
+          if (entityClass === Customer) {
+            const saved = {
+              id: data.id || `cust-${customerStore.length + 1}`,
+              createdAt: new Date(),
+              ...data,
+            };
+            customerStore.push(saved);
+            return saved;
+          }
+          if (entityClass === Dossier) {
+            const saved = {
+              id: data.id || `dossier-${dossierStore.length + 1}`,
+              createdAt: new Date(),
+              deletedAt: null,
+              ...data,
+            };
+            dossierStore.push(saved);
+            return saved;
+          }
+          return { id: 'entity-id', ...data };
+        }),
+        update: jest.fn().mockImplementation(async (entityClass: any, where: any, patch: any) => {
+          if (entityClass === Customer) {
+            const target = customerStore.find(
+              (c) => c.id === where.id && c.organizationId === where.organizationId,
+            );
+            if (target) {
+              Object.assign(target, patch);
+            }
+          }
+          return { affected: 1 };
+        }),
+      });
+
+      const policyModule = await Test.createTestingModule({
+        providers: [
+          CustomerAccessPolicyService,
+          {
+            provide: getRepositoryToken(Customer),
+            useValue: { findOne: jest.fn() },
+          },
+        ],
+      }).compile();
+      const customerAccessPolicy = policyModule.get(CustomerAccessPolicyService);
+
+      const queryVisibleCustomers = (viewer: CurrentUserPayload) => {
+        const filters: Array<{ scopedSalesUserId?: string; scopedOrgId?: string; denyAll?: boolean }> = [];
+        const qb = {
+          andWhere: jest.fn((sql: string, params?: Record<string, any>) => {
+            if (sql.trim() === '1 = 0') {
+              filters.push({ denyAll: true });
+            } else if (params?.scopedSalesUserId) {
+              filters.push({
+                scopedSalesUserId: params.scopedSalesUserId,
+                scopedOrgId: params.scopedOrgId,
+              });
+            }
+            return qb;
+          }),
+        } as any;
+
+        customerAccessPolicy.applyVisibilityScope(qb, 'customer', viewer);
+
+        return customerStore.filter((customer) => {
+          if (customer.organizationId !== viewer.organizationId || customer.deletedAt) {
+            return false;
+          }
+          for (const f of filters) {
+            if (f.denyAll) return false;
+            if (f.scopedSalesUserId) {
+              const isAssignedOwner = customer.assignedSalesId === f.scopedSalesUserId;
+              const hasLinkedDossier = dossierStore.some(
+                (d) =>
+                  d.customerId === customer.id &&
+                  d.organizationId === f.scopedOrgId &&
+                  !d.deletedAt &&
+                  (d.salesUserId === f.scopedSalesUserId ||
+                    d.createdBy === f.scopedSalesUserId),
+              );
+              if (!isAssignedOwner && !hasLinkedDossier) {
+                return false;
+              }
+            }
+          }
+          return true;
+        });
+      };
+
+      // Step 1: SALES_A confirms a customer-budget import creating a brand-new customer
+      sessionRepository.findOne.mockResolvedValue({
+        id: 'session-sales-a',
+        organizationId: orgA,
+        errorRows: 0,
+        validRows: 1,
+        uploadedBy: salesA.id,
+        status: 'READY_FOR_REVIEW',
+      } as unknown as ImportSession);
+      rowRepository.find.mockResolvedValue([
+        {
+          id: 'row-a-1',
+          sessionId: 'session-sales-a',
+          status: 'VALID',
+          normalizedData: {
+            name: 'Tour Phu Quoc - Sales A',
+            importFormat: CUSTOMER_BUDGET_FORMAT,
+            customerName: 'Cong Ty Alpha',
+            phone: '0912000111',
+            email: 'alpha@corp.vn',
+            dateOfBirth: '1991-05-10',
+          },
+        },
+      ] as any);
+      mockDataSource.transaction.mockImplementationOnce((cb) => cb(createStatefulTxManager()));
+
+      await controller.confirm(salesA, 'session-sales-a');
+
+      expect(customerStore).toHaveLength(1);
+      expect(customerStore[0].assignedSalesId).toBe(salesA.id);
+      expect(dossierStore).toHaveLength(1);
+      expect(dossierStore[0].salesUserId).toBe(salesA.id);
+      expect(dossierStore[0].createdBy).toBe(salesA.id);
+
+      // Immediately visible to SALES_A, hidden from SALES_B
+      expect(queryVisibleCustomers(salesA)).toHaveLength(1);
+      expect(queryVisibleCustomers(salesB)).toHaveLength(0);
+
+      // Step 2: SALES_B confirms an import matching the existing customer by phone/email
+      sessionRepository.findOne.mockResolvedValue({
+        id: 'session-sales-b',
+        organizationId: orgA,
+        errorRows: 0,
+        validRows: 1,
+        uploadedBy: salesB.id,
+        status: 'READY_FOR_REVIEW',
+      } as unknown as ImportSession);
+      rowRepository.find.mockResolvedValue([
+        {
+          id: 'row-b-1',
+          sessionId: 'session-sales-b',
+          status: 'VALID',
+          normalizedData: {
+            name: 'Tour Da Nang - Sales B',
+            importFormat: CUSTOMER_BUDGET_FORMAT,
+            customerName: 'Chi Nhanh Alpha HCM',
+            phone: '0988777666',
+            email: 'ALPHA@CORP.VN',
+            dateOfBirth: '2000-01-01',
+          },
+        },
+      ] as any);
+      mockDataSource.transaction.mockImplementationOnce((cb) => cb(createStatefulTxManager()));
+
+      await controller.confirm(salesB, 'session-sales-b');
+
+      // No duplicate customer created, original profile and ownership untouched
+      expect(customerStore).toHaveLength(1);
+      expect(customerStore[0].assignedSalesId).toBe(salesA.id);
+      expect(customerStore[0].displayName).toBe('Cong Ty Alpha');
+      expect(customerStore[0].phone).toBe('0912000111');
+      expect(customerStore[0].email).toBe('alpha@corp.vn');
+      expect(customerStore[0].dateOfBirth).toBe('1991-05-10');
+
+      // New dossier links shared customer to SALES_B
+      expect(dossierStore).toHaveLength(2);
+      expect(dossierStore[1].customerId).toBe(customerStore[0].id);
+      expect(dossierStore[1].salesUserId).toBe(salesB.id);
+      expect(dossierStore[1].createdBy).toBe(salesB.id);
+
+      // Both SALES_A and SALES_B see the shared customer; SALES_C still cannot; OPERATOR sees all
+      expect(queryVisibleCustomers(salesA)).toHaveLength(1);
+      expect(queryVisibleCustomers(salesB)).toHaveLength(1);
+      expect(queryVisibleCustomers(salesC)).toHaveLength(0);
+      expect(queryVisibleCustomers(operatorUser)).toHaveLength(1);
     });
   });
 });
