@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { ForbiddenException } from '@nestjs/common';
 import { CustomersController } from './customers.controller';
 import { CustomersService } from './customers.service';
 import { CustomerActivitiesService } from './customer-activities.service';
@@ -10,6 +11,7 @@ import { UpdateContactDto } from './dto/update-contact.dto';
 import { QueryDossierDto } from '../dossiers/dto/query-dossier.dto';
 import { CustomerType } from '../../common/enums';
 import { QueryCustomerActivityDto } from './dto/query-customer-activity.dto';
+import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 
 describe('CustomersController', () => {
   let controller: CustomersController;
@@ -59,32 +61,50 @@ describe('CustomersController', () => {
   });
 
   describe('findAll', () => {
-    it('should return a paginated list of customers', async () => {
+    it('should forward authenticated user context to service.findAll and return pagination response', async () => {
       const mockResult = {
-        items: [],
-        total: 0,
-        page: 1,
-        limit: 20,
-        totalPages: 0,
+        data: [],
+        meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
       };
       mockCustomersService.findAll.mockResolvedValue(mockResult);
 
+      const user = {
+        id: 'sales-uuid-1',
+        organizationId: 'org-uuid',
+        roles: ['SALES'],
+        permissions: ['customer.manage'],
+      } as CurrentUserPayload;
       const queryDto: QueryCustomerDto = { page: 1, limit: 20 };
-      const result = await controller.findAll('org-uuid', queryDto);
+      const result = await controller.findAll(user, queryDto);
 
-      expect(service.findAll).toHaveBeenCalledWith('org-uuid', queryDto);
+      expect(service.findAll).toHaveBeenCalledWith(
+        'org-uuid',
+        queryDto,
+        user,
+      );
       expect(result).toEqual(mockResult);
     });
   });
 
+  const mockUser = {
+    id: 'user-uuid',
+    organizationId: 'org-uuid',
+    roles: ['SALES'],
+    permissions: ['customer.manage'],
+  } as CurrentUserPayload;
+
   describe('findOne', () => {
-    it('should return a single customer profile by ID', async () => {
+    it('should forward user context and return a single customer profile by ID', async () => {
       const mockCustomer = { id: 'cust-uuid', displayName: 'Customer A' };
       mockCustomersService.findOne.mockResolvedValue(mockCustomer);
 
-      const result = await controller.findOne('org-uuid', 'cust-uuid');
+      const result = await controller.findOne(mockUser, 'cust-uuid');
 
-      expect(service.findOne).toHaveBeenCalledWith('org-uuid', 'cust-uuid');
+      expect(service.findOne).toHaveBeenCalledWith(
+        'org-uuid',
+        'cust-uuid',
+        mockUser,
+      );
       expect(result).toEqual(mockCustomer);
     });
   });
@@ -107,7 +127,7 @@ describe('CustomersController', () => {
   });
 
   describe('update', () => {
-    it('should call service.update and return the updated customer', async () => {
+    it('should forward user context to service.update and return the updated customer', async () => {
       const updateDto: UpdateCustomerDto = { displayName: 'Updated Name' };
       const mockCustomer = {
         id: 'cust-uuid',
@@ -117,7 +137,7 @@ describe('CustomersController', () => {
       mockCustomersService.update.mockResolvedValue(mockCustomer);
 
       const result = await controller.update(
-        'org-uuid',
+        mockUser,
         'cust-uuid',
         updateDto,
       );
@@ -126,6 +146,7 @@ describe('CustomersController', () => {
         'org-uuid',
         'cust-uuid',
         updateDto,
+        mockUser,
       );
       expect(result).toEqual(mockCustomer);
     });
@@ -142,13 +163,13 @@ describe('CustomersController', () => {
   });
 
   describe('createContact (API-CONTACT-002)', () => {
-    it('should call service.createContact', async () => {
+    it('should forward user context to service.createContact', async () => {
       const dto: CreateContactDto = { name: 'Nguyen Van B' };
       const expectedResult = { data: { id: 'contact-uuid', ...dto } };
       mockCustomersService.createContact.mockResolvedValue(expectedResult);
 
       const result = await controller.createContact(
-        'org-uuid',
+        mockUser,
         'cust-uuid',
         dto,
       );
@@ -157,19 +178,20 @@ describe('CustomersController', () => {
         'org-uuid',
         'cust-uuid',
         dto,
+        mockUser,
       );
       expect(result).toEqual(expectedResult);
     });
   });
 
   describe('updateContact (API-CONTACT-003)', () => {
-    it('should call service.updateContact', async () => {
+    it('should forward user context to service.updateContact', async () => {
       const dto: UpdateContactDto = { name: 'Updated Contact' };
       const expectedResult = { data: { id: 'contact-uuid', ...dto } };
       mockCustomersService.updateContact.mockResolvedValue(expectedResult);
 
       const result = await controller.updateContact(
-        'org-uuid',
+        mockUser,
         'cust-uuid',
         'contact-uuid',
         dto,
@@ -180,18 +202,19 @@ describe('CustomersController', () => {
         'cust-uuid',
         'contact-uuid',
         dto,
+        mockUser,
       );
       expect(result).toEqual(expectedResult);
     });
   });
 
   describe('removeContact (API-CONTACT-004)', () => {
-    it('should call service.removeContact', async () => {
+    it('should forward user context to service.removeContact', async () => {
       const expectedResult = { message: 'Success', data: { deleted: true } };
       mockCustomersService.removeContact.mockResolvedValue(expectedResult);
 
       const result = await controller.removeContact(
-        'org-uuid',
+        mockUser,
         'cust-uuid',
         'contact-uuid',
       );
@@ -200,6 +223,7 @@ describe('CustomersController', () => {
         'org-uuid',
         'cust-uuid',
         'contact-uuid',
+        mockUser,
       );
       expect(result).toEqual(expectedResult);
     });
@@ -215,11 +239,6 @@ describe('CustomersController', () => {
       mockCustomersService.findCustomerDossiers.mockResolvedValue(
         expectedResult,
       );
-
-      const mockUser = {
-        id: 'user-uuid',
-        organizationId: 'org-uuid',
-      } as any;
 
       const result = await controller.findCustomerDossiers(
         mockUser,
@@ -238,7 +257,7 @@ describe('CustomersController', () => {
   });
 
   describe('findCustomerActivities (API-CUSTOMER-006)', () => {
-    it('should call the activity service with tenant and customer scope', async () => {
+    it('should call the activity service with user, tenant, and customer scope', async () => {
       const queryDto: QueryCustomerActivityDto = { page: 1, limit: 20 };
       const expectedResult = {
         data: [],
@@ -249,7 +268,7 @@ describe('CustomersController', () => {
       );
 
       const result = await controller.findCustomerActivities(
-        'org-uuid',
+        mockUser,
         'cust-uuid',
         queryDto,
       );
@@ -258,8 +277,72 @@ describe('CustomersController', () => {
         'org-uuid',
         'cust-uuid',
         queryDto,
+        mockUser,
       );
       expect(result).toEqual(expectedResult);
+    });
+  });
+
+  describe('read permission checks across customer endpoints', () => {
+    const readOnlyUser = {
+      id: 'viewer-1',
+      organizationId: 'org-uuid',
+      roles: ['ACCOUNTANT'],
+      permissions: ['customer.view.all'],
+    } as CurrentUserPayload;
+
+    const unauthorizedUser = {
+      id: 'unauth-1',
+      organizationId: 'org-uuid',
+      roles: ['VIEWER'],
+      permissions: [],
+    } as CurrentUserPayload;
+
+    it('allows users with customer.view.all (without customer.manage) on all GET endpoints', async () => {
+      mockCustomersService.findAll.mockResolvedValue({ data: [], meta: { total: 0 } });
+      mockCustomersService.findOne.mockResolvedValue({ id: 'cust-uuid' });
+      mockCustomersService.findCustomerDossiers.mockResolvedValue({ data: [], meta: { total: 0 } });
+      mockCustomerActivitiesService.findByCustomer.mockResolvedValue({ data: [], meta: { total: 0 } });
+
+      await controller.findAll(readOnlyUser, { page: 1, limit: 20 });
+      await controller.findOne(readOnlyUser, 'cust-uuid');
+      await controller.findCustomerDossiers(readOnlyUser, 'cust-uuid', { page: 1, limit: 20 });
+      await controller.findCustomerActivities(readOnlyUser, 'cust-uuid', { page: 1, limit: 20 });
+
+      expect(service.findAll).toHaveBeenCalledWith('org-uuid', { page: 1, limit: 20 }, readOnlyUser);
+      expect(service.findOne).toHaveBeenCalledWith('org-uuid', 'cust-uuid', readOnlyUser);
+      expect(service.findCustomerDossiers).toHaveBeenCalledWith(
+        'org-uuid',
+        'cust-uuid',
+        { page: 1, limit: 20 },
+        readOnlyUser,
+      );
+      expect(mockCustomerActivitiesService.findByCustomer).toHaveBeenCalledWith(
+        'org-uuid',
+        'cust-uuid',
+        { page: 1, limit: 20 },
+        readOnlyUser,
+      );
+    });
+
+    it('rejects users without customer read permissions with ForbiddenException', async () => {
+      await expect(
+        controller.findAll(unauthorizedUser, { page: 1, limit: 20 }),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        controller.findOne(unauthorizedUser, 'cust-uuid'),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        controller.findCustomerDossiers(unauthorizedUser, 'cust-uuid', { page: 1, limit: 20 }),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        controller.findCustomerActivities(unauthorizedUser, 'cust-uuid', { page: 1, limit: 20 }),
+      ).rejects.toThrow(ForbiddenException);
+
+      expect(service.findAll).not.toHaveBeenCalled();
+      expect(service.findOne).not.toHaveBeenCalled();
+      expect(service.findCustomerDossiers).not.toHaveBeenCalled();
+      expect(mockCustomerActivitiesService.findByCustomer).not.toHaveBeenCalled();
     });
   });
 });

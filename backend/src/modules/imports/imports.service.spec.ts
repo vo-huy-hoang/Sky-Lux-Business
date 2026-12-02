@@ -14,6 +14,7 @@ import { EstimateRevenueLine } from '../estimates/entities/estimate-revenue-line
 import { ImportSessionStatus } from '../../common/enums';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { CUSTOMER_BUDGET_FORMAT } from './customer-budget.parser';
+import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 
 describe('ImportsService', () => {
   let service: ImportsService;
@@ -1041,6 +1042,259 @@ describe('ImportsService', () => {
       expect(savedRevenueLines[0].vatRate).toBe(8);
       expect(savedRevenueLines[0].netAmount).toBe(54_000_000);
       expect(savedRevenueLines[0].grossAmount).toBeCloseTo(58_320_000, 2);
+    });
+
+    it('should assign assignedSalesId on newly created regular and customer-budget customers to the uploading actor and omit system-import sentinel', async () => {
+      const salesUser: CurrentUserPayload = {
+        id: 'sales-a-uuid',
+        organizationId: 'org-id',
+        employeeCode: 'SALES-A',
+        fullName: 'Sales A',
+        email: 'salesa@skylux.vn',
+        roles: ['SALES'],
+        permissions: ['import.manage', 'customer.manage'],
+      };
+
+      sessionRepository.findOne.mockResolvedValue({
+        id: 'session-assign-new',
+        organizationId: 'org-id',
+        errorRows: 0,
+        uploadedBy: 'sales-a-uuid',
+      });
+      rowRepository.find.mockResolvedValue([
+        {
+          id: 'row-reg',
+          sessionId: 'session-assign-new',
+          status: 'VALID',
+          normalizedData: {
+            code: 'TOUR-REG-NEW',
+            name: 'Regular New Customer Tour',
+            customerCode: 'KH-REG-NEW',
+            customerName: 'Khach Hang Regular',
+          },
+        },
+        {
+          id: 'row-budget',
+          sessionId: 'session-assign-new',
+          status: 'VALID',
+          normalizedData: {
+            code: 'TOUR-BUDGET-NEW',
+            name: 'Budget New Customer Tour',
+            importFormat: CUSTOMER_BUDGET_FORMAT,
+            customerName: 'Khach Hang Budget',
+            phone: '0909111222',
+            email: 'budget@example.com',
+          },
+        },
+      ]);
+      dossierRepository.create.mockImplementation((d: any) => d);
+
+      const createdCustomers: any[] = [];
+      const transactionManager = {
+        find: jest.fn().mockResolvedValue([]),
+        findOne: jest.fn().mockResolvedValue(null),
+        create: jest.fn((entityClass, data) => {
+          if (entityClass === Customer) {
+            const c = { id: `cust-${createdCustomers.length + 1}`, ...data };
+            createdCustomers.push(c);
+            return c;
+          }
+          return data;
+        }),
+        save: jest.fn().mockImplementation((_entityClass, data) => data),
+        update: jest.fn(),
+      };
+      dataSource.transaction.mockImplementationOnce((cb: any) =>
+        cb(transactionManager),
+      );
+
+      await service.confirm(
+        'org-id',
+        'session-assign-new',
+        salesUser.id,
+        salesUser,
+      );
+
+      expect(createdCustomers).toHaveLength(2);
+      expect(createdCustomers[0].assignedSalesId).toBe('sales-a-uuid');
+      expect(createdCustomers[1].assignedSalesId).toBe('sales-a-uuid');
+
+      // When no valid actor/uploadedBy exists, do not persist 'system-import' into assignedSalesId
+      sessionRepository.findOne.mockResolvedValue({
+        id: 'session-system',
+        organizationId: 'org-id',
+        errorRows: 0,
+      });
+      rowRepository.find.mockResolvedValue([
+        {
+          id: 'row-sys',
+          sessionId: 'session-system',
+          status: 'VALID',
+          normalizedData: {
+            code: 'TOUR-SYS',
+            name: 'System Tour',
+            customerCode: 'KH-SYS',
+            customerName: 'Khach Sys',
+          },
+        },
+      ]);
+      const sysCreatedCustomers: any[] = [];
+      const sysManager = {
+        find: jest.fn().mockResolvedValue([]),
+        findOne: jest.fn().mockResolvedValue(null),
+        create: jest.fn((entityClass, data) => {
+          if (entityClass === Customer) {
+            const c = { id: 'cust-sys', ...data };
+            sysCreatedCustomers.push(c);
+            return c;
+          }
+          return data;
+        }),
+        save: jest.fn().mockImplementation((_e, data) => data),
+        update: jest.fn(),
+      };
+      dataSource.transaction.mockImplementationOnce((cb: any) =>
+        cb(sysManager),
+      );
+
+      await service.confirm('org-id', 'session-system');
+      expect(sysCreatedCustomers[0].assignedSalesId).toBeUndefined();
+    });
+
+    it('should preserve original assignedSalesId and contact info when SALES_B reuses SALES_A customer while linking new dossier to SALES_B', async () => {
+      const salesB: CurrentUserPayload = {
+        id: 'sales-b-uuid',
+        organizationId: 'org-id',
+        employeeCode: 'SALES-B',
+        fullName: 'Sales B',
+        email: 'salesb@skylux.vn',
+        roles: ['SALES'],
+        permissions: ['import.manage', 'customer.manage'],
+      };
+
+      const existingSalesACustomer = {
+        id: 'cust-sales-a',
+        organizationId: 'org-id',
+        code: 'IMP-1234',
+        displayName: 'Cong Ty A',
+        phone: '0901234567',
+        email: 'clienta@example.com',
+        dateOfBirth: '1988-08-08',
+        assignedSalesId: 'sales-a-uuid',
+      };
+
+      sessionRepository.findOne.mockResolvedValue({
+        id: 'session-sales-b',
+        organizationId: 'org-id',
+        errorRows: 0,
+        uploadedBy: undefined,
+      });
+      rowRepository.find.mockResolvedValue([
+        {
+          id: 'row-shared',
+          sessionId: 'session-sales-b',
+          status: 'VALID',
+          normalizedData: {
+            code: 'TOUR-SHARED-B',
+            name: 'Tour Cua Sales B',
+            importFormat: CUSTOMER_BUDGET_FORMAT,
+            customerName: 'Dai Dien Moi',
+            phone: '0999888777',
+            email: 'CLIENTA@EXAMPLE.COM',
+            dateOfBirth: '1999-01-01',
+          },
+        },
+      ]);
+      dossierRepository.create.mockImplementation((d: any) => d);
+
+      const txManager = {
+        find: jest.fn().mockResolvedValue([existingSalesACustomer]),
+        findOne: jest.fn().mockResolvedValue(null),
+        create: jest.fn(),
+        save: jest.fn().mockImplementation((_e, data) => data),
+        update: jest.fn(),
+      };
+      dataSource.transaction.mockImplementationOnce((cb: any) => cb(txManager));
+
+      await service.confirm('org-id', 'session-sales-b', salesB.id, salesB);
+
+      expect(txManager.create).not.toHaveBeenCalledWith(
+        Customer,
+        expect.anything(),
+      );
+      expect(txManager.update).not.toHaveBeenCalled();
+      expect(dossierRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customerId: 'cust-sales-a',
+          salesUserId: 'sales-b-uuid',
+          createdBy: 'sales-b-uuid',
+        }),
+      );
+    });
+
+    it('should attribute assignedSalesId to uploading Sales (session.uploadedBy) when an OPERATOR/CEO confirms the session', async () => {
+      const operatorConfirmer: CurrentUserPayload = {
+        id: 'operator-confirmer-uuid',
+        organizationId: 'org-id',
+        employeeCode: 'OP-01',
+        fullName: 'Operator Confirmer',
+        email: 'op@skylux.vn',
+        roles: ['OPERATOR'],
+        permissions: ['import.manage', 'dossier.view.all'],
+      };
+
+      sessionRepository.findOne.mockResolvedValue({
+        id: 'session-op-confirm',
+        organizationId: 'org-id',
+        errorRows: 0,
+        uploadedBy: 'sales-uploader-uuid',
+        uploader: {
+          id: 'sales-uploader-uuid',
+          organizationId: 'org-id',
+        },
+      });
+      rowRepository.find.mockResolvedValue([
+        {
+          id: 'row-op-confirm',
+          sessionId: 'session-op-confirm',
+          status: 'VALID',
+          normalizedData: {
+            code: 'TOUR-OP-CONF',
+            name: 'Tour Uploaded By Sales Confirmed By Op',
+            importFormat: CUSTOMER_BUDGET_FORMAT,
+            customerName: 'Khach Hang Sales Upload',
+            phone: '0912345678',
+          },
+        },
+      ]);
+      dossierRepository.create.mockImplementation((d: any) => d);
+
+      const createdCustomers: any[] = [];
+      const txManager = {
+        find: jest.fn().mockResolvedValue([]),
+        findOne: jest.fn().mockResolvedValue(null),
+        create: jest.fn((entityClass, data) => {
+          if (entityClass === Customer) {
+            const c = { id: 'cust-sales-uploader', ...data };
+            createdCustomers.push(c);
+            return c;
+          }
+          return data;
+        }),
+        save: jest.fn().mockImplementation((_e, data) => data),
+        update: jest.fn(),
+      };
+      dataSource.transaction.mockImplementationOnce((cb: any) => cb(txManager));
+
+      await service.confirm(
+        'org-id',
+        'session-op-confirm',
+        operatorConfirmer.id,
+        operatorConfirmer,
+      );
+
+      expect(createdCustomers).toHaveLength(1);
+      expect(createdCustomers[0].assignedSalesId).toBe('sales-uploader-uuid');
     });
   });
 });

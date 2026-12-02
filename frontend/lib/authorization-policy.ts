@@ -217,7 +217,9 @@ export function canViewCustomers(subject?: AuthorizationSubject | null): boolean
   if (isExecutiveAdmin(subject)) return true;
   return (
     hasPermission(subject.permissions, 'customer.view') ||
-    hasPermission(subject.permissions, 'customer.manage')
+    hasPermission(subject.permissions, 'customer.view.all') ||
+    hasPermission(subject.permissions, 'customer.manage') ||
+    hasPermission(subject.permissions, 'customer.manage.all')
   );
 }
 

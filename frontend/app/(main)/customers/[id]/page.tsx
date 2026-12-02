@@ -146,25 +146,33 @@ export default function CustomerDetailPage() {
   const [selectedContact, setSelectedContact] = useState<CustomerContact | null>(null);
 
   // 1. Fetch Customer Detail
-  const { data: customer, isLoading: isLoadingCustomer } = useQuery<CustomerItem>({
+  const {
+    data: customer,
+    isLoading: isLoadingCustomer,
+    isError: isCustomerError,
+  } = useQuery<CustomerItem>({
     queryKey: ['customer', customerId],
     queryFn: () => customersService.getCustomer(customerId),
     enabled: !!customerId,
+    retry: false,
   });
 
-  // 2. Fetch Customer Dossiers
+  // 2. Fetch Customer Dossiers (only after customer access succeeds)
   const { data: dossiersData, isLoading: isLoadingDossiers } = useQuery<{
     data: DossierItem[];
     meta: { page: number; pageSize: number; total: number; totalPages: number };
   }>({
     queryKey: ['customer-dossiers', customerId],
     queryFn: () => customersService.getCustomerDossiers(customerId, { page: 1, limit: 50 }),
-    enabled: !!customerId,
+    enabled: !!customerId && Boolean(customer) && !isCustomerError,
   });
 
   // 3. Fetch persisted customer activities for the timeline
   const { data: activitiesData, isLoading: isLoadingActivities } =
-    useCustomerActivities(customerId, { page: 1, limit: 20 });
+    useCustomerActivities(customer && !isCustomerError ? customerId : null, {
+      page: 1,
+      limit: 20,
+    });
 
   // 4. Delete Contact Mutation
   const deleteContactMutation = useMutation({
@@ -428,10 +436,10 @@ export default function CustomerDetailPage() {
     );
   }
 
-  if (!customer) {
+  if (isCustomerError || !customer) {
     return (
       <div className="p-12 text-center bg-white rounded-2xl">
-        <Empty description="Không tìm thấy thông tin khách hàng" />
+        <Empty description="Không tìm thấy khách hàng hoặc bạn không có quyền truy cập" />
         <Button
           type="primary"
           icon={<ArrowLeftOutlined />}

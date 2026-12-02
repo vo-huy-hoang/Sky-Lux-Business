@@ -6,7 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { FindOptionsRelations, Repository } from 'typeorm';
 import { Customer } from './entities/customer.entity';
 import { CustomerContact } from './entities/customer-contact.entity';
 import { Dossier } from '../dossiers/entities/dossier.entity';
@@ -21,6 +21,7 @@ import { PaginatedResponse } from '../../common/interfaces/api-response.interfac
 import { toPublicUser } from '../../common/utils/public-user';
 import { FinancialReadModelService } from '../financials/financial-read-model.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
+import { CustomerAccessPolicyService } from './customer-access-policy.service';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import {
@@ -28,25 +29,10 @@ import {
   AuditEntityType,
 } from '../audit-logs/audit-event.constants';
 
-type CustomerGroup = {
-  customer: Customer;
-  customerIds: string[];
-};
-
 type CustomerListItem = Customer & {
   customerIds: string[];
   dossierCount: number;
 };
-
-function normalizePhone(value?: string | null): string {
-  return String(value ?? '').replace(/\D/g, '');
-}
-
-function normalizeEmail(value?: string | null): string {
-  return String(value ?? '')
-    .trim()
-    .toLowerCase();
-}
 
 @Injectable()
 export class CustomersService {
@@ -63,17 +49,28 @@ export class CustomersService {
     private readonly financialReadModel: FinancialReadModelService,
     @Optional()
     private readonly dossierAccessPolicy?: DossierAccessPolicyService,
+    @Optional()
+    private readonly customerAccessPolicy?: CustomerAccessPolicyService,
   ) {}
 
   async findAll(
     organizationId: string,
     queryDto: QueryCustomerDto,
+    user?: CurrentUserPayload,
   ): Promise<PaginatedResponse<CustomerListItem>> {
     const { page, limit, search, customerType, status } = queryDto;
     const queryBuilder = this.customerRepository
       .createQueryBuilder('customer')
       .leftJoinAndSelect('customer.assignedSales', 'assignedSales')
       .where('customer.organizationId = :organizationId', { organizationId });
+
+    if (user && this.customerAccessPolicy) {
+      this.customerAccessPolicy.applyVisibilityScope(
+        queryBuilder,
+        'customer',
+        user,
+      );
+    }
 
     if (customerType) {
       queryBuilder.andWhere('customer.customerType = :customerType', {
@@ -100,10 +97,10 @@ export class CustomersService {
 
     const [customers, total] = await queryBuilder.getManyAndCount();
     const pageCustomerIds = customers.map((c) => c.id);
-    const dossierCounts = await this.getDossierCounts(
-      organizationId,
-      pageCustomerIds,
-    );
+    const [dossierCounts, summary] = await Promise.all([
+      this.getDossierCounts(organizationId, pageCustomerIds, user),
+      this.getScopedSummary(organizationId, user),
+    ]);
     const totalPages = Math.ceil(total / limit) || (total === 0 ? 0 : 1);
 
     return {
@@ -124,83 +121,96 @@ export class CustomersService {
         pageSize: limit,
         total,
         totalPages,
+        ...(summary ? { summary } : {}),
       },
     };
   }
 
-  private groupCustomers(customers: Customer[]): CustomerGroup[] {
-    const parent = new Map<string, string>();
-    const phoneOwner = new Map<string, string>();
-    const emailOwner = new Map<string, string>();
-
-    const find = (id: string): string => {
-      const current = parent.get(id);
-      if (!current || current === id) return id;
-      const root = find(current);
-      parent.set(id, root);
-      return root;
-    };
-
-    const union = (left: string, right: string) => {
-      const leftRoot = find(left);
-      const rightRoot = find(right);
-      if (leftRoot !== rightRoot) parent.set(rightRoot, leftRoot);
-    };
-
-    customers.forEach((customer) => parent.set(customer.id, customer.id));
-    customers.forEach((customer) => {
-      const phone = normalizePhone(customer.phone);
-      const email = normalizeEmail(customer.email);
-      if (phone) {
-        const previous = phoneOwner.get(phone);
-        if (previous) union(customer.id, previous);
-        else phoneOwner.set(phone, customer.id);
+  private async getScopedSummary(
+    organizationId: string,
+    user?: CurrentUserPayload,
+  ): Promise<
+    | {
+        total: number;
+        active: number;
+        business: number;
+        individual: number;
       }
-      if (email) {
-        const previous = emailOwner.get(email);
-        if (previous) union(customer.id, previous);
-        else emailOwner.set(email, customer.id);
-      }
-    });
+    | undefined
+  > {
+    const summaryQb = this.customerRepository.createQueryBuilder('customer');
+    if (
+      typeof (summaryQb as any).select !== 'function' ||
+      typeof (summaryQb as any).getRawOne !== 'function'
+    ) {
+      return undefined;
+    }
 
-    const grouped = new Map<string, Customer[]>();
-    customers.forEach((customer) => {
-      const root = find(customer.id);
-      const group = grouped.get(root) || [];
-      group.push(customer);
-      grouped.set(root, group);
-    });
+    summaryQb
+      .select('COUNT(customer.id)', 'total')
+      .addSelect(
+        `COALESCE(SUM(CASE WHEN customer.status = 'ACTIVE' THEN 1 ELSE 0 END), 0)`,
+        'active',
+      )
+      .addSelect(
+        `COALESCE(SUM(CASE WHEN customer.customerType = 'BUSINESS' THEN 1 ELSE 0 END), 0)`,
+        'business',
+      )
+      .addSelect(
+        `COALESCE(SUM(CASE WHEN customer.customerType = 'INDIVIDUAL' THEN 1 ELSE 0 END), 0)`,
+        'individual',
+      )
+      .where('customer.organizationId = :organizationId', { organizationId });
 
-    return [...grouped.values()].map((members) => {
-      // The first record is the stable master record; later imports contribute
-      // dossiers to it without creating another visible customer row.
-      members.sort((a, b) => {
-        const left = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-        const right = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-        return left - right;
-      });
-      return {
-        customer: members[0],
-        customerIds: members.map((member) => member.id),
-      };
-    });
+    if (user && this.customerAccessPolicy) {
+      this.customerAccessPolicy.applyVisibilityScope(
+        summaryQb,
+        'customer',
+        user,
+      );
+    }
+
+    const raw = await summaryQb.getRawOne<{
+      total?: string | number;
+      active?: string | number;
+      business?: string | number;
+      individual?: string | number;
+    }>();
+
+    if (!raw) return undefined;
+    return {
+      total: Number(raw.total) || 0,
+      active: Number(raw.active) || 0,
+      business: Number(raw.business) || 0,
+      individual: Number(raw.individual) || 0,
+    };
   }
 
   private async getDossierCounts(
     organizationId: string,
     customerIds: string[],
+    user?: CurrentUserPayload,
   ): Promise<Map<string, number>> {
     const counts = new Map<string, number>();
     if (customerIds.length === 0) return counts;
 
-    const rows = await this.dossierRepository
+    const queryBuilder = this.dossierRepository
       .createQueryBuilder('dossier')
       .select('dossier.customerId', 'customerId')
-      .addSelect('COUNT(dossier.id)', 'count')
+      .addSelect('COUNT(DISTINCT dossier.id)', 'count')
       .where('dossier.organizationId = :organizationId', { organizationId })
       .andWhere('dossier.customerId IN (:...customerIds)', { customerIds })
-      .groupBy('dossier.customerId')
-      .getRawMany();
+      .andWhere('dossier.deletedAt IS NULL');
+
+    if (user && this.dossierAccessPolicy) {
+      this.dossierAccessPolicy.applyVisibilityScope(
+        queryBuilder,
+        'dossier',
+        user,
+      );
+    }
+
+    const rows = await queryBuilder.groupBy('dossier.customerId').getRawMany();
 
     rows.forEach((row: { customerId: string; count: string | number }) => {
       counts.set(row.customerId, Number(row.count) || 0);
@@ -208,35 +218,30 @@ export class CustomersService {
     return counts;
   }
 
-  private async resolveCustomerGroupIds(customer: Customer): Promise<string[]> {
-    const conditions: Array<Record<string, any>> = [{ id: customer.id }];
-    if (customer.phone) {
-      conditions.push({
-        phone: customer.phone,
-        organizationId: customer.organizationId,
-      });
+  private resolveActorContext(
+    userOrActorId?: string | CurrentUserPayload,
+  ): { user?: CurrentUserPayload; actorUserId?: string } {
+    if (typeof userOrActorId === 'object' && userOrActorId !== null) {
+      return { user: userOrActorId, actorUserId: userOrActorId.id };
     }
-    if (customer.email) {
-      conditions.push({
-        email: customer.email,
-        organizationId: customer.organizationId,
-      });
-    }
-    const matched = await this.customerRepository.find({
-      where: conditions,
-      select: { id: true },
-    });
-    return matched.map((c) => c.id);
+    return { user: undefined, actorUserId: userOrActorId };
   }
 
-  async findOne(
+  private async loadAuthorizedCustomer(
     organizationId: string,
     id: string,
-    actorUserId?: string,
+    user?: CurrentUserPayload,
+    relations?: FindOptionsRelations<Customer>,
   ): Promise<Customer> {
+    if (user && this.customerAccessPolicy) {
+      return this.customerAccessPolicy.assertCanAccessCustomer(user, id, {
+        relations,
+      });
+    }
+
     const customer = await this.customerRepository.findOne({
       where: { id, organizationId },
-      relations: { contacts: true, assignedSales: true },
+      ...(relations ? { relations } : {}),
     });
 
     if (!customer) {
@@ -245,6 +250,10 @@ export class CustomersService {
       );
     }
 
+    return customer;
+  }
+
+  private sanitizeAssignedSales(customer: Customer, organizationId: string): void {
     if (customer.assignedSales?.organizationId !== organizationId) {
       customer.assignedSales = undefined;
     }
@@ -252,6 +261,21 @@ export class CustomersService {
     customer.assignedSales = toPublicUser(
       customer.assignedSales,
     ) as typeof customer.assignedSales;
+  }
+
+  async findOne(
+    organizationId: string,
+    id: string,
+    userOrActorId?: string | CurrentUserPayload,
+  ): Promise<Customer> {
+    const { user, actorUserId } = this.resolveActorContext(userOrActorId);
+    const customer = await this.loadAuthorizedCustomer(organizationId, id, user, {
+      contacts: true,
+      assignedSales: true,
+    });
+
+    this.sanitizeAssignedSales(customer, organizationId);
+
     if (actorUserId) {
       await this.auditLogsService.record({
         organizationId,
@@ -324,9 +348,14 @@ export class CustomersService {
     organizationId: string,
     id: string,
     updateCustomerDto: UpdateCustomerDto,
-    actorUserId?: string,
+    userOrActorId?: string | CurrentUserPayload,
   ): Promise<Customer> {
-    const customer = await this.findOne(organizationId, id);
+    const { user, actorUserId } = this.resolveActorContext(userOrActorId);
+    const customer = await this.loadAuthorizedCustomer(organizationId, id, user, {
+      contacts: true,
+      assignedSales: true,
+    });
+    this.sanitizeAssignedSales(customer, organizationId);
     const beforeData = this.auditSnapshot(customer);
     const previousStatus = customer.status;
     const previousAssignee = customer.assignedSalesId;
@@ -491,10 +520,11 @@ export class CustomersService {
     organizationId: string,
     customerId: string,
     createContactDto: CreateContactDto,
-    actorUserId?: string,
+    userOrActorId?: string | CurrentUserPayload,
   ) {
-    // 1. Kiểm tra khách hàng tồn tại trong tổ chức
-    await this.findOne(organizationId, customerId);
+    const { user, actorUserId } = this.resolveActorContext(userOrActorId);
+    // 1. Kiểm tra khách hàng tồn tại trong tổ chức & quyền truy cập
+    await this.loadAuthorizedCustomer(organizationId, customerId, user);
 
     // 2. Nếu contact này là primary, bỏ primary của các contact cũ
     if (createContactDto.isPrimary) {
@@ -540,8 +570,13 @@ export class CustomersService {
     customerId: string,
     contactId: string,
     updateContactDto: UpdateContactDto,
-    actorUserId?: string,
+    userOrActorId?: string | CurrentUserPayload,
   ) {
+    const { user, actorUserId } = this.resolveActorContext(userOrActorId);
+    if (user) {
+      await this.loadAuthorizedCustomer(organizationId, customerId, user);
+    }
+
     const contact = await this.contactRepository.findOne({
       where: { id: contactId, customerId, organizationId },
     });
@@ -591,8 +626,13 @@ export class CustomersService {
     organizationId: string,
     customerId: string,
     contactId: string,
-    actorUserId?: string,
+    userOrActorId?: string | CurrentUserPayload,
   ) {
+    const { user, actorUserId } = this.resolveActorContext(userOrActorId);
+    if (user) {
+      await this.loadAuthorizedCustomer(organizationId, customerId, user);
+    }
+
     const contact = await this.contactRepository.findOne({
       where: { id: contactId, customerId, organizationId },
     });
@@ -633,12 +673,15 @@ export class CustomersService {
     queryDto: QueryDossierDto,
     user?: CurrentUserPayload,
   ) {
-    // 1. Kiểm tra khách hàng tồn tại trong tổ chức
-    const customer = await this.findOne(organizationId, customerId);
+    // 1. Kiểm tra khách hàng tồn tại trong tổ chức & quyền truy cập
+    const customer = await this.loadAuthorizedCustomer(
+      organizationId,
+      customerId,
+      user,
+    );
 
     const { page = 1, limit = 20, search, status, priority } = queryDto;
     const skip = (page - 1) * limit;
-    const customerIds = await this.resolveCustomerGroupIds(customer);
 
     const queryBuilder = this.dossierRepository
       .createQueryBuilder('dossier')
@@ -657,7 +700,9 @@ export class CustomersService {
       .leftJoinAndSelect('dossier.estimates', 'estimates')
       .leftJoinAndSelect('estimates.revenueLines', 'revenueLines')
       .where('dossier.organizationId = :organizationId', { organizationId })
-      .andWhere('dossier.customerId IN (:...customerIds)', { customerIds });
+      .andWhere('dossier.customerId = :customerId', {
+        customerId: customer.id,
+      });
 
     if (user && this.dossierAccessPolicy) {
       this.dossierAccessPolicy.applyVisibilityScope(
