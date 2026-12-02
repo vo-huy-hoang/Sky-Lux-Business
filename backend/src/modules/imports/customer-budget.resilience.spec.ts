@@ -16,7 +16,9 @@ import { ImportRow } from './entities/import-row.entity';
 import { ImportError } from './entities/import-error.entity';
 import { ImportTemplate } from './entities/import-template.entity';
 import { Dossier } from '../dossiers/entities/dossier.entity';
+import { Customer } from '../customers/entities/customer.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { ImportProcessor } from './queue/import.processor';
 
 describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', () => {
   let service: ImportsService;
@@ -768,5 +770,253 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     expect(rec.calculatedGrossProfit).toBeCloseTo(-51618524.074, 2);
     expect(rec.profitDelta).toBeLessThan(1);
     expect(rec.calculatedProfitMarginPercent).toBe(-38.24);
+  });
+
+  it('persists startDate, endDate, and default revenueRecognitionDate (endDate || startDate) on dossier confirmation, and allows missing-date warning confirmation', async () => {
+    sessionRepository.findOne.mockResolvedValue({
+      id: 'sess-dates-confirm',
+      organizationId: 'org-1',
+      errorRows: 0,
+      uploadedBy: 'user-1',
+      fileName: 'dates_confirm.xlsx',
+    });
+    rowRepository.find.mockResolvedValue([
+      {
+        id: 'row-with-dates',
+        sessionId: 'sess-dates-confirm',
+        status: 'VALID',
+        normalizedData: {
+          code: 'TOUR-DEC-02',
+          name: 'Tour Đà Nẵng 4N3Đ',
+          customerName: 'Khách A',
+          startDate: '2026-12-02',
+          endDate: '2026-12-05',
+          importFormat: CUSTOMER_BUDGET_FORMAT,
+          revenueLines: [],
+          costLines: [],
+          warnings: [],
+          hasWarning: false,
+        },
+      },
+      {
+        id: 'row-without-dates',
+        sessionId: 'sess-dates-confirm',
+        status: 'VALID',
+        normalizedData: {
+          code: 'TOUR-NO-DATE',
+          name: 'Tour Chưa Có Ngày',
+          customerName: 'Khách B',
+          importFormat: CUSTOMER_BUDGET_FORMAT,
+          revenueLines: [],
+          costLines: [],
+          warnings: [{ type: 'MISSING_SCHEDULE_DATE', message: 'Missing date' }],
+          hasWarning: true,
+        },
+      },
+    ]);
+
+    const result = await service.confirm('org-1', 'sess-dates-confirm');
+    expect(result.importedRowsCount).toBe(2);
+    expect(result.createdDossiers[0].hasDuplicateWarning).toBe(false);
+    expect(result.createdDossiers[1].hasDuplicateWarning).toBe(false);
+
+    const dossiers = savedEntities.get('Dossier') || [];
+    expect(dossiers).toHaveLength(2);
+    expect(dossiers[0].startDate).toBe('2026-12-02');
+    expect(dossiers[0].endDate).toBe('2026-12-05');
+    expect(dossiers[0].revenueRecognitionDate).toBe('2026-12-05');
+    expect(dossiers[1].startDate).toBeUndefined();
+    expect(dossiers[1].revenueRecognitionDate).toBeUndefined();
+  });
+
+  it('SATGURU agency E2E: parses 11-14/12/2026, accepts blank phone + shared email + differing name, preserves 0/0/0/0 rows, and confirms without overwriting customer', async () => {
+    const sheet = xlsx.utils.aoa_to_sheet([]);
+    sheet['A9'] = { v: 'DỰ TRÙ', t: 's' };
+    sheet['D9'] = { v: 'SATGURU HANOI - HALONG 4N3Đ', t: 's' };
+    sheet['C10'] = { v: 'Khách hàng:', t: 's' };
+    sheet['D10'] = { v: 'Ms. Priya (SATGURU)', t: 's' };
+    sheet['E10'] = { v: 'Email:', t: 's' };
+    sheet['F10'] = { v: 'booking@satguru.com', t: 's' };
+    sheet['B11'] = { v: 'Tuyến:', t: 's' };
+    sheet['C11'] = { v: 'Hà Nội - Hạ Long', t: 's' };
+    sheet['E11'] = { v: 'Thời gian:', t: 's' };
+    sheet['F11'] = { v: '11-14/12/2026', t: 's' };
+
+    sheet['B13'] = { v: 'Người lớn', t: 's' };
+    sheet['C13'] = { v: 10, t: 'n' };
+    sheet['F13'] = { v: 5000000, t: 'n' };
+    sheet['G13'] = { v: 50000000, t: 'n' };
+
+    sheet['A18'] = { v: 'STT', t: 's' };
+    sheet['B18'] = { v: 'NỘI DUNG', t: 's' };
+    sheet['C18'] = { v: 'NHÀ CUNG CẤP', t: 's' };
+    sheet['D18'] = { v: 'SL', t: 's' };
+    sheet['E18'] = { v: 'HỆ SỐ', t: 's' };
+    sheet['F18'] = { v: 'ĐƠN GIÁ', t: 's' };
+    sheet['G18'] = { v: 'THÀNH TIỀN', t: 's' };
+
+    sheet['A20'] = { v: 'I', t: 's' };
+    sheet['B20'] = { v: 'DỊCH VỤ CÓ VAT', t: 's' };
+    // Real cost row
+    sheet['A21'] = { v: 1, t: 'n' };
+    sheet['B21'] = { v: 'Xe 16 chỗ đón tiễn', t: 's' };
+    sheet['C21'] = { v: 'Nhà xe Alpha', t: 's' };
+    sheet['D21'] = { v: 1, t: 'n' };
+    sheet['E21'] = { v: 4, t: 'n' };
+    sheet['F21'] = { v: 2000000, t: 'n' };
+    sheet['G21'] = { v: 8000000, t: 'n' };
+    // Zero-value (0/0/0/0) template placeholder cost row
+    sheet['A22'] = { v: 2, t: 'n' };
+    sheet['B22'] = { v: 'Chi phí phát sinh dự phòng', t: 's' };
+    sheet['D22'] = { v: 0, t: 'n' };
+    sheet['E22'] = { v: 0, t: 'n' };
+    sheet['F22'] = { v: 0, t: 'n' };
+    sheet['G22'] = { v: 0, t: 'n' };
+
+    sheet['A23'] = { v: 'TỔNG CỘNG', t: 's' };
+    sheet['G23'] = { v: 8000000, t: 'n' };
+
+    const wb = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(wb, sheet, 'DỰ TOÁN');
+
+    const parsed = parseCustomerBudgetWorkbook(wb);
+    expect(parsed['Ngày bắt đầu']).toBe('2026-12-11');
+    expect(parsed['Ngày kết thúc']).toBe('2026-12-14');
+    expect(parsed['Số điện thoại']).toBe('');
+    expect(parsed['Email']).toBe('booking@satguru.com');
+    expect(parsed.__costLines).toHaveLength(2);
+    expect(parsed.__costLines[1]).toEqual(
+      expect.objectContaining({
+        description: 'Chi phí phát sinh dự phòng',
+        quantity: 0,
+        multiplier: 0,
+        unitPrice: 0,
+        sourceAmount: 0,
+      }),
+    );
+
+    const existingAgencyCustomer = {
+      id: 'cust-satguru-1',
+      organizationId: 'org-1',
+      code: 'KH-SATGURU',
+      displayName: 'SATGURU Travel',
+      phone: '02439998888',
+      email: 'booking@satguru.com',
+      dateOfBirth: '1990-01-01',
+    };
+
+    const processorRowRepo = {
+      delete: jest.fn(),
+      create: jest.fn((dto) => dto),
+      save: jest.fn(async (r) => r),
+      find: jest.fn().mockResolvedValue([
+        {
+          id: 'row-satguru-1',
+          sessionId: 'sess-satguru',
+          rowNumber: 1,
+          rawData: parsed,
+          status: 'PENDING',
+        },
+      ]),
+    };
+    const processorErrorRepo = {
+      delete: jest.fn(),
+      create: jest.fn((dto) => dto),
+      save: jest.fn(),
+    };
+    const processorSessionRepo = {
+      findOne: jest.fn().mockResolvedValue({
+        id: 'sess-satguru',
+        organizationId: 'org-1',
+        template: null,
+      }),
+      update: jest.fn(),
+    };
+    const processorCustomerRepo = {
+      findOne: jest.fn(),
+      find: jest.fn().mockResolvedValue([existingAgencyCustomer]),
+    };
+
+    const processor = new ImportProcessor(
+      processorSessionRepo as any,
+      processorRowRepo as any,
+      processorErrorRepo as any,
+      processorCustomerRepo as any,
+    );
+
+    await (processor as any).handleValidateRows('sess-satguru');
+
+    expect(processorErrorRepo.save).not.toHaveBeenCalled();
+    const validatedRow = processorRowRepo.save.mock.calls[0][0];
+    expect(validatedRow.status).toBe('VALID');
+    expect(validatedRow.normalizedData.customerId).toBe('cust-satguru-1');
+    expect(validatedRow.normalizedData.customerStatus).toBe('EXISTING');
+    expect(validatedRow.normalizedData.customerName).toBe(
+      'Ms. Priya (SATGURU)',
+    );
+    expect(validatedRow.normalizedData.startDate).toBe('2026-12-11');
+    expect(validatedRow.normalizedData.endDate).toBe('2026-12-14');
+    expect(validatedRow.normalizedData.costLines).toHaveLength(2);
+
+    // Confirm through ImportsService reusing existingAgencyCustomer
+    sessionRepository.findOne.mockResolvedValue({
+      id: 'sess-satguru',
+      organizationId: 'org-1',
+      errorRows: 0,
+      uploadedBy: 'sales-1',
+      fileName: 'satguru.xlsx',
+    });
+    rowRepository.find.mockResolvedValue([validatedRow]);
+
+    const txUpdate = jest.fn();
+    const txManager = {
+      findOne: jest.fn().mockResolvedValue(null),
+      find: jest.fn().mockImplementation(async (entity: any) => {
+        if (entity === Customer) return [existingAgencyCustomer];
+        return [];
+      }),
+      create: jest.fn((_entity, data) => data),
+      save: jest.fn().mockImplementation((entity, data) => {
+        const entityName = entity?.name || 'Entity';
+        if (!savedEntities.has(entityName)) {
+          savedEntities.set(entityName, []);
+        }
+        const record = {
+          id: `${entityName.toLowerCase()}-${savedEntities.get(entityName)!.length + 1}`,
+          ...data,
+        };
+        savedEntities.get(entityName)!.push(record);
+        return Promise.resolve(record);
+      }),
+      update: txUpdate,
+    };
+    dataSource.transaction.mockImplementationOnce((cb: any) => cb(txManager));
+
+    const confirmResult = await service.confirm('org-1', 'sess-satguru');
+    expect(confirmResult.importedRowsCount).toBe(1);
+
+    const dossiers = savedEntities.get('Dossier') || [];
+    expect(dossiers).toHaveLength(1);
+    expect(dossiers[0].customerId).toBe('cust-satguru-1');
+    expect(dossiers[0].customerName).toBe('Ms. Priya (SATGURU)');
+    expect(dossiers[0].startDate).toBe('2026-12-11');
+    expect(dossiers[0].endDate).toBe('2026-12-14');
+
+    const savedCostLines = savedEntities.get('EstimateCostLine') || [];
+    expect(savedCostLines).toHaveLength(2);
+    expect(savedCostLines[1]).toEqual(
+      expect.objectContaining({
+        description: 'Chi phí phát sinh dự phòng',
+        quantity: 0,
+        multiplier: 0,
+        unitPrice: 0,
+        sourceAmount: 0,
+        netAmount: 0,
+        grossAmount: 0,
+      }),
+    );
+
+    // Existing Customer's non-empty phone, email, dateOfBirth, displayName must remain untouched
+    expect(txUpdate).not.toHaveBeenCalled();
   });
 });

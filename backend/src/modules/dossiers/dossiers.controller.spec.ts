@@ -1,5 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, ValidationPipe } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { DossierStatus } from '../../common/enums';
 import { DossiersController } from './dossiers.controller';
 import { DossiersService } from './dossiers.service';
 import { QueryDossierDto } from './dto/query-dossier.dto';
@@ -104,6 +106,47 @@ describe('DossiersController', () => {
 
       expect(service.findAll).toHaveBeenCalledWith(mockUserPayload, queryDto);
       expect(result).toEqual(mockResult);
+    });
+
+    it('transforms and forwards multi-status, schedule window, and unscheduledOnly query params for Executive Schedule', async () => {
+      const pipe = new ValidationPipe({
+        transform: true,
+        whitelist: true,
+      });
+      const transformedDto = await pipe.transform(
+        {
+          statuses: 'COMPLETED,LOCKED',
+          scheduleFrom: '2026-12-01',
+          scheduleTo: '2026-12-31',
+          unscheduledOnly: 'true',
+        },
+        { type: 'query', metatype: QueryDossierDto },
+      );
+
+      expect(transformedDto).toBeInstanceOf(QueryDossierDto);
+      expect(transformedDto.statuses).toEqual([
+        DossierStatus.COMPLETED,
+        DossierStatus.LOCKED,
+      ]);
+      expect(transformedDto.scheduleFrom).toBe('2026-12-01');
+      expect(transformedDto.scheduleTo).toBe('2026-12-31');
+      expect(transformedDto.unscheduledOnly).toBe(true);
+
+      mockDossiersService.findAll.mockResolvedValue({
+        data: [],
+        meta: { total: 0, page: 1, pageSize: 20, totalPages: 0 },
+      });
+
+      await controller.findAll(mockUserPayload, transformedDto);
+      expect(service.findAll).toHaveBeenCalledWith(
+        mockUserPayload,
+        expect.objectContaining({
+          statuses: [DossierStatus.COMPLETED, DossierStatus.LOCKED],
+          scheduleFrom: '2026-12-01',
+          scheduleTo: '2026-12-31',
+          unscheduledOnly: true,
+        }),
+      );
     });
   });
 

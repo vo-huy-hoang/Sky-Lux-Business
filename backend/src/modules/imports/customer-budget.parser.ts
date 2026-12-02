@@ -1,4 +1,9 @@
 import * as xlsx from 'xlsx';
+import {
+  extractScheduleDatesFromWorkbookSheet,
+  isBirthDateLabel,
+  normalizeCalendarDate,
+} from './schedule-date-extractor';
 
 export const CUSTOMER_BUDGET_FORMAT = 'SKYLUX_CUSTOMER_BUDGET';
 
@@ -91,23 +96,6 @@ function number(value: unknown): number | undefined {
   return Number.isFinite(parsed) && text(value) !== '' ? parsed : undefined;
 }
 
-function dateValue(value: unknown): string {
-  if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    return value.toISOString().slice(0, 10);
-  }
-  if (typeof value === 'number') {
-    const parsed = xlsx.SSF.parse_date_code(value);
-    if (parsed) {
-      return `${parsed.y}-${String(parsed.m).padStart(2, '0')}-${String(parsed.d).padStart(2, '0')}`;
-    }
-  }
-  const raw = text(value);
-  const match = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
-  if (match)
-    return `${match[3]}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}`;
-  return raw;
-}
-
 function slug(value: string): string {
   return value
     .normalize('NFD')
@@ -115,55 +103,6 @@ function slug(value: string): string {
     .replace(/[^a-zA-Z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
     .toUpperCase();
-}
-
-function parseDateRange(value: unknown): {
-  startDate: string;
-  endDate: string;
-} {
-  const raw = text(value);
-  const match = raw.match(
-    /^(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?\s*[-–]\s*(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?$/,
-  );
-  if (!match) return { startDate: '', endDate: '' };
-
-  const [
-    ,
-    startDay,
-    startMonth,
-    explicitStartYear,
-    endDay,
-    endMonth,
-    explicitEndYear,
-  ] = match;
-  const startMonthNumber = Number(startMonth);
-  const endMonthNumber = Number(endMonth);
-  const startDayNumber = Number(startDay);
-  const endDayNumber = Number(endDay);
-  const crossesCalendarYear =
-    endMonthNumber < startMonthNumber ||
-    (endMonthNumber === startMonthNumber && endDayNumber < startDayNumber);
-
-  // Excel templates commonly write `30/12-02/01/2027`, where the year is
-  // attached only to the end date. If the range crosses New Year, the start
-  // date belongs to the previous year. Explicit years always take precedence.
-  const endYear = explicitEndYear
-    ? Number(explicitEndYear)
-    : explicitStartYear
-      ? Number(explicitStartYear) + (crossesCalendarYear ? 1 : 0)
-      : undefined;
-  const startYear = explicitStartYear
-    ? Number(explicitStartYear)
-    : explicitEndYear
-      ? Number(explicitEndYear) - (crossesCalendarYear ? 1 : 0)
-      : undefined;
-
-  if (!startYear || !endYear) return { startDate: '', endDate: '' };
-
-  return {
-    startDate: `${startYear}-${startMonth.padStart(2, '0')}-${startDay.padStart(2, '0')}`,
-    endDate: `${endYear}-${endMonth.padStart(2, '0')}-${endDay.padStart(2, '0')}`,
-  };
 }
 
 function formatDateCode(dateStr: string): string {
@@ -691,9 +630,15 @@ export function parseCustomerBudgetWorkbook(
         email = strVal;
       }
 
-      // Date of birth
-      if (rawVal instanceof Date && !dob) {
-        dob = dateValue(rawVal);
+      // Date of birth: only from explicit birth-date labels to avoid hijacking schedule Date cells
+      if (isBirthDateLabel(strVal) && !dob) {
+        const inlineDob = normalizeCalendarDate(
+          strVal.replace(/^[^:：]+[:：]\s*/, ''),
+        );
+        const adjacentDob =
+          normalizeCalendarDate(sheet[xlsx.utils.encode_cell({ r, c: c + 1 })]?.v) ||
+          normalizeCalendarDate(sheet[xlsx.utils.encode_cell({ r, c: c + 2 })]?.v);
+        dob = inlineDob || adjacentDob || '';
       }
 
       // Route
@@ -704,15 +649,6 @@ export function parseCustomerBudgetWorkbook(
         route =
           text(sheet[xlsx.utils.encode_cell({ r, c: c + 1 })]?.v) ||
           text(sheet[xlsx.utils.encode_cell({ r, c: c + 2 })]?.v);
-      }
-
-      // Date range
-      if (!startDate) {
-        const parsedRange = parseDateRange(rawVal);
-        if (parsedRange.startDate && parsedRange.endDate) {
-          startDate = parsedRange.startDate;
-          endDate = parsedRange.endDate;
-        }
       }
 
       // Tour duration
@@ -758,14 +694,22 @@ export function parseCustomerBudgetWorkbook(
     phone = phoneRaw.length === 9 ? `0${phoneRaw}` : phoneRaw;
   }
   email = email || text(cell('G10'));
-  dob = dob || dateValue(cell('I10'));
   route = route || text(cell('C11'));
-  if (!startDate) {
-    const fallbackDates = parseDateRange(cell('F11'));
-    startDate = fallbackDates.startDate;
-    endDate = fallbackDates.endDate;
-  }
   tourDuration = tourDuration || text(cell('H11'));
+
+  const scheduleExtraction = extractScheduleDatesFromWorkbookSheet(sheet, {
+    costHeaderRow,
+    maxCol: Math.min(range.e.c, 15),
+    tourDuration,
+    fallbackRangeCell: 'F11',
+  });
+  startDate = scheduleExtraction.startDate || '';
+  endDate = scheduleExtraction.endDate || '';
+
+  if (!dob && !(scheduleExtraction.consumedCells || []).includes('I10')) {
+    dob = normalizeCalendarDate(cell('I10')) || '';
+  }
+
   businessLineName = businessLineName || text(cell('H13')) || 'TOUR';
   marketTypeName = marketTypeName || text(cell('H15')) || 'NỘI ĐỊA';
 

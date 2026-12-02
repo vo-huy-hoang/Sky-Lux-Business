@@ -13,12 +13,14 @@ import {
 interface EstimateBottomActionBarProps {
   dossierStatus?: string;
   canOperate: boolean;
+  isSales?: boolean;
   lastSavedTime: string;
   isSaving: boolean;
   sidebarCollapsed: boolean;
   onCancel: () => void;
   onSaveDraft: () => void;
   onSaveAndSubmit: () => void;
+  onSaveAndWorkflowSubmit?: () => void;
 }
 
 export const EstimateBottomActionBar: React.FC<
@@ -26,13 +28,20 @@ export const EstimateBottomActionBar: React.FC<
 > = ({
   dossierStatus,
   canOperate,
+  isSales,
   lastSavedTime,
   isSaving,
   sidebarCollapsed,
   onCancel,
   onSaveDraft,
   onSaveAndSubmit,
+  onSaveAndWorkflowSubmit,
 }) => {
+  const isSalesEditor = isSales ?? !canOperate;
+  const canSalesWorkflowSubmit =
+    !canOperate &&
+    isSalesEditor &&
+    ['DRAFT', 'NEED_CHANGES'].includes(dossierStatus || '');
   return (
     <div
       className={`fixed bottom-0 right-0 z-30 bg-white border-t border-slate-200 px-6 py-3 shadow-lg flex items-center justify-between transition-[left] duration-200 ease-in-out ${
@@ -95,22 +104,38 @@ export const EstimateBottomActionBar: React.FC<
               icon={<SaveOutlined />}
               loading={isSaving}
               onClick={onSaveDraft}
-              className="h-10 rounded-xl border-slate-300 text-slate-700 font-semibold text-xs px-4"
+              className="h-10 rounded-xl border-[var(--color-border)] text-[var(--color-text)] font-semibold text-xs px-4"
             >
               Lưu nháp
             </Button>
 
             <Button
-              type="primary"
+              type={canSalesWorkflowSubmit ? 'default' : 'primary'}
               icon={<CheckCircleOutlined />}
               loading={isSaving}
               onClick={onSaveAndSubmit}
-              className="h-10 rounded-xl bg-[var(--color-primary-950)] hover:bg-[var(--color-primary-850)] text-white font-semibold text-xs px-5 border-none shadow-md"
+              className={
+                canSalesWorkflowSubmit
+                  ? 'h-10 rounded-xl border-[var(--color-border)] text-[var(--color-text)] font-semibold text-xs px-4 hover:border-[var(--color-primary-700)] hover:text-[var(--color-primary-800)]'
+                  : 'h-10 rounded-xl bg-[var(--color-primary-950)] hover:bg-[var(--color-primary-850)] text-white font-semibold text-xs px-5 border-none shadow-sm'
+              }
             >
               {['APPROVED', 'EDITING'].includes(dossierStatus || '')
                 ? 'Gửi lại duyệt'
                 : 'Lưu thay đổi'}
             </Button>
+
+            {canSalesWorkflowSubmit && (
+              <Button
+                type="primary"
+                icon={<SendOutlined />}
+                loading={isSaving}
+                onClick={onSaveAndWorkflowSubmit}
+                className="h-10 rounded-xl bg-[var(--color-primary-950)] hover:bg-[var(--color-primary-850)] text-white font-semibold text-xs px-5 border-none shadow-sm"
+              >
+                Lưu & Gửi duyệt
+              </Button>
+            )}
           </>
         )}
       </div>

@@ -2,8 +2,45 @@ import { useMemo } from "react";
 import {
   FinancialReconciliation,
   ImportRow,
+  ImportSession,
   PaginatedImportRowsResponse,
 } from "@/types/import";
+
+export type ImportRowWarningType =
+  | "DUPLICATE_ACTIVE_DOSSIER"
+  | "MISSING_SCHEDULE_DATE";
+
+export function collectImportRowWarnings(
+  rows: ImportRow[] | undefined,
+  warningType: ImportRowWarningType,
+): Array<{ rowNumber?: number; warning: any; rowId?: string }> {
+  const matches: Array<{ rowNumber?: number; warning: any; rowId?: string }> = [];
+  if (!rows) return matches;
+
+  rows.forEach((row) => {
+    const warnings = row.warnings || row.normalizedData?.warnings || [];
+    warnings.forEach((w: any) => {
+      if (w?.type === warningType) {
+        matches.push({ rowNumber: row.rowNumber, warning: w, rowId: row.id });
+      }
+    });
+  });
+
+  return matches;
+}
+
+export function getDuplicateWarningCount(
+  session?: ImportSession,
+  rows?: ImportRow[],
+): number {
+  if (rows) {
+    return rows.filter((row) => {
+      const warnings = row.warnings || row.normalizedData?.warnings || [];
+      return warnings.some((w: any) => w?.type === "DUPLICATE_ACTIVE_DOSSIER");
+    }).length;
+  }
+  return session?.summary?.warningRows ?? 0;
+}
 import {
   parseVatRate,
   valuateEstimate,

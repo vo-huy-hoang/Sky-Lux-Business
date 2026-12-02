@@ -10,10 +10,18 @@ import {
   Button,
   Space,
   Typography,
+  DatePicker,
 } from 'antd';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { importsService } from '@/services/imports.service';
 import { ImportRow } from '@/types/import';
+import { queryKeys } from '@/lib/query-keys';
+import {
+  formatScheduleDateIso,
+  isScheduleRangeOrderValid,
+  parseScheduleDateInput,
+  SCHEDULE_RANGE_ORDER_ERROR,
+} from '@/lib/schedule-date-utils';
 
 const { Text } = Typography;
 const { Option } = Select;
@@ -34,32 +42,53 @@ export const RowEditModal: React.FC<RowEditModalProps> = ({
   onSuccess,
 }) => {
   const { message } = App.useApp();
+  const queryClient = useQueryClient();
   const [form] = Form.useForm();
 
   useEffect(() => {
     if (!row || !visible) return;
 
     const raw = row.rawData || {};
-    const isBudget = raw.__importFormat === 'SKYLUX_CUSTOMER_BUDGET' || row.normalizedData?.importFormat === 'SKYLUX_CUSTOMER_BUDGET';
+    const normalized = (row.normalizedData as Record<string, any>) || {};
 
     form.setFieldsValue({
       code: raw['Mã hồ sơ'] || raw.code || '',
-      name: raw['Tên hồ sơ'] || raw.name || '',
+      name: normalized.name || raw['Tên hồ sơ'] || raw.name || '',
       customerCode: raw['Mã khách hàng'] || raw.customerCode || '',
-      customerName: raw['Tên khách hàng'] || raw.customerName || '',
-      phone: raw['Số điện thoại'] || raw['Số ĐT'] || raw.phone || '',
-      email: raw['Email'] || raw.email || '',
-      dob: raw['Ngày sinh nhật'] || raw['Ngày sinh'] || raw.dateOfBirth || '',
-      startDate: raw['Ngày bắt đầu'] || raw.startDate || '',
-      endDate: raw['Ngày kết thúc'] || raw.endDate || '',
-      route: raw['Tuyến đường'] || raw.route || '',
-      tourDuration: raw['Thời gian'] || raw.tourDuration || '',
+      customerName:
+        normalized.customerName || raw['Tên khách hàng'] || raw.customerName || '',
+      phone: normalized.phone || raw['Số điện thoại'] || raw['Số ĐT'] || raw.phone || '',
+      email: normalized.email || raw['Email'] || raw.email || '',
+      dob:
+        normalized.dateOfBirth ||
+        raw['Ngày sinh nhật'] ||
+        raw['Ngày sinh'] ||
+        raw.dateOfBirth ||
+        '',
+      startDate: parseScheduleDateInput(
+        normalized.startDate || raw['Ngày bắt đầu'] || raw.startDate,
+      ),
+      endDate: parseScheduleDateInput(
+        normalized.endDate || raw['Ngày kết thúc'] || raw.endDate,
+      ),
+      route: normalized.route || raw['Tuyến đường'] || raw.route || '',
+      tourDuration:
+        normalized.tourDuration || raw['Thời gian'] || raw.tourDuration || '',
       priority: raw['Mức độ ưu tiên'] || raw.priority || 'MEDIUM',
     });
   }, [row, visible, form]);
 
   const updateMutation = useMutation({
     mutationFn: (values: any) => {
+      const startDateIso = formatScheduleDateIso(values.startDate);
+      const endDateIso = formatScheduleDateIso(values.endDate);
+      const preservedDob =
+        values.dob ??
+        row?.rawData?.['Ngày sinh nhật'] ??
+        row?.rawData?.['Ngày sinh'] ??
+        row?.rawData?.dateOfBirth ??
+        '';
+
       const rawData = {
         ...(row?.rawData || {}),
         'Mã hồ sơ': values.code || '',
@@ -68,9 +97,11 @@ export const RowEditModal: React.FC<RowEditModalProps> = ({
         'Tên khách hàng': values.customerName,
         'Số điện thoại': values.phone,
         'Email': values.email,
-        'Ngày sinh nhật': values.dob,
-        'Ngày bắt đầu': values.startDate,
-        'Ngày kết thúc': values.endDate,
+        'Ngày sinh nhật': preservedDob,
+        'Ngày bắt đầu': startDateIso,
+        'Ngày kết thúc': endDateIso,
+        startDate: startDateIso,
+        endDate: endDateIso,
         'Tuyến đường': values.route,
         'Thời gian': values.tourDuration,
         tourDuration: values.tourDuration,
@@ -79,7 +110,8 @@ export const RowEditModal: React.FC<RowEditModalProps> = ({
 
       return importsService.updateRowStaging(sessionId, row!.id, { rawData });
     },
-    onSuccess: () => {
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.imports.all });
       message.success('Đã cập nhật dòng dữ liệu tạm và kích hoạt kiểm duyệt lại');
       onSuccess();
       onClose();
@@ -176,12 +208,40 @@ export const RowEditModal: React.FC<RowEditModalProps> = ({
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-          <Form.Item name="startDate" label="Ngày bắt đầu (YYYY-MM-DD)">
-            <Input placeholder="Ví dụ: 2026-09-01" />
+          <Form.Item
+            name="startDate"
+            label="Ngày bắt đầu (DD/MM/YYYY)"
+            dependencies={['endDate']}
+          >
+            <DatePicker
+              style={{ width: '100%' }}
+              format="DD/MM/YYYY"
+              placeholder="Chọn hoặc nhập 02/12/2026"
+              allowClear
+            />
           </Form.Item>
 
-          <Form.Item name="endDate" label="Ngày kết thúc (YYYY-MM-DD)">
-            <Input placeholder="Ví dụ: 2026-09-05" />
+          <Form.Item
+            name="endDate"
+            label="Ngày kết thúc (DD/MM/YYYY)"
+            dependencies={['startDate']}
+            rules={[
+              ({ getFieldValue }) => ({
+                validator(_, value) {
+                  if (!isScheduleRangeOrderValid(getFieldValue('startDate'), value)) {
+                    return Promise.reject(new Error(SCHEDULE_RANGE_ORDER_ERROR));
+                  }
+                  return Promise.resolve();
+                },
+              }),
+            ]}
+          >
+            <DatePicker
+              style={{ width: '100%' }}
+              format="DD/MM/YYYY"
+              placeholder="Chọn hoặc nhập 15/12/2026"
+              allowClear
+            />
           </Form.Item>
         </div>
 

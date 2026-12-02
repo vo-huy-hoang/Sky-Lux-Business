@@ -9,6 +9,7 @@ import {
 } from '@ant-design/icons';
 import { ImportSession, PaginatedImportRowsResponse } from '@/types/import';
 import { useUIStore } from '@/lib/stores/ui-store';
+import { getDuplicateWarningCount } from '../hooks/useImportValidation';
 
 export interface ImportFloatingActionBarProps {
   session?: ImportSession;
@@ -33,16 +34,10 @@ export function ImportFloatingActionBar({
 }: ImportFloatingActionBarProps) {
   const sidebarCollapsed = useUIStore((state) => state.sidebarCollapsed);
 
-  const duplicateWarningCount =
-    session?.summary?.warningRows ??
-    previewData?.data?.filter(
-      (r) =>
-        r.warnings?.some((w) => w.type === 'DUPLICATE_ACTIVE_DOSSIER') ||
-        (r.normalizedData?.warnings as any[])?.some(
-          (w: any) => w.type === 'DUPLICATE_ACTIVE_DOSSIER',
-        ),
-    ).length ??
-    0;
+  const duplicateWarningCount = getDuplicateWarningCount(
+    session,
+    previewData?.data,
+  );
 
   return (
     <div

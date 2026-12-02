@@ -273,6 +273,21 @@ export function canManageDossiers(subject?: AuthorizationSubject | null): boolea
 }
 
 /**
+ * Khả năng xóa hồ sơ mức rủi ro cao (APPROVED, COMPLETED, LOCKED).
+ * Hỗ trợ cả vai trò lãnh đạo lẫn các tài khoản được cấp permission toàn quyền hồ sơ.
+ */
+export function canDeleteHighRiskDossier(
+  subject?: AuthorizationSubject | null,
+): boolean {
+  if (!subject) return false;
+  if (isExecutiveAdmin(subject)) return true;
+  return (
+    hasPermission(subject.permissions, 'dossier.manage.all') ||
+    hasPermission(subject.permissions, '*')
+  );
+}
+
+/**
  * Khả năng xem hồ sơ tour.
  */
 export function canViewDossiers(subject?: AuthorizationSubject | null): boolean {

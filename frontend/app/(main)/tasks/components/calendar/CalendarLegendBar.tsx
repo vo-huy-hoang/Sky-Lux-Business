@@ -3,6 +3,7 @@
 import React from 'react';
 import { InfoCircleOutlined } from '@ant-design/icons';
 import { SEGMENT_CONFIGS } from './calendar-types';
+import { ScheduleStatusBadge } from './ScheduleStatusBadge';
 
 export default function CalendarLegendBar() {
   return (
@@ -21,9 +22,13 @@ export default function CalendarLegendBar() {
         ))}
       </div>
 
-      <div className="flex items-center gap-1 text-slate-400">
-        <InfoCircleOutlined />
-        <span>Dữ liệu thời gian thực từ API (Hồ sơ status: LOCKED)</span>
+      <div className="flex flex-wrap items-center gap-3 text-[var(--color-text-muted)]">
+        <ScheduleStatusBadge status="COMPLETED" />
+        <ScheduleStatusBadge status="LOCKED" />
+        <div className="flex items-center gap-1 text-[var(--color-text-soft)]">
+          <InfoCircleOutlined />
+          <span>Dữ liệu thời gian thực từ API (COMPLETED & LOCKED)</span>
+        </div>
       </div>
     </div>
   );

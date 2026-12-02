@@ -7,6 +7,7 @@ export * from './hooks/useDossierFinancials';
 export * from './components/DossierHeader';
 export * from './components/DossierStepsCard';
 export * from './components/DossierSummaryCards';
+export * from './components/DossierScheduleInlineEditor';
 export * from './components/DossierDetailTabs';
 export * from './components/DossierCostTable';
 export * from './components/CostSummaryTable';

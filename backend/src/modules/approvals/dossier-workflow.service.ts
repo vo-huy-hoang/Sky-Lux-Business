@@ -18,10 +18,12 @@ import {
   ApprovalStatus,
   DossierStatus,
   EstimateStatus,
+  UserStatus,
 } from '../../common/enums';
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { Dossier } from '../dossiers/entities/dossier.entity';
 import { Estimate } from '../estimates/entities/estimate.entity';
+import { User } from '../users/entities/user.entity';
 import { ApprovalRequest } from './entities/approval-request.entity';
 import { WorkflowHistory } from './entities/workflow-history.entity';
 import {
@@ -772,10 +774,15 @@ export class DossierWorkflowService {
     const linkUrl = `/dossiers/${dossier.id}`;
     const dossierName = dossier.name || dossier.code;
 
-    // 1. SUBMIT / RESUBMIT: Sales submits to Operator
+    // 1. SUBMIT / RESUBMIT: Sales submits to Operator (or fallback to org OPERATOR / CEO_ADMIN)
     if (action === 'SUBMIT' || action === 'RESUBMIT') {
-      const recipientId = dossier.operatorUserId;
-      if (recipientId && recipientId !== actor.id) {
+      const recipients = dossier.operatorUserId
+        ? dossier.operatorUserId !== actor.id
+          ? [dossier.operatorUserId]
+          : []
+        : await this.findSubmissionFallbackRecipients(actor);
+
+      for (const recipientId of recipients) {
         await this.notificationsService.notify({
           organizationId: actor.organizationId,
           userId: recipientId,
@@ -897,6 +904,44 @@ export class DossierWorkflowService {
         });
       }
     }
+  }
+
+  private async findSubmissionFallbackRecipients(
+    actor: CurrentUserPayload,
+  ): Promise<string[]> {
+    const userRepository = this.dataSource?.getRepository?.(User);
+    if (
+      !userRepository ||
+      typeof userRepository.createQueryBuilder !== 'function'
+    ) {
+      return [];
+    }
+
+    const qb = userRepository.createQueryBuilder('user');
+    if (!qb || typeof qb.innerJoin !== 'function') {
+      return [];
+    }
+
+    const users = await qb
+      .innerJoin('user.roles', 'role')
+      .where('user.organizationId = :organizationId', {
+        organizationId: actor.organizationId,
+      })
+      .andWhere('user.status = :status', { status: UserStatus.ACTIVE })
+      .andWhere('role.code IN (:...roleCodes)', {
+        roleCodes: ['OPERATOR', 'CEO_ADMIN'],
+      })
+      .andWhere('user.id != :actorId', { actorId: actor.id })
+      .select(['user.id'])
+      .getMany();
+
+    return [
+      ...new Set(
+        (users || [])
+          .map((u) => u.id)
+          .filter((id): id is string => Boolean(id && id !== actor.id)),
+      ),
+    ];
   }
 
   // =========================================================================

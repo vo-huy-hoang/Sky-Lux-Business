@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Modal, Alert, Input, Typography, Space, Button } from 'antd';
 import { DeleteOutlined, ExclamationCircleOutlined } from '@ant-design/icons';
+import { getDossierDangerModalDescription } from '@/lib/dossier-delete-policy';
 
 const { Text } = Typography;
 
@@ -80,7 +81,7 @@ export function DossierDangerDeleteModal({
           type="error"
           showIcon
           title="Cảnh báo rủi ro dữ liệu"
-          description="Đây là hồ sơ đã được duyệt hoặc hoàn tất. Hành động xóa sẽ loại bỏ hồ sơ và toàn bộ các dự toán chi phí liên quan. Để tránh xóa nhầm, bạn bắt buộc phải nhập lại chính xác Mã hồ sơ và lý do xóa."
+          description={getDossierDangerModalDescription(dossier?.status)}
         />
 
         <div className="bg-slate-50 p-3 rounded-lg border border-slate-200">

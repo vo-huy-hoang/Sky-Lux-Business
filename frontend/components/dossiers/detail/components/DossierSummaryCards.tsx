@@ -15,6 +15,7 @@ import {
   PayCircleOutlined,
 } from '@ant-design/icons';
 import { date, money } from '../types';
+import { DossierScheduleInlineEditor } from './DossierScheduleInlineEditor';
 import { useDossierFinanceSummary } from '@/hooks/use-payments';
 import { paymentsService } from '@/services/payments.service';
 import { queryKeys } from '@/lib/query-keys';
@@ -45,8 +46,8 @@ function SummaryCard({
   return (
     <Card className="ceo-card h-full">
       <div className="flex items-start gap-3">
-        <span className={`ceo-metric-icon h-10 w-10 ${color}`}>{icon}</span>
-        <div className="min-w-0">
+        <span className={`ceo-metric-icon h-10 w-10 shrink-0 ${color}`}>{icon}</span>
+        <div className="min-w-0 flex-1">
           <Text className="text-xs text-[var(--ceo-text-muted)]">{label}</Text>
           <div className="mt-1 truncate text-sm font-bold">{value}</div>
           {sub && (
@@ -260,6 +261,7 @@ export function DossierSummaryCards({
           value={dossier?.startDate ? `Từ ${date(dossier.startDate)}` : '-'}
           sub={dossier?.endDate ? `Đến ${date(dossier.endDate)}` : undefined}
           icon={<CalendarOutlined />}
+          action={<DossierScheduleInlineEditor dossier={dossier} />}
         />
       </Col>
       <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
