@@ -415,14 +415,10 @@ export class DossierWorkflowService {
     user: CurrentUserPayload,
     dossierId: string,
   ) {
-    const qb = repository
+    // Keep FOR UPDATE strictly on `dossiers` without outer joins (PostgreSQL SQLSTATE 0A000).
+    const dossier = await repository
       .createQueryBuilder('dossier')
-      .setLock('pessimistic_write');
-    if (typeof qb.leftJoinAndSelect === 'function') {
-      qb.leftJoinAndSelect('dossier.salesUser', 'salesUser')
-        .leftJoinAndSelect('dossier.operatorUser', 'operatorUser');
-    }
-    const dossier = await qb
+      .setLock('pessimistic_write')
       .where('dossier.id = :dossierId', { dossierId })
       .andWhere('dossier.organizationId = :organizationId', {
         organizationId: user.organizationId,
@@ -430,8 +426,9 @@ export class DossierWorkflowService {
       .getOne();
     if (!dossier) throw new NotFoundException('Không tìm thấy hồ sơ');
     if (this.dossierAccessPolicy) {
-      this.dossierAccessPolicy.assertCanViewDossierEntity(
+      return this.dossierAccessPolicy.assertCanViewLockedDossier(
         user,
+        repository,
         dossier,
         dossierId,
       );
