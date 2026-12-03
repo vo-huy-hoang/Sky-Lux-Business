@@ -92,7 +92,7 @@ describe('Ticket 03: Customer Detail & Drawer Anti-IDOR 404 Guard', () => {
       id: 'cust-a-uuid',
       code: 'KH-A01',
       displayName: 'Công ty Du lịch Ánh Dương',
-      customerType: 'BUSINESS',
+      customerType: 'COMPANY',
       status: 'ACTIVE',
       contacts: [],
       createdAt: '2026-10-01T00:00:00Z',
@@ -127,7 +127,7 @@ describe('Ticket 03: Customer Detail & Drawer Anti-IDOR 404 Guard', () => {
       id: 'cust-a-uuid',
       code: 'KH-A01',
       displayName: 'Công ty Du lịch Ánh Dương',
-      customerType: 'BUSINESS',
+      customerType: 'COMPANY',
       status: 'ACTIVE',
       contacts: [
         {

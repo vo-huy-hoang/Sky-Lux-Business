@@ -5,6 +5,12 @@ export interface CustomerIdentity {
   email?: string | null;
 }
 
+export interface ReturningCustomerQuery {
+  name?: string | null;
+  phone?: string | null;
+  email?: string | null;
+}
+
 export function normalizeCustomerPhone(value?: string | null): string {
   return String(value ?? '').replace(/\D/g, '');
 }
@@ -23,6 +29,34 @@ export function normalizeCustomerName(value?: string | null): string {
     .trim()
     .replace(/\s+/g, ' ')
     .toLowerCase();
+}
+
+/**
+ * Returns true when the query has a non-empty customer name and at least one
+ * contact identifier (phone or email) to match against existing customers.
+ */
+export function hasReturningCustomerLookupKey(
+  query: ReturningCustomerQuery,
+): boolean {
+  return Boolean(
+    normalizeCustomerName(query.name) &&
+    (normalizeCustomerPhone(query.phone) ||
+      normalizeCustomerEmail(query.email)),
+  );
+}
+
+/**
+ * Finds the first candidate whose normalized name matches `query.name` AND
+ * whose normalized phone or email matches (checking phone matches before
+ * email matches, preserving candidate order).
+ */
+export function findMatchingReturningCustomer(
+  candidates: readonly CustomerIdentity[],
+  query: ReturningCustomerQuery,
+): CustomerIdentity | undefined {
+  return new CustomerIdentityIndex([...candidates]).findReturningCustomer(
+    query,
+  );
 }
 
 /**
@@ -99,6 +133,27 @@ export class CustomerIdentityIndex {
   getEmailMatches(email?: string | null): CustomerIdentity[] {
     const ne = normalizeCustomerEmail(email);
     return ne ? this.emailMap.get(ne) || [] : [];
+  }
+
+  /**
+   * Finds a returning customer whose normalized name matches `query.name` AND
+   * whose normalized phone or email matches (checking phone matches before
+   * email matches in candidate order).
+   */
+  findReturningCustomer(
+    query: ReturningCustomerQuery,
+  ): CustomerIdentity | undefined {
+    const normName = normalizeCustomerName(query.name);
+    if (!normName) return undefined;
+
+    const phoneMatch = this.getPhoneMatches(query.phone).find(
+      (candidate) => normalizeCustomerName(candidate.displayName) === normName,
+    );
+    if (phoneMatch) return phoneMatch;
+
+    return this.getEmailMatches(query.email).find(
+      (candidate) => normalizeCustomerName(candidate.displayName) === normName,
+    );
   }
 
   /**

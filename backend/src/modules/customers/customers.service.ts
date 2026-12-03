@@ -22,6 +22,11 @@ import { toPublicUser } from '../../common/utils/public-user';
 import { FinancialReadModelService } from '../financials/financial-read-model.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
 import { CustomerAccessPolicyService } from './customer-access-policy.service';
+import {
+  CORPORATE_CUSTOMER_TYPES,
+  resolveCustomerTypesForGroup,
+} from './customer-classification';
+import { CustomerType } from '../../common/enums';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import {
@@ -79,7 +84,19 @@ export class CustomersService {
     queryDto: QueryCustomerDto,
     user?: CurrentUserPayload,
   ): Promise<PaginatedCustomersResult> {
-    const { page, limit, search, customerType, status } = queryDto;
+    const { page, limit, search, customerType, customerTypeGroup, status } =
+      queryDto;
+
+    if (
+      customerType &&
+      customerTypeGroup &&
+      !resolveCustomerTypesForGroup(customerTypeGroup).includes(customerType)
+    ) {
+      throw new BadRequestException(
+        'Tham số customerType và customerTypeGroup xung đột với nhau',
+      );
+    }
+
     const queryBuilder = this.customerRepository
       .createQueryBuilder('customer')
       .leftJoinAndSelect('customer.assignedSales', 'assignedSales')
@@ -99,6 +116,12 @@ export class CustomersService {
       });
     }
 
+    if (customerTypeGroup) {
+      queryBuilder.andWhere('customer.customerType IN (:...groupTypes)', {
+        groupTypes: resolveCustomerTypesForGroup(customerTypeGroup),
+      });
+    }
+
     if (status) {
       queryBuilder.andWhere('customer.status = :status', { status });
     }
@@ -112,7 +135,8 @@ export class CustomersService {
 
     // Direct database-level pagination to prevent RAM exhaustion (OOM)
     queryBuilder
-      .orderBy('customer.createdAt', 'ASC')
+      .orderBy('customer.createdAt', 'DESC')
+      .addOrderBy('customer.id', 'DESC')
       .skip((page - 1) * limit)
       .take(limit);
 
@@ -163,18 +187,23 @@ export class CustomersService {
     summaryQb
       .select('COUNT(customer.id)', 'total')
       .addSelect(
-        `COALESCE(SUM(CASE WHEN customer.status = 'ACTIVE' THEN 1 ELSE 0 END), 0)`,
+        `COALESCE(SUM(CASE WHEN customer.status = :activeStatus THEN 1 ELSE 0 END), 0)`,
         'active',
       )
       .addSelect(
-        `COALESCE(SUM(CASE WHEN customer.customerType = 'BUSINESS' THEN 1 ELSE 0 END), 0)`,
+        `COALESCE(SUM(CASE WHEN customer.customerType IN (:...corporateTypes) THEN 1 ELSE 0 END), 0)`,
         'business',
       )
       .addSelect(
-        `COALESCE(SUM(CASE WHEN customer.customerType = 'INDIVIDUAL' THEN 1 ELSE 0 END), 0)`,
+        `COALESCE(SUM(CASE WHEN customer.customerType = :individualType THEN 1 ELSE 0 END), 0)`,
         'individual',
       )
-      .where('customer.organizationId = :organizationId', { organizationId });
+      .where('customer.organizationId = :organizationId', { organizationId })
+      .setParameters({
+        activeStatus: 'ACTIVE',
+        corporateTypes: [...CORPORATE_CUSTOMER_TYPES],
+        individualType: CustomerType.INDIVIDUAL,
+      });
 
     if (user && this.customerAccessPolicy) {
       this.customerAccessPolicy.applyVisibilityScope(

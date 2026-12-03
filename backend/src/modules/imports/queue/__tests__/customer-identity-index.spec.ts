@@ -1,5 +1,6 @@
 import {
   CustomerIdentityIndex,
+  findMatchingReturningCustomer,
   normalizeCustomerPhone,
   normalizeCustomerEmail,
   normalizeCustomerName,
@@ -91,6 +92,208 @@ describe('CustomerIdentityIndex', () => {
       expect(index.getPhoneMatches('0933333333')[0].displayName).toBe(
         'Lê Văn C',
       );
+    });
+  });
+
+  describe('Method A Returning-Customer Matching (findReturningCustomer & findMatchingReturningCustomer)', () => {
+    const candidates: CustomerIdentity[] = [
+      {
+        id: 'cust-1',
+        displayName: 'Nguyễn Văn A',
+        phone: '0901234567',
+        email: 'a@example.com',
+      },
+      {
+        id: 'cust-2',
+        displayName: 'Đoàn Thị Bích',
+        phone: '0912345678',
+        email: 'bich@satguru.com',
+      },
+      {
+        id: 'cust-3',
+        displayName: 'Nguyễn Văn A',
+        phone: '0988777666',
+        email: 'a2@example.com',
+      },
+      {
+        id: 'cust-4',
+        displayName: 'Trần Minh Đức',
+        phone: '',
+        email: '',
+      },
+    ];
+
+    it('matches returning customer when normalized name and phone match', () => {
+      const index = new CustomerIdentityIndex(candidates);
+      const query = {
+        name: 'Nguyễn Văn A',
+        phone: '090-123-4567',
+        email: 'new-other@example.com',
+      };
+
+      expect(index.findReturningCustomer(query)?.id).toBe('cust-1');
+      expect(findMatchingReturningCustomer(candidates, query)?.id).toBe(
+        'cust-1',
+      );
+    });
+
+    it('matches returning customer when normalized name and email match (even with blank phone)', () => {
+      const index = new CustomerIdentityIndex(candidates);
+      const query = {
+        name: 'Đoàn Thị Bích',
+        phone: '',
+        email: '  BICH@SATGURU.COM ',
+      };
+
+      expect(index.findReturningCustomer(query)?.id).toBe('cust-2');
+      expect(findMatchingReturningCustomer(candidates, query)?.id).toBe(
+        'cust-2',
+      );
+    });
+
+    it('matches names tolerantly across accents, đ/Đ, case, and extra whitespace', () => {
+      const index = new CustomerIdentityIndex(candidates);
+      const query = {
+        name: '  DOAN   THI   BICH  ',
+        phone: '0912 345 678',
+        email: null,
+      };
+
+      expect(index.findReturningCustomer(query)?.id).toBe('cust-2');
+      expect(findMatchingReturningCustomer(candidates, query)?.id).toBe(
+        'cust-2',
+      );
+    });
+
+    it('checks phone matches before email matches deterministically while preserving candidate order', () => {
+      const orderedCandidates: CustomerIdentity[] = [
+        {
+          id: 'email-first',
+          displayName: 'Lê Hoàng Nam',
+          phone: '0900000001',
+          email: 'nam@skylux.vn',
+        },
+        {
+          id: 'phone-second',
+          displayName: 'Lê Hoàng Nam',
+          phone: '0909998888',
+          email: 'other@skylux.vn',
+        },
+      ];
+      const index = new CustomerIdentityIndex(orderedCandidates);
+      const query = {
+        name: 'Le Hoang Nam',
+        phone: '0909998888',
+        email: 'nam@skylux.vn',
+      };
+
+      expect(index.findReturningCustomer(query)?.id).toBe('phone-second');
+      expect(findMatchingReturningCustomer(orderedCandidates, query)?.id).toBe(
+        'phone-second',
+      );
+
+      // Preserves candidate order among multiple matches on the same phone
+      const samePhoneCandidates: CustomerIdentity[] = [
+        {
+          id: 'first-same-phone',
+          displayName: 'Phạm Lan',
+          phone: '0911222333',
+          email: 'lan1@example.com',
+        },
+        {
+          id: 'second-same-phone',
+          displayName: 'Phạm Lan',
+          phone: '0911222333',
+          email: 'lan2@example.com',
+        },
+      ];
+      const samePhoneIndex = new CustomerIdentityIndex(samePhoneCandidates);
+      expect(
+        samePhoneIndex.findReturningCustomer({
+          name: 'Phạm Lan',
+          phone: '0911222333',
+        })?.id,
+      ).toBe('first-same-phone');
+      expect(
+        findMatchingReturningCustomer(samePhoneCandidates, {
+          name: 'Phạm Lan',
+          phone: '0911222333',
+        })?.id,
+      ).toBe('first-same-phone');
+    });
+
+    it('returns undefined when phone matches an existing customer but name is different', () => {
+      const index = new CustomerIdentityIndex(candidates);
+      const query = {
+        name: 'Trần Thị Mới',
+        phone: '0901234567',
+        email: 'moi@example.com',
+      };
+
+      expect(index.findReturningCustomer(query)).toBeUndefined();
+      expect(findMatchingReturningCustomer(candidates, query)).toBeUndefined();
+    });
+
+    it('returns undefined when email matches an existing customer (e.g. agency email) but name is different', () => {
+      const index = new CustomerIdentityIndex(candidates);
+      const query = {
+        name: 'Ms. Priya (SATGURU)',
+        phone: '',
+        email: 'bich@satguru.com',
+      };
+
+      expect(index.findReturningCustomer(query)).toBeUndefined();
+      expect(findMatchingReturningCustomer(candidates, query)).toBeUndefined();
+    });
+
+    it('returns undefined when both phone and email match an existing customer but name is different', () => {
+      const index = new CustomerIdentityIndex(candidates);
+      const query = {
+        name: 'Khách Mới Hoàn Toàn',
+        phone: '0901234567',
+        email: 'a@example.com',
+      };
+
+      expect(index.findReturningCustomer(query)).toBeUndefined();
+      expect(findMatchingReturningCustomer(candidates, query)).toBeUndefined();
+    });
+
+    it('returns undefined when name matches an existing customer but contacts are empty or do not match', () => {
+      const index = new CustomerIdentityIndex(candidates);
+
+      const emptyContactsQuery = {
+        name: 'Trần Minh Đức',
+        phone: '',
+        email: '',
+      };
+      expect(index.findReturningCustomer(emptyContactsQuery)).toBeUndefined();
+      expect(
+        findMatchingReturningCustomer(candidates, emptyContactsQuery),
+      ).toBeUndefined();
+
+      const differentContactsQuery = {
+        name: 'Nguyễn Văn A',
+        phone: '0999888777',
+        email: 'completely-different@example.com',
+      };
+      expect(
+        index.findReturningCustomer(differentContactsQuery),
+      ).toBeUndefined();
+      expect(
+        findMatchingReturningCustomer(candidates, differentContactsQuery),
+      ).toBeUndefined();
+    });
+
+    it('returns undefined when query name is empty or whitespace-only', () => {
+      const index = new CustomerIdentityIndex(candidates);
+      const query = {
+        name: '   ',
+        phone: '0901234567',
+        email: 'a@example.com',
+      };
+
+      expect(index.findReturningCustomer(query)).toBeUndefined();
+      expect(findMatchingReturningCustomer(candidates, query)).toBeUndefined();
     });
   });
 

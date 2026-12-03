@@ -520,7 +520,7 @@ describe('Imports Module (Integration)', () => {
       expect(queryVisibleCustomers(salesA)).toHaveLength(1);
       expect(queryVisibleCustomers(salesB)).toHaveLength(0);
 
-      // Step 2: SALES_B confirms an import matching the existing customer by phone/email
+      // Step 2: SALES_B confirms an import matching the existing customer by normalized Name + Email (Method A)
       sessionRepository.findOne.mockResolvedValue({
         id: 'session-sales-b',
         organizationId: orgA,
@@ -537,7 +537,7 @@ describe('Imports Module (Integration)', () => {
           normalizedData: {
             name: 'Tour Da Nang - Sales B',
             importFormat: CUSTOMER_BUDGET_FORMAT,
-            customerName: 'Chi Nhanh Alpha HCM',
+            customerName: 'CONG TY ALPHA',
             phone: '0988777666',
             email: 'ALPHA@CORP.VN',
             dateOfBirth: '2000-01-01',
@@ -548,7 +548,7 @@ describe('Imports Module (Integration)', () => {
 
       await controller.confirm(salesB, 'session-sales-b');
 
-      // No duplicate customer created, original profile and ownership untouched
+      // No duplicate customer created, original profile and ownership untouched (zero backfill)
       expect(customerStore).toHaveLength(1);
       expect(customerStore[0].assignedSalesId).toBe(salesA.id);
       expect(customerStore[0].displayName).toBe('Cong Ty Alpha');
@@ -567,6 +567,47 @@ describe('Imports Module (Integration)', () => {
       expect(queryVisibleCustomers(salesB)).toHaveLength(1);
       expect(queryVisibleCustomers(salesC)).toHaveLength(0);
       expect(queryVisibleCustomers(operatorUser)).toHaveLength(1);
+
+      // Step 3: SALES_B confirms an import with a NEW customerName sharing the same email/phone -> creates a second Customer owned by SALES_B
+      sessionRepository.findOne.mockResolvedValue({
+        id: 'session-sales-b-new-name',
+        organizationId: orgA,
+        errorRows: 0,
+        validRows: 1,
+        uploadedBy: salesB.id,
+        status: 'READY_FOR_REVIEW',
+      } as unknown as ImportSession);
+      rowRepository.find.mockResolvedValue([
+        {
+          id: 'row-b-2',
+          sessionId: 'session-sales-b-new-name',
+          status: 'VALID',
+          normalizedData: {
+            name: 'Tour Nha Trang - Sales B New Client',
+            importFormat: CUSTOMER_BUDGET_FORMAT,
+            customerName: 'Chi Nhanh Alpha HCM',
+            phone: '0912000111',
+            email: 'ALPHA@CORP.VN',
+            dateOfBirth: '1998-09-09',
+          },
+        },
+      ] as any);
+      mockDataSource.transaction.mockImplementationOnce((cb) => cb(createStatefulTxManager()));
+
+      await controller.confirm(salesB, 'session-sales-b-new-name');
+
+      expect(customerStore).toHaveLength(2);
+      expect(customerStore[1].displayName).toBe('Chi Nhanh Alpha HCM');
+      expect(customerStore[1].assignedSalesId).toBe(salesB.id);
+      expect(dossierStore).toHaveLength(3);
+      expect(dossierStore[2].customerId).toBe(customerStore[1].id);
+      expect(dossierStore[2].salesUserId).toBe(salesB.id);
+
+      // SALES_A only sees Customer 1; SALES_B sees both Customer 1 and Customer 2; SALES_C sees 0; OPERATOR sees both
+      expect(queryVisibleCustomers(salesA)).toHaveLength(1);
+      expect(queryVisibleCustomers(salesB)).toHaveLength(2);
+      expect(queryVisibleCustomers(salesC)).toHaveLength(0);
+      expect(queryVisibleCustomers(operatorUser)).toHaveLength(2);
     });
   });
 });

@@ -553,11 +553,7 @@ describe('ImportsService', () => {
       expect(dossierRepository.create).toHaveBeenCalledWith(
         expect.objectContaining({ customerName: 'Nguyễn Văn D' }),
       );
-      expect(transactionManager.update).toHaveBeenCalledWith(
-        expect.anything(),
-        { id: 'customer-1', organizationId: 'org-id' },
-        expect.not.objectContaining({ displayName: expect.anything() }),
-      );
+      expect(transactionManager.update).not.toHaveBeenCalled();
     });
 
     it('should create a new customer for each valid customer-budget dossier', async () => {
@@ -609,7 +605,7 @@ describe('ImportsService', () => {
       );
     });
 
-    it('should reuse a customer when imported phone or email matches', async () => {
+    it('should reuse a customer when normalized name AND phone/email match without backfilling fields', async () => {
       const mockSession = {
         id: 'session-id',
         organizationId: 'org-id',
@@ -626,9 +622,10 @@ describe('ImportsService', () => {
             code: 'D-002',
             name: 'Dossier 2',
             importFormat: CUSTOMER_BUDGET_FORMAT,
-            customerName: 'Nguyễn Văn Hùng',
+            customerName: 'nguyen van hung',
             phone: '097 423 1563',
             email: 'CUSTOMER@EXAMPLE.COM',
+            dateOfBirth: '1992-03-04',
           },
         },
       ]);
@@ -639,8 +636,10 @@ describe('ImportsService', () => {
           {
             id: 'existing-customer',
             organizationId: 'org-id',
+            displayName: 'Nguyễn Văn Hùng',
             phone: '0974231563',
-            email: 'customer@example.com',
+            email: null,
+            dateOfBirth: null,
           },
         ]),
       });
@@ -660,7 +659,80 @@ describe('ImportsService', () => {
       expect(transactionManager.update).not.toHaveBeenCalled();
     });
 
-    it('should not overwrite existing non-empty phone, email, or dateOfBirth when reusing a shared customer, while backfilling only empty fields and snapshotting Dossier.customerName', async () => {
+    it('should create a brand-new customer when imported phone/email matches an existing customer with a different name (Method A)', async () => {
+      const mockSession = {
+        id: 'session-new-name-shared-contact',
+        organizationId: 'org-id',
+        errorRows: 0,
+        uploadedBy: 'sales-user-1',
+      };
+      sessionRepository.findOne.mockResolvedValue(mockSession);
+      rowRepository.find.mockResolvedValue([
+        {
+          id: 'row-1',
+          sessionId: 'session-new-name-shared-contact',
+          status: 'VALID',
+          normalizedData: {
+            code: 'D-003',
+            name: 'Dossier 3',
+            importFormat: CUSTOMER_BUDGET_FORMAT,
+            customerName: 'Trần Thị Mới',
+            phone: '0974231563',
+            email: 'shared@example.com',
+            dateOfBirth: '1995-05-05',
+          },
+        },
+      ]);
+      dossierRepository.create.mockImplementation((data) => data);
+
+      const transactionManager = {
+        find: jest.fn().mockResolvedValue([
+          {
+            id: 'existing-customer',
+            organizationId: 'org-id',
+            displayName: 'Nguyễn Văn Cũ',
+            phone: '0974231563',
+            email: 'shared@example.com',
+            dateOfBirth: '1990-01-01',
+          },
+        ]),
+        findOne: jest.fn().mockResolvedValue(null),
+        create: jest.fn((_entity, data) => ({ id: 'brand-new-cust', ...data })),
+        save: jest.fn().mockImplementation((_entity, data) => data),
+        update: jest.fn(),
+      };
+      dataSource.transaction.mockImplementationOnce((callback: any) =>
+        callback(transactionManager),
+      );
+
+      await expect(
+        service.confirm('org-id', 'session-new-name-shared-contact'),
+      ).resolves.toEqual({
+        message: 'Nhập dữ liệu thành công',
+        importedRowsCount: 1,
+        createdDossiers: expect.any(Array),
+      });
+
+      expect(transactionManager.create).toHaveBeenCalledWith(
+        Customer,
+        expect.objectContaining({
+          displayName: 'Trần Thị Mới',
+          phone: '0974231563',
+          email: 'shared@example.com',
+          dateOfBirth: '1995-05-05',
+          assignedSalesId: 'sales-user-1',
+        }),
+      );
+      expect(dossierRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customerId: 'brand-new-cust',
+          customerName: 'Trần Thị Mới',
+        }),
+      );
+      expect(transactionManager.update).not.toHaveBeenCalled();
+    });
+
+    it('should create new customer on shared agency email with differing name and perform zero backfill on reused returning customer', async () => {
       const mockSession = {
         id: 'session-non-destructive-reuse',
         organizationId: 'org-id',
@@ -688,10 +760,10 @@ describe('ImportsService', () => {
           sessionId: 'session-non-destructive-reuse',
           status: 'VALID',
           normalizedData: {
-            code: 'D-SATGURU-2',
-            name: 'SATGURU Tour 2',
+            code: 'D-PARTNER-2',
+            name: 'Partner Tour 2',
             importFormat: CUSTOMER_BUDGET_FORMAT,
-            customerName: 'Mr. Raj (SATGURU)',
+            customerName: 'Partner Agency',
             phone: '0911222333',
             email: 'ops@partner.com',
             dateOfBirth: '1992-03-04',
@@ -700,7 +772,8 @@ describe('ImportsService', () => {
       ]);
       dossierRepository.create.mockImplementation((data) => data);
 
-      const transactionManager = createMockEntityManager({
+      const createdCustomers: any[] = [];
+      const transactionManager = {
         find: jest
           .fn()
           .mockResolvedValueOnce([
@@ -723,39 +796,40 @@ describe('ImportsService', () => {
               dateOfBirth: null,
             },
           ]),
-      });
+        findOne: jest.fn().mockResolvedValue(null),
+        create: jest.fn((entityClass, data) => {
+          if (entityClass === Customer) {
+            const c = { id: `new-cust-${createdCustomers.length + 1}`, ...data };
+            createdCustomers.push(c);
+            return c;
+          }
+          return data;
+        }),
+        save: jest.fn().mockImplementation((_entityClass, data) => data),
+        update: jest.fn(),
+      };
       dataSource.transaction.mockImplementationOnce((callback: any) =>
         callback(transactionManager),
       );
 
       await service.confirm('org-id', 'session-non-destructive-reuse');
 
-      // Row 1: existing customer already had phone, email, dateOfBirth -> NO update call for existing-satguru
-      expect(transactionManager.update).not.toHaveBeenCalledWith(
-        Customer,
-        { id: 'existing-satguru', organizationId: 'org-id' },
-        expect.anything(),
-      );
+      // Row 1: New name sharing agency email -> creates separate Customer instead of merging into existing-satguru
+      expect(createdCustomers).toHaveLength(1);
+      expect(createdCustomers[0].displayName).toBe('Ms. Priya (SATGURU)');
       expect(dossierRepository.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          customerId: 'existing-satguru',
+          customerId: 'new-cust-1',
           customerName: 'Ms. Priya (SATGURU)',
         }),
       );
 
-      // Row 2: existing customer had null phone and null dateOfBirth -> backfills ONLY empty fields, never email or displayName
-      expect(transactionManager.update).toHaveBeenCalledWith(
-        Customer,
-        { id: 'existing-partner-empty-phone', organizationId: 'org-id' },
-        {
-          phone: '0911222333',
-          dateOfBirth: '1992-03-04',
-        },
-      );
+      // Row 2: Matching Name + Email -> reuses existing-partner-empty-phone with ZERO backfill to phone/dateOfBirth
+      expect(transactionManager.update).not.toHaveBeenCalled();
       expect(dossierRepository.create).toHaveBeenCalledWith(
         expect.objectContaining({
           customerId: 'existing-partner-empty-phone',
-          customerName: 'Mr. Raj (SATGURU)',
+          customerName: 'Partner Agency',
         }),
       );
     });
@@ -1185,7 +1259,7 @@ describe('ImportsService', () => {
             code: 'TOUR-SHARED-B',
             name: 'Tour Cua Sales B',
             importFormat: CUSTOMER_BUDGET_FORMAT,
-            customerName: 'Dai Dien Moi',
+            customerName: 'Cong Ty A',
             phone: '0999888777',
             email: 'CLIENTA@EXAMPLE.COM',
             dateOfBirth: '1999-01-01',

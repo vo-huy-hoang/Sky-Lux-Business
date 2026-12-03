@@ -29,8 +29,6 @@ import { resolveStagingMappingKeys } from '../staging-row-validator';
 import {
   CustomerIdentity,
   CustomerIdentityIndex,
-  normalizeCustomerPhone,
-  normalizeCustomerEmail,
 } from './customer-identity-index';
 
 function sanitizeCellValue(value: any): string {
@@ -321,17 +319,14 @@ export class ImportProcessor extends WorkerHost {
           customerStatus = 'NEW_TO_BE_CREATED';
         }
       } else if (isCustomerBudget && (phone || email)) {
-        const phoneMatches = phone ? identityIndex.getPhoneMatches(phone) : [];
-        const emailMatches = email ? identityIndex.getEmailMatches(email) : [];
-        const matched = phoneMatches[0] || emailMatches[0];
-        if (matched) {
-          const isExistingMaster = !matched.id.startsWith('import-');
-          if (isExistingMaster) {
-            customer = matched as any;
-            customerStatus = 'EXISTING';
-          } else {
-            customerStatus = 'NEW_TO_BE_CREATED';
-          }
+        const matched = identityIndex.findReturningCustomer({
+          name: customerName,
+          phone,
+          email,
+        });
+        if (matched && !matched.id.startsWith('import-')) {
+          customer = matched as any;
+          customerStatus = 'EXISTING';
         } else {
           customerStatus = 'NEW_TO_BE_CREATED';
         }

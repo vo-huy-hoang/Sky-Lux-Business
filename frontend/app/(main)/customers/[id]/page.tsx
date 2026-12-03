@@ -48,6 +48,11 @@ import { ContactModal } from '../components/ContactModal';
 import { formatCurrency } from '@/lib/financial-calculations';
 import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
 import { formatDate, formatDateOnly } from '@/lib/formatters';
+import {
+  getCustomerTypeLabel,
+  getCustomerTypeTagClassName,
+  isCorporateCustomerType,
+} from '@/lib/customer-classification';
 
 function getInitials(name?: string) {
   if (!name) return 'KH';
@@ -428,7 +433,8 @@ export default function CustomerDetailPage() {
     );
   }
 
-  const isBusiness = customer.customerType === 'BUSINESS';
+  const isCorporate = isCorporateCustomerType(customer.customerType);
+  const customerTypeLabel = getCustomerTypeLabel(customer.customerType);
   const customerTitle = customer.displayName || 'Khách hàng';
 
   return (
@@ -451,17 +457,23 @@ export default function CustomerDetailPage() {
         {/* Left Customer Info Card (Span 6) */}
         <Card className="lg:col-span-6 rounded-2xl border-slate-100 shadow-sm p-2">
           <div className="flex items-start gap-4 mb-5">
-            <div className="h-12 w-12 rounded-xl bg-sky-50 border border-sky-100/80 flex items-center justify-center text-sky-600 text-xl shrink-0">
-              {isBusiness ? <BankOutlined /> : <UserOutlined />}
+            <div
+              className={`h-12 w-12 rounded-xl border flex items-center justify-center text-xl shrink-0 ${
+                isCorporate
+                  ? 'bg-[var(--color-info-soft)] border-[var(--color-info-border)] text-[var(--color-info)]'
+                  : 'bg-[var(--color-primary-soft)] border-[var(--color-success-border)] text-[var(--color-primary-700)]'
+              }`}
+            >
+              {isCorporate ? <BankOutlined /> : <UserOutlined />}
             </div>
             <div>
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h2 className="text-lg font-bold text-slate-900 mb-0">
                   {customerTitle}
                 </h2>
-                <span className="text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/60 px-2.5 py-0.5 rounded-full">
-                  {isBusiness ? 'Doanh nghiệp' : 'Cá nhân'}
-                </span>
+                <Tag className={getCustomerTypeTagClassName(customer.customerType)}>
+                  {customerTypeLabel}
+                </Tag>
               </div>
             </div>
           </div>
@@ -471,7 +483,7 @@ export default function CustomerDetailPage() {
               <TagOutlined className="text-slate-400 text-sm shrink-0" />
               <span className="text-slate-500">Loại khách hàng:</span>
               <span className="font-medium text-slate-800 ml-auto">
-                {isBusiness ? 'Doanh nghiệp' : 'Cá nhân'}
+                {customerTypeLabel}
               </span>
             </div>
 
