@@ -1,4 +1,4 @@
-import { apiClient, RequestOptions } from '@/lib/api-client';
+import { http, RequestOptions } from '@/lib/http-transport';
 import {
   QueryDashboardParams,
   SalesDashboardData,
@@ -13,8 +13,8 @@ export const dashboardsService = {
   /**
    * API-DASHBOARD-001: Lấy thông tin dashboard cho Sales
    */
-  getSalesDashboard: (params?: QueryDashboardParams, options?: RequestOptions) => {
-    return apiClient.get<any, SalesDashboardData>('/dashboard/sales', {
+  getSalesDashboard: (params?: QueryDashboardParams, options?: RequestOptions): Promise<SalesDashboardData> => {
+    return http.get<SalesDashboardData>('/dashboard/sales', {
       params,
       signal: options?.signal,
     });
@@ -23,8 +23,8 @@ export const dashboardsService = {
   /**
    * API-DASHBOARD-002: Lấy thông tin dashboard cho Operator (Vận hành)
    */
-  getOperatorDashboard: (params?: QueryDashboardParams, options?: RequestOptions) => {
-    return apiClient.get<any, OperatorDashboardData>('/dashboard/operator', {
+  getOperatorDashboard: (params?: QueryDashboardParams, options?: RequestOptions): Promise<OperatorDashboardData> => {
+    return http.get<OperatorDashboardData>('/dashboard/operator', {
       params,
       signal: options?.signal,
     });
@@ -33,8 +33,8 @@ export const dashboardsService = {
   /**
    * API-DASHBOARD-003: Lấy thông tin dashboard cho CEO (Giám đốc)
    */
-  getCeoDashboard: (params?: QueryDashboardParams, options?: RequestOptions) => {
-    return apiClient.get<any, CeoDashboardData>('/dashboard/ceo', {
+  getCeoDashboard: (params?: QueryDashboardParams, options?: RequestOptions): Promise<CeoDashboardData> => {
+    return http.get<CeoDashboardData>('/dashboard/ceo', {
       params,
       signal: options?.signal,
     });
@@ -43,8 +43,8 @@ export const dashboardsService = {
   /**
    * API-DASHBOARD-004: Tổng hợp hiệu suất và doanh thu theo Sales
    */
-  getOperatorSalesSummary: (options?: RequestOptions) => {
-    return apiClient.get<any, OperatorSalesSummaryItem[]>('/dashboard/operator/sales-summary', {
+  getOperatorSalesSummary: (options?: RequestOptions): Promise<OperatorSalesSummaryItem[]> => {
+    return http.get<OperatorSalesSummaryItem[]>('/dashboard/operator/sales-summary', {
       signal: options?.signal,
     });
   },
@@ -52,8 +52,8 @@ export const dashboardsService = {
   /**
    * API-DASHBOARD-005: Xu hướng tạo hồ sơ và doanh thu theo tháng
    */
-  getOperatorMonthlyTrend: (months = 6, options?: RequestOptions) => {
-    return apiClient.get<any, OperatorMonthlyTrendItem[]>('/dashboard/operator/monthly-trend', {
+  getOperatorMonthlyTrend: (months = 6, options?: RequestOptions): Promise<OperatorMonthlyTrendItem[]> => {
+    return http.get<OperatorMonthlyTrendItem[]>('/dashboard/operator/monthly-trend', {
       params: { months },
       signal: options?.signal,
     });
@@ -62,12 +62,10 @@ export const dashboardsService = {
   /**
    * API-DASHBOARD-006: Xu hướng doanh thu, chi phí, lợi nhuận 12 tháng theo năm cho CEO
    */
-  getCeoMonthlyTrend: (year = new Date().getFullYear(), options?: RequestOptions, allTime = false) => {
-    return apiClient.get<any, CeoMonthlyTrendItem[]>('/dashboard/ceo/monthly-trend', {
+  getCeoMonthlyTrend: (year = new Date().getFullYear(), options?: RequestOptions, allTime = false): Promise<CeoMonthlyTrendItem[]> => {
+    return http.get<CeoMonthlyTrendItem[]>('/dashboard/ceo/monthly-trend', {
       params: { year, ...(allTime ? { allTime: true } : {}) },
       signal: options?.signal,
     });
   },
 };
-
-

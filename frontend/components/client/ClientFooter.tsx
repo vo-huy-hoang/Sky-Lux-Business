@@ -9,7 +9,6 @@ import {
   SafetyCertificateOutlined,
   ArrowRightOutlined,
 } from '@ant-design/icons';
-import { themeTokens } from '@/lib/theme/tokens.config';
 import { BrandLogo } from '@/components/ui';
 
 export function ClientFooter() {

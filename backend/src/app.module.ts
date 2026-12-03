@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { APP_GUARD, APP_INTERCEPTOR, APP_FILTER } from '@nestjs/core';
@@ -38,7 +38,6 @@ import { KpisModule } from './modules/kpis/kpis.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
-import { SettingsModule } from './modules/settings/settings.module';
 import { ImportsModule } from './modules/imports/imports.module';
 import { DashboardsModule } from './modules/dashboards/dashboards.module';
 import { HealthModule } from './modules/health/health.module';
@@ -48,6 +47,7 @@ import { RedisService } from './common/redis/redis.service';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ThrottlerStorageRedisService } from './common/throttler/throttler-storage-redis.service';
 import { CustomThrottlerGuard } from './common/throttler/custom-throttler.guard';
+import { TenantMiddleware } from './common/tenant/tenant.middleware';
 
 @Module({
   imports: [
@@ -110,7 +110,6 @@ import { CustomThrottlerGuard } from './common/throttler/custom-throttler.guard'
     NotificationsModule,
     ReportsModule,
     AuditLogsModule,
-    SettingsModule,
     ImportsModule,
     DashboardsModule,
     HealthModule,
@@ -150,4 +149,8 @@ import { CustomThrottlerGuard } from './common/throttler/custom-throttler.guard'
     },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(TenantMiddleware).forRoutes('*');
+  }
+}

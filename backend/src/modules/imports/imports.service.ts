@@ -46,6 +46,10 @@ import {
   CustomerBudgetLine,
 } from './customer-budget.parser';
 import { normalizeAndValidateStagingRowSync } from './staging-row-validator';
+import {
+  findMatchingReturningCustomer,
+  hasReturningCustomerLookupKey,
+} from './queue/customer-identity-index';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import {
   AuditAction,
@@ -53,6 +57,7 @@ import {
 } from '../audit-logs/audit-event.constants';
 import { DossierWorkflowService } from '../approvals/dossier-workflow.service';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
+import { ImportAccessPolicyService } from './import-access-policy.service';
 import {
   calculateWorkbookGrossAmount,
   parseVatRate,
@@ -98,16 +103,6 @@ function catalogCode(value: string, prefix: string, suffix = ''): string {
   );
 }
 
-function normalizeCustomerPhone(value?: string | null): string {
-  return String(value ?? '').replace(/\D/g, '');
-}
-
-function normalizeCustomerEmail(value?: string | null): string {
-  return String(value ?? '')
-    .trim()
-    .toLowerCase();
-}
-
 function generateImportedDossierCode(name?: unknown): string {
   const nameSlug = String(name || 'DOSSIER')
     .normalize('NFD')
@@ -123,6 +118,7 @@ function generateImportedDossierCode(name?: unknown): string {
 @Injectable()
 export class ImportsService {
   private readonly uploadDir = path.join(process.cwd(), 'uploads', 'imports');
+  private readonly fallbackAccessPolicy = new ImportAccessPolicyService();
 
   constructor(
     @InjectRepository(ImportSession)
@@ -143,6 +139,8 @@ export class ImportsService {
     private readonly storageService?: StorageService,
     @Optional()
     private readonly dossierWorkflowService?: DossierWorkflowService,
+    @Optional()
+    private readonly importAccessPolicyService?: ImportAccessPolicyService,
   ) {
     // Ensure upload directory exists
     if (!fs.existsSync(this.uploadDir)) {
@@ -160,11 +158,9 @@ export class ImportsService {
       throw new BadRequestException('Vui lòng tải lên một tệp tin Excel');
     }
 
-    const validated =
-      this.storageService &&
-      typeof this.storageService.validateUpload === 'function'
-        ? this.storageService.validateUpload(file, 'import')
-        : validateUploadFile(file, 'import');
+    const validated = this.storageService
+      ? this.storageService.validateUpload(file, 'import')
+      : validateUploadFile(file, 'import');
 
     // Check optional template validity if provided
     let template: ImportTemplate | null = null;
@@ -233,11 +229,31 @@ export class ImportsService {
     return savedSession;
   }
 
-  async findOne(organizationId: string, id: string) {
+  private getAccessPolicy(): ImportAccessPolicyService {
+    return this.importAccessPolicyService ?? this.fallbackAccessPolicy;
+  }
+
+  async findOne(
+    organizationIdOrUser: string | CurrentUserPayload,
+    id: string,
+  ) {
+    const isUserContext = typeof organizationIdOrUser !== 'string';
+    const organizationId = isUserContext
+      ? organizationIdOrUser.organizationId
+      : organizationIdOrUser;
+
     const session = await this.sessionRepository.findOne({
       where: { id, organizationId },
       relations: { template: true, uploader: true },
     });
+
+    if (isUserContext) {
+      return this.getAccessPolicy().assertCanAccessSession(
+        organizationIdOrUser,
+        session,
+        id,
+      );
+    }
 
     if (!session) {
       throw new NotFoundException(
@@ -248,9 +264,13 @@ export class ImportsService {
     return session;
   }
 
-  async preview(organizationId: string, id: string, queryDto: QueryImportDto) {
+  async preview(
+    organizationIdOrUser: string | CurrentUserPayload,
+    id: string,
+    queryDto: QueryImportDto,
+  ) {
     // Verify session ownership
-    await this.findOne(organizationId, id);
+    await this.findOne(organizationIdOrUser, id);
 
     const { page = 1, limit = 10, status } = queryDto;
     const skip = (page - 1) * limit;
@@ -284,9 +304,13 @@ export class ImportsService {
     };
   }
 
-  async errors(organizationId: string, id: string, queryDto: QueryImportDto) {
+  async errors(
+    organizationIdOrUser: string | CurrentUserPayload,
+    id: string,
+    queryDto: QueryImportDto,
+  ) {
     // Verify session ownership
-    await this.findOne(organizationId, id);
+    await this.findOne(organizationIdOrUser, id);
 
     const { page = 1, limit = 10 } = queryDto;
     const skip = (page - 1) * limit;
@@ -310,13 +334,13 @@ export class ImportsService {
   }
 
   async updateRowStaging(
-    organizationId: string,
+    organizationIdOrUser: string | CurrentUserPayload,
     id: string,
     rowId: string,
     updateRowDto: UpdateImportRowDto,
   ) {
     // Verify session ownership and load template mappingConfig
-    const session = await this.findOne(organizationId, id);
+    const session = await this.findOne(organizationIdOrUser, id);
 
     const row = await this.rowRepository.findOne({
       where: { id: rowId, sessionId: id },
@@ -367,9 +391,12 @@ export class ImportsService {
     return savedRow;
   }
 
-  async validateSession(organizationId: string, id: string) {
+  async validateSession(
+    organizationIdOrUser: string | CurrentUserPayload,
+    id: string,
+  ) {
     // Verify session ownership
-    const session = await this.findOne(organizationId, id);
+    const session = await this.findOne(organizationIdOrUser, id);
 
     // Update status to PROCESSING in DB
     session.status = ImportSessionStatus.PROCESSING;
@@ -411,36 +438,56 @@ export class ImportsService {
   }
 
   async confirm(
-    organizationId: string,
+    organizationIdOrUser: string | CurrentUserPayload,
     id: string,
     actorUserId?: string,
     userOrStatus: CurrentUserPayload | DossierStatus = DossierStatus.DRAFT,
   ) {
-    const session = await this.findOne(organizationId, id);
+    const isUserContext = typeof organizationIdOrUser !== 'string';
+    const organizationId = isUserContext
+      ? organizationIdOrUser.organizationId
+      : organizationIdOrUser;
+    const sessionTarget =
+      !isUserContext && typeof userOrStatus === 'object' && userOrStatus !== null
+        ? userOrStatus
+        : organizationIdOrUser;
+    const session = await this.findOne(sessionTarget, id);
 
-const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
-
-    const userPayload: CurrentUserPayload =
+    const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
+    const effectiveActorUserId =
+      actorUserId ?? (isUserContext ? organizationIdOrUser.id : undefined);
+    const effectiveUserOrStatus =
       typeof userOrStatus === 'object' && userOrStatus !== null
         ? userOrStatus
+        : isUserContext
+          ? organizationIdOrUser
+          : userOrStatus;
+
+    const userPayload: CurrentUserPayload =
+      typeof effectiveUserOrStatus === 'object' &&
+      effectiveUserOrStatus !== null
+        ? effectiveUserOrStatus
         : ({
-            id: actorUserId ?? session.uploadedBy ?? SYSTEM_IMPORT_ACTOR_ID,
+            id:
+              effectiveActorUserId ??
+              session.uploadedBy ??
+              SYSTEM_IMPORT_ACTOR_ID,
             organizationId,
             employeeCode: '',
             fullName: 'Import Actor',
             email: '',
             roles:
-              userOrStatus === DossierStatus.IN_REVIEW
+              effectiveUserOrStatus === DossierStatus.IN_REVIEW
                 ? ['CEO_ADMIN']
-                : userOrStatus === DossierStatus.SUBMITTED
+                : effectiveUserOrStatus === DossierStatus.SUBMITTED
                   ? ['OPERATOR']
                   : ['SALES'],
             permissions: [],
           } as CurrentUserPayload);
 
     const legacyTargetStatus: DossierStatus =
-      typeof userOrStatus === 'string'
-        ? userOrStatus
+      typeof effectiveUserOrStatus === 'string'
+        ? effectiveUserOrStatus
         : userPayload.roles.includes('CEO_ADMIN') ||
             userPayload.roles.includes('SUPER_ADMIN')
           ? DossierStatus.IN_REVIEW
@@ -519,12 +566,10 @@ const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
         } = row.normalizedData;
 
         // Customer-budget imports create one dossier per workbook row while
-        // reusing the shared customer master when phone/email identifies the
-        // same person. Duplicate contact values are valid here.
+        // reusing a returning customer only when normalized name AND phone/email
+        // match (Method A). Otherwise a new customer master is created.
         let resolvedCustomerId =
           importFormat === CUSTOMER_BUDGET_FORMAT ? undefined : customerId;
-        let isNewlyCreatedCustomer = false;
-        let reusedCustomer: Customer | null = null;
 
         // Resolve or atomically create regular customer if staged as new
         if (!resolvedCustomerId && importFormat !== CUSTOMER_BUDGET_FORMAT && customerCode) {
@@ -533,7 +578,6 @@ const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
           });
           if (existingCustomer) {
             resolvedCustomerId = existingCustomer.id;
-            reusedCustomer = existingCustomer;
           } else {
             const nameToUse = customerName || `Khách hàng ${customerCode}`;
             const savedCustomer = await this.persistCustomerMaster(
@@ -547,35 +591,30 @@ const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
               assignedSalesId,
             );
             resolvedCustomerId = savedCustomer.id;
-            isNewlyCreatedCustomer = true;
           }
         }
 
         if (!resolvedCustomerId && importFormat === CUSTOMER_BUDGET_FORMAT) {
-          const normalizedPhone = normalizeCustomerPhone(phone);
-          const normalizedEmail = normalizeCustomerEmail(email);
-          const existingCustomers =
-            normalizedPhone || normalizedEmail
-              ? await transactionalEntityManager.find(Customer, {
-                  where: { organizationId },
-                  order: { createdAt: 'ASC' },
-                })
-              : [];
-          const matchingCustomers = existingCustomers.filter(
-            (candidate: Customer) =>
-              (normalizedPhone &&
-                normalizeCustomerPhone(candidate.phone) === normalizedPhone) ||
-              (normalizedEmail &&
-                normalizeCustomerEmail(candidate.email) === normalizedEmail),
+          const identityQuery = {
+            name: customerName,
+            phone,
+            email,
+          };
+          const existingCustomers = hasReturningCustomerLookupKey(identityQuery)
+            ? await transactionalEntityManager.find(Customer, {
+                where: { organizationId },
+                order: { createdAt: 'ASC' },
+              })
+            : [];
+          const existingCustomer = findMatchingReturningCustomer(
+            existingCustomers,
+            identityQuery,
           );
-          const existingCustomer = matchingCustomers[0];
 
           if (existingCustomer) {
-            // A customer is the shared master record. Each import still
-            // creates its own dossier, but matching phone/email reuses this
-            // customer instead of creating a duplicate row.
+            // Returning customer (matching normalized name + phone/email) is
+            // linked directly without modifying any master fields.
             resolvedCustomerId = existingCustomer.id;
-            reusedCustomer = existingCustomer;
           } else {
             let generatedCode = `IMP-${id.slice(0, 8).toUpperCase()}`;
             let suffix = 1;
@@ -597,7 +636,6 @@ const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
               assignedSalesId,
             );
             resolvedCustomerId = savedCustomer.id;
-            isNewlyCreatedCustomer = true;
           }
         }
 
@@ -644,9 +682,11 @@ const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
           createdBy: importingUserId,
         };
 
-        const dossier = this.dossierRepository.create(dossierData) || dossierData;
-        const savedDossier =
-          (await transactionalEntityManager.save(Dossier, dossier)) || dossier;
+        const dossier = this.dossierRepository.create(dossierData);
+        const savedDossier = await transactionalEntityManager.save(
+          Dossier,
+          dossier,
+        );
 
         let estimate: Estimate | undefined;
         if (importFormat === CUSTOMER_BUDGET_FORMAT) {
@@ -903,40 +943,7 @@ const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
           }
         }
 
-        // Backfill missing contact fields only for reused existing customers without overwriting non-empty values.
-        // Newly created customers already have their contact fields set at creation.
-        if (resolvedCustomerId && !isNewlyCreatedCustomer && (phone || email || dateOfBirth)) {
-          const canLookupCustomer =
-            typeof transactionalEntityManager.findOne === 'function';
-          if (!reusedCustomer && canLookupCustomer) {
-            reusedCustomer = await transactionalEntityManager.findOne(Customer, {
-              where: { id: resolvedCustomerId, organizationId },
-            });
-          }
-
-          if (reusedCustomer || !canLookupCustomer) {
-            const updateCustomerData: Record<string, any> = {};
-            if (phone && (!reusedCustomer || !String(reusedCustomer.phone || '').trim())) {
-              updateCustomerData.phone = phone;
-            }
-            if (email && (!reusedCustomer || !String(reusedCustomer.email || '').trim())) {
-              updateCustomerData.email = email;
-            }
-            if (dateOfBirth && (!reusedCustomer || !reusedCustomer.dateOfBirth)) {
-              updateCustomerData.dateOfBirth = dateOfBirth;
-            }
-
-            if (Object.keys(updateCustomerData).length > 0) {
-              await transactionalEntityManager.update(
-                Customer,
-                { id: resolvedCustomerId, organizationId },
-                updateCustomerData,
-              );
-            }
-          }
-        }
-
-        if (this.dossierWorkflowService && savedDossier) {
+        if (this.dossierWorkflowService) {
           const initResult =
             await this.dossierWorkflowService.initializeImportedDossierInTx(
               transactionalEntityManager,
@@ -969,10 +976,9 @@ const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
           ),
         );
 
-        const finalDossierId = savedDossier?.id || 'dossier-id';
+        const finalDossierId = savedDossier.id;
         const finalCode =
-          savedDossier?.code ||
-          generateImportedDossierCode(dossierFields.name);
+          savedDossier.code || generateImportedDossierCode(dossierFields.name);
 
         createdDossiers.push({
           dossierId: finalDossierId,
@@ -998,7 +1004,7 @@ const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
 
     await this.auditLogsService.record({
       organizationId,
-      actorUserId: actorUserId ?? session.uploadedBy,
+      actorUserId: effectiveActorUserId ?? session.uploadedBy,
       action: AuditAction.IMPORT_CONFIRMED,
       entityType: AuditEntityType.IMPORT_SESSION,
       entityId: id,

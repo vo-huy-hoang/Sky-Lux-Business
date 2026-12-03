@@ -3,14 +3,13 @@
 import React, { useState, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
+  App,
   Card,
   Table,
   Button,
   Tag,
   Select,
   Dropdown,
-  Popconfirm,
-  message,
   Skeleton,
   Empty,
   Tooltip,
@@ -44,8 +43,16 @@ import {
   CustomerContact,
 } from '@/types/customer';
 import { DossierItem } from '@/types/dossier';
+import { queryKeys } from '@/lib/query-keys';
 import { ContactModal } from '../components/ContactModal';
 import { formatCurrency } from '@/lib/financial-calculations';
+import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
+import { formatDate, formatDateOnly } from '@/lib/formatters';
+import {
+  getCustomerTypeLabel,
+  getCustomerTypeTagClassName,
+  isCorporateCustomerType,
+} from '@/lib/customer-classification';
 
 function getInitials(name?: string) {
   if (!name) return 'KH';
@@ -73,35 +80,7 @@ function getAvatarBgColor(initials: string) {
   return colors[sum % colors.length];
 }
 
-const dossierStatusMap: Record<string, { label: string; dotColor: string; bg: string }> = {
-  DRAFT: { label: 'Đề xuất', dotColor: 'bg-amber-500', bg: 'text-amber-700' },
-  SUBMITTED: { label: 'Đang xử lý', dotColor: 'bg-blue-500', bg: 'text-blue-700' },
-  IN_REVIEW: { label: 'Đàm phán', dotColor: 'bg-sky-500', bg: 'text-sky-700' },
-  APPROVED: { label: 'Thành công', dotColor: 'bg-emerald-500', bg: 'text-emerald-700' },
-  LOCKED: { label: 'Hoàn thành', dotColor: 'bg-emerald-600', bg: 'text-emerald-800' },
-  CANCELLED: { label: 'Mất nhịp', dotColor: 'bg-purple-500', bg: 'text-purple-700' },
-};
 
-
-function formatDate(dateStr?: string) {
-  if (!dateStr) return '-';
-  const d = new Date(dateStr);
-  if (isNaN(d.getTime())) return dateStr;
-  return d.toLocaleString('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-function formatDateOnly(dateStr?: string) {
-  if (!dateStr) return '-';
-  const match = dateStr.slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (match) return `${match[3]}/${match[2]}/${match[1]}`;
-  return formatDate(dateStr);
-}
 
 const activityPresentation: Record<
   string,
@@ -135,6 +114,7 @@ const defaultActivityPresentation = {
 };
 
 export default function CustomerDetailPage() {
+  const { message, modal } = App.useApp();
   const params = useParams();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -151,7 +131,7 @@ export default function CustomerDetailPage() {
     isLoading: isLoadingCustomer,
     isError: isCustomerError,
   } = useQuery<CustomerItem>({
-    queryKey: ['customer', customerId],
+    queryKey: queryKeys.customers.detail(customerId),
     queryFn: () => customersService.getCustomer(customerId),
     enabled: !!customerId,
     retry: false,
@@ -162,7 +142,7 @@ export default function CustomerDetailPage() {
     data: DossierItem[];
     meta: { page: number; pageSize: number; total: number; totalPages: number };
   }>({
-    queryKey: ['customer-dossiers', customerId],
+    queryKey: queryKeys.customers.dossiers(customerId, { page: 1, limit: 50 }),
     queryFn: () => customersService.getCustomerDossiers(customerId, { page: 1, limit: 50 }),
     enabled: !!customerId && Boolean(customer) && !isCustomerError,
   });
@@ -180,11 +160,13 @@ export default function CustomerDetailPage() {
       customersService.deleteContact(customerId, contactId),
     onSuccess: () => {
       message.success('Đã xóa người liên hệ');
-      queryClient.invalidateQueries({ queryKey: ['customer', customerId] });
-      queryClient.invalidateQueries({ queryKey: ['customers'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.customers.detail(customerId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.customers.all });
     },
     onError: (err: any) => {
-      message.error(err?.response?.data?.message || 'Không thể xóa người liên hệ');
+      message.error(
+        err?.message || err?.response?.data?.message || 'Không thể xóa người liên hệ',
+      );
     },
   });
 
@@ -313,17 +295,20 @@ export default function CustomerDetailPage() {
                 key: 'delete',
                 danger: true,
                 icon: <DeleteOutlined />,
-                label: (
-                  <Popconfirm
-                    title="Xóa người liên hệ"
-                    description="Bạn có chắc chắn muốn xóa người liên hệ này?"
-                    onConfirm={() => record.id && deleteContactMutation.mutate(record.id)}
-                    okText="Xóa"
-                    cancelText="Hủy"
-                  >
-                    <span>Xóa liên hệ</span>
-                  </Popconfirm>
-                ),
+                label: 'Xóa liên hệ',
+                onClick: () => {
+                  modal.confirm({
+                    title: 'Xóa người liên hệ',
+                    content: 'Bạn có chắc chắn muốn xóa người liên hệ này?',
+                    okText: 'Xóa',
+                    cancelText: 'Hủy',
+                    okButtonProps: { danger: true },
+                    onOk: () =>
+                      record.id
+                        ? deleteContactMutation.mutateAsync(record.id)
+                        : Promise.resolve(),
+                  });
+                },
               },
             ],
           }}
@@ -374,11 +359,7 @@ export default function CustomerDetailPage() {
       key: 'status',
       width: 120,
       render: (status: string) => {
-        const info = dossierStatusMap[status] || {
-          label: status,
-          dotColor: 'bg-slate-400',
-          bg: 'text-slate-600',
-        };
+        const info = getDossierStatusMeta(status);
         return (
           <div className="flex items-center gap-1.5 text-xs">
             <span className={`h-1.5 w-1.5 rounded-full ${info.dotColor}`} />
@@ -452,7 +433,8 @@ export default function CustomerDetailPage() {
     );
   }
 
-  const isBusiness = customer.customerType === 'BUSINESS';
+  const isCorporate = isCorporateCustomerType(customer.customerType);
+  const customerTypeLabel = getCustomerTypeLabel(customer.customerType);
   const customerTitle = customer.displayName || 'Khách hàng';
 
   return (
@@ -475,17 +457,23 @@ export default function CustomerDetailPage() {
         {/* Left Customer Info Card (Span 6) */}
         <Card className="lg:col-span-6 rounded-2xl border-slate-100 shadow-sm p-2">
           <div className="flex items-start gap-4 mb-5">
-            <div className="h-12 w-12 rounded-xl bg-sky-50 border border-sky-100/80 flex items-center justify-center text-sky-600 text-xl shrink-0">
-              {isBusiness ? <BankOutlined /> : <UserOutlined />}
+            <div
+              className={`h-12 w-12 rounded-xl border flex items-center justify-center text-xl shrink-0 ${
+                isCorporate
+                  ? 'bg-[var(--color-info-soft)] border-[var(--color-info-border)] text-[var(--color-info)]'
+                  : 'bg-[var(--color-primary-soft)] border-[var(--color-success-border)] text-[var(--color-primary-700)]'
+              }`}
+            >
+              {isCorporate ? <BankOutlined /> : <UserOutlined />}
             </div>
             <div>
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h2 className="text-lg font-bold text-slate-900 mb-0">
                   {customerTitle}
                 </h2>
-                <span className="text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/60 px-2.5 py-0.5 rounded-full">
-                  {isBusiness ? 'Doanh nghiệp' : 'Cá nhân'}
-                </span>
+                <Tag className={getCustomerTypeTagClassName(customer.customerType)}>
+                  {customerTypeLabel}
+                </Tag>
               </div>
             </div>
           </div>
@@ -495,7 +483,7 @@ export default function CustomerDetailPage() {
               <TagOutlined className="text-slate-400 text-sm shrink-0" />
               <span className="text-slate-500">Loại khách hàng:</span>
               <span className="font-medium text-slate-800 ml-auto">
-                {isBusiness ? 'Doanh nghiệp' : 'Cá nhân'}
+                {customerTypeLabel}
               </span>
             </div>
 
@@ -607,7 +595,7 @@ export default function CustomerDetailPage() {
               </div>
               <div className="text-[11px] text-slate-500 font-normal mt-1 truncate">
                 {latestDossier
-                  ? `${latestDossier.code} - ${dossierStatusMap[latestDossier.status]?.label || latestDossier.status}`
+                  ? `${latestDossier.code} - ${getDossierStatusMeta(latestDossier.status).label || latestDossier.status}`
                   : 'Chưa có hồ sơ'}
               </div>
             </div>

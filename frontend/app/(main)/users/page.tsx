@@ -85,6 +85,7 @@ export default function UsersAndRbacPage() {
   // 2. Fetch Roles for Filter and Roles Tab via Deep Hook
   const { data: rolesData, isLoading: isRolesLoading } = useUserRoles(
     debouncedRoleSearch,
+    { enabled: !isSuperAdmin },
   );
   const roles = (rolesData || []).filter(
     (role) => isSuperAdmin || role.code !== 'SUPER_ADMIN',

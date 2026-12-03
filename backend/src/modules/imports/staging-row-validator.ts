@@ -297,6 +297,13 @@ export function normalizeAndValidateStagingRowSync(params: {
     });
   }
 
+  const budgetIdentityChanged =
+    isCustomerBudget &&
+    existingNormalized !== null &&
+    (nextCustomerName !== String(currentNormalized.customerName ?? '').trim() ||
+      nextPhone !== String(currentNormalized.phone ?? '').trim() ||
+      nextEmail !== String(currentNormalized.email ?? '').trim());
+
   const normalizedData: Record<string, any> = {
     ...currentNormalized,
     ...(nextCode ? { code: nextCode } : {}),
@@ -309,6 +316,16 @@ export function normalizeAndValidateStagingRowSync(params: {
     startDate: stagingDates.startDate,
     endDate: stagingDates.endDate,
     ...(rawDob !== undefined ? { dateOfBirth: normalizedDob } : {}),
+    ...(budgetIdentityChanged
+      ? {
+          customerId: undefined,
+          customerStatus: 'NEW_TO_BE_CREATED',
+          customerResolution: {
+            status: 'NEW_TO_BE_CREATED',
+            name: nextCustomerName || undefined,
+          },
+        }
+      : {}),
     warnings: existingWarnings,
     hasWarning: existingWarnings.length > 0,
   };

@@ -59,8 +59,8 @@ function Metric({
       <div className="flex items-center gap-4">
         <span className={`op-metric-icon op-metric-${tone}`}>{icon}</span>
         <div>
-          <Text className="text-sm text-[var(--op-text-muted)]">{label}</Text>
-          <strong className="mt-1 block text-[24px] leading-none tabular-nums text-[var(--op-primary-900)]">
+          <Text className="text-sm text-[var(--color-text-muted)]">{label}</Text>
+          <strong className="mt-1 block text-[24px] leading-none tabular-nums text-[var(--color-primary-900)]">
             {value}
           </strong>
         </div>
@@ -103,7 +103,7 @@ export default function OperatorSalesPage() {
               <Text strong className="block transition-colors group-hover:text-[var(--color-primary-900)] group-hover:underline">
                 {row.salesUserName}
               </Text>
-              <Text className="text-xs text-[var(--op-text-muted)]">
+              <Text className="text-xs text-[var(--color-text-muted)]">
                 {row.salesUserEmail || row.employeeCode || 'Sales Staff'}
               </Text>
             </div>
@@ -193,10 +193,10 @@ export default function OperatorSalesPage() {
         <Tag
           className={
             row.completionRate >= 80
-              ? 'op-status-valid'
+              ? 'skylux-status-valid'
               : row.completionRate >= 50
-                ? 'op-status-info'
-                : 'op-status-warning'
+                ? 'skylux-status-info'
+                : 'skylux-status-warning'
           }
         >
           {row.completionRate >= 80

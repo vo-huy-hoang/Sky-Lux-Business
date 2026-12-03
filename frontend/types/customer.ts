@@ -1,3 +1,16 @@
+import { PaginatedResponse } from './api';
+import type {
+  CustomerType,
+  CustomerTypeGroup,
+} from '@/lib/customer-classification';
+
+export {
+  CUSTOMER_TYPES,
+  CUSTOMER_TYPE_GROUPS,
+  type CustomerType,
+  type CustomerTypeGroup,
+} from '@/lib/customer-classification';
+
 export interface CustomerContact {
   id?: string;
   customerId?: string;
@@ -9,8 +22,6 @@ export interface CustomerContact {
   createdAt?: string;
   updatedAt?: string;
 }
-
-export type CustomerType = 'INDIVIDUAL' | 'BUSINESS';
 
 export interface CustomerItem {
   id: string;
@@ -31,9 +42,7 @@ export interface CustomerItem {
     email: string;
   };
   contacts?: CustomerContact[];
-  /** IDs of legacy customer rows grouped by phone/email identity. */
-  customerIds?: string[];
-  /** Number of dossiers across the grouped customer rows. */
+  /** Number of dossiers for this customer. */
   dossierCount?: number;
   createdAt: string;
   updatedAt: string;
@@ -54,6 +63,7 @@ export interface QueryCustomerParams {
   limit?: number;
   search?: string;
   customerType?: CustomerType;
+  customerTypeGroup?: CustomerTypeGroup;
   status?: string;
 }
 
@@ -64,16 +74,11 @@ export interface CustomerSummaryMetrics {
   individual: number;
 }
 
-export interface PaginatedCustomersResponse {
-  data: CustomerItem[];
-  meta: {
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages: number;
+export type PaginatedCustomersResponse = PaginatedResponse<CustomerItem> & {
+  meta: PaginatedResponse<CustomerItem>['meta'] & {
     summary?: CustomerSummaryMetrics;
   };
-}
+};
 
 export type CustomerActivityType =
   | 'CALL'
@@ -116,12 +121,4 @@ export interface QueryCustomerActivityParams {
   to?: string;
 }
 
-export interface PaginatedCustomerActivitiesResponse {
-  data: CustomerActivityItem[];
-  meta: {
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages: number;
-  };
-}
+export type PaginatedCustomerActivitiesResponse = PaginatedResponse<CustomerActivityItem>;

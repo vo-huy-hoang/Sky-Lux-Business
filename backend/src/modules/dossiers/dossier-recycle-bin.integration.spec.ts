@@ -13,7 +13,7 @@ import { Comment } from './entities/comment.entity';
 import { Customer } from '../customers/entities/customer.entity';
 import { User } from '../users/entities/user.entity';
 import { Estimate } from '../estimates/entities/estimate.entity';
-import { Payment } from '../payments/entities/payment.entity';
+import { Payment } from './entities/payment.entity';
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { DossierStatus, PaymentStatus } from '../../common/enums';
 import { DossierWorkflowService } from '../approvals/dossier-workflow.service';

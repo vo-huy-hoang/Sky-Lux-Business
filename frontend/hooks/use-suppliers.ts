@@ -20,16 +20,8 @@ export function useSuppliersList(params?: QuerySupplierParams) {
   });
 
   const raw = query.data;
-  const legacy = raw as (typeof raw & {
-    items?: SupplierItem[];
-    total?: number;
-  }) | undefined;
-  const suppliers: SupplierItem[] = Array.isArray(raw)
-    ? raw
-    : raw?.data || legacy?.items || [];
-  const total: number = Array.isArray(raw)
-    ? raw.length
-    : raw?.meta?.total ?? legacy?.total ?? suppliers.length;
+  const suppliers: SupplierItem[] = Array.isArray(raw) ? raw : (raw?.data ?? []);
+  const total: number = Array.isArray(raw) ? raw.length : (raw?.meta?.total ?? 0);
 
   return {
     ...query,

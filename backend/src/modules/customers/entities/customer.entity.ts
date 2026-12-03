@@ -13,6 +13,10 @@ import { CustomerContact } from './customer-contact.entity';
 import { CustomerType } from '../../../common/enums';
 
 @Entity('customers')
+@Index('idx_customers_org_code_partial', ['organizationId', 'code'], {
+  unique: true,
+  where: '"deleted_at" IS NULL',
+})
 export class Customer extends BaseEntity {
   @Column({ name: 'organization_id', type: 'uuid' })
   organizationId: string;

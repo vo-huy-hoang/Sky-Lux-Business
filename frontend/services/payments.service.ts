@@ -1,4 +1,4 @@
-import { apiClient, RequestOptions } from '@/lib/api-client';
+import { http, RequestOptions } from '@/lib/http-transport';
 import {
   FinanceSummaryResponse,
   PaginatedPaymentsResponse,
@@ -8,24 +8,24 @@ import {
 } from '@/types/payment';
 
 export const paymentsService = {
-  getPaymentsByDossier: (dossierId: string, options?: RequestOptions) =>
-    apiClient.get<any, PaginatedPaymentsResponse>(`/dossiers/${dossierId}/payments`, {
+  getPaymentsByDossier: (dossierId: string, options?: RequestOptions): Promise<PaginatedPaymentsResponse> =>
+    http.getPaginated<PaymentItem>(`/dossiers/${dossierId}/payments`, {
       signal: options?.signal,
     }),
 
-  getFinanceSummary: (dossierId: string, options?: RequestOptions) =>
-    apiClient.get<any, FinanceSummaryResponse>(`/dossiers/${dossierId}/finance-summary`, {
+  getFinanceSummary: (dossierId: string, options?: RequestOptions): Promise<FinanceSummaryResponse> =>
+    http.get<FinanceSummaryResponse>(`/dossiers/${dossierId}/finance-summary`, {
       signal: options?.signal,
     }),
 
-  getPaymentDetail: (id: string, options?: RequestOptions) =>
-    apiClient.get<any, { data: PaymentItem }>(`/payments/${id}`, {
+  getPaymentDetail: (id: string, options?: RequestOptions): Promise<{ data: PaymentItem }> =>
+    http.get<{ data: PaymentItem }>(`/payments/${id}`, {
       signal: options?.signal,
     }),
 
-  createPayment: (dossierId: string, data: CreatePaymentInput) =>
-    apiClient.post<any, { data: PaymentItem }>(`/dossiers/${dossierId}/payments`, data),
+  createPayment: (dossierId: string, data: CreatePaymentInput): Promise<{ data: PaymentItem }> =>
+    http.post<{ data: PaymentItem }>(`/dossiers/${dossierId}/payments`, data),
 
-  updatePayment: (id: string, data: UpdatePaymentInput) =>
-    apiClient.patch<any, { data: PaymentItem }>(`/payments/${id}`, data),
+  updatePayment: (id: string, data: UpdatePaymentInput): Promise<{ data: PaymentItem }> =>
+    http.patch<{ data: PaymentItem }>(`/payments/${id}`, data),
 };

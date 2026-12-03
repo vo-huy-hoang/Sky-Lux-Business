@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Breadcrumb, Button, Space, Tag, Tooltip, Popconfirm, message } from "antd";
+import { App, Breadcrumb, Button, Space, Tag, Tooltip, Popconfirm } from "antd";
 import {
   ArrowLeftOutlined,
   FilePdfOutlined,
@@ -34,6 +34,7 @@ export function DossierHeader({
   hasPayments = false,
   onDeleted,
 }: DossierHeaderProps) {
+  const { message } = App.useApp();
   const router = useRouter();
   const [dangerModalOpen, setDangerModalOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -214,10 +215,8 @@ export function DossierHeader({
         )}
         <Button
           icon={<DownloadOutlined />}
-          onClick={() =>
-            message.info("Đang chuẩn bị file Excel dự toán gốc để tải xuống...")
-          }
-          title="Tải file Excel dự toán gốc đính kèm"
+          disabled
+          title="Chưa có API tải file gốc"
         >
           Tải file gốc
         </Button>

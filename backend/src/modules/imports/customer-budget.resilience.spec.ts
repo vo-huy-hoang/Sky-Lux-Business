@@ -829,7 +829,7 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     expect(dossiers[1].revenueRecognitionDate).toBeUndefined();
   });
 
-  it('SATGURU agency E2E: parses 11-14/12/2026, accepts blank phone + shared email + differing name, preserves 0/0/0/0 rows, and confirms without overwriting customer', async () => {
+  it('SATGURU agency E2E: parses 11-14/12/2026, creates new customer for blank phone + shared email + differing name, and reuses existing customer when name + email match without overwriting', async () => {
     const sheet = xlsx.utils.aoa_to_sheet([]);
     sheet['A9'] = { v: 'DỰ TRÙ', t: 's' };
     sheet['D9'] = { v: 'SATGURU HANOI - HALONG 4N3Đ', t: 's' };
@@ -949,8 +949,8 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     expect(processorErrorRepo.save).not.toHaveBeenCalled();
     const validatedRow = processorRowRepo.save.mock.calls[0][0];
     expect(validatedRow.status).toBe('VALID');
-    expect(validatedRow.normalizedData.customerId).toBe('cust-satguru-1');
-    expect(validatedRow.normalizedData.customerStatus).toBe('EXISTING');
+    expect(validatedRow.normalizedData.customerId).toBeUndefined();
+    expect(validatedRow.normalizedData.customerStatus).toBe('NEW_TO_BE_CREATED');
     expect(validatedRow.normalizedData.customerName).toBe(
       'Ms. Priya (SATGURU)',
     );
@@ -958,7 +958,7 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     expect(validatedRow.normalizedData.endDate).toBe('2026-12-14');
     expect(validatedRow.normalizedData.costLines).toHaveLength(2);
 
-    // Confirm through ImportsService reusing existingAgencyCustomer
+    // Confirm through ImportsService creates a new Customer for Ms. Priya (SATGURU) without mutating existingAgencyCustomer
     sessionRepository.findOne.mockResolvedValue({
       id: 'sess-satguru',
       organizationId: 'org-1',
@@ -995,9 +995,15 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     const confirmResult = await service.confirm('org-1', 'sess-satguru');
     expect(confirmResult.importedRowsCount).toBe(1);
 
+    const createdCustomers = savedEntities.get('Customer') || [];
+    expect(createdCustomers).toHaveLength(1);
+    expect(createdCustomers[0].displayName).toBe('Ms. Priya (SATGURU)');
+    expect(createdCustomers[0].email).toBe('booking@satguru.com');
+    expect(createdCustomers[0].assignedSalesId).toBe('sales-1');
+
     const dossiers = savedEntities.get('Dossier') || [];
     expect(dossiers).toHaveLength(1);
-    expect(dossiers[0].customerId).toBe('cust-satguru-1');
+    expect(dossiers[0].customerId).toBe(createdCustomers[0].id);
     expect(dossiers[0].customerName).toBe('Ms. Priya (SATGURU)');
     expect(dossiers[0].startDate).toBe('2026-12-11');
     expect(dossiers[0].endDate).toBe('2026-12-14');
@@ -1019,6 +1025,37 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     );
 
     // Existing Customer's non-empty phone, email, dateOfBirth, displayName must remain untouched
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // Returning SATGURU Travel import (same name + shared email) reuses cust-satguru-1 without updating it
+    processorRowRepo.save.mockClear();
+    processorRowRepo.find.mockResolvedValue([
+      {
+        id: 'row-satguru-returning',
+        sessionId: 'sess-satguru-returning',
+        rowNumber: 1,
+        rawData: { ...parsed, 'Tên khách hàng': 'satguru travel' },
+        status: 'PENDING',
+      },
+    ]);
+    await (processor as any).handleValidateRows('sess-satguru-returning');
+    const returningRow = processorRowRepo.save.mock.calls[0][0];
+    expect(returningRow.normalizedData.customerId).toBe('cust-satguru-1');
+    expect(returningRow.normalizedData.customerStatus).toBe('EXISTING');
+
+    sessionRepository.findOne.mockResolvedValue({
+      id: 'sess-satguru-returning',
+      organizationId: 'org-1',
+      errorRows: 0,
+      uploadedBy: 'sales-1',
+      fileName: 'satguru-returning.xlsx',
+    });
+    rowRepository.find.mockResolvedValue([returningRow]);
+    dataSource.transaction.mockImplementationOnce((cb: any) => cb(txManager));
+
+    await service.confirm('org-1', 'sess-satguru-returning');
+    expect(savedEntities.get('Customer')).toHaveLength(1);
+    expect(dossiers[1].customerId).toBe('cust-satguru-1');
     expect(txUpdate).not.toHaveBeenCalled();
   });
 

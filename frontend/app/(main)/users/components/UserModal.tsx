@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Alert,
+  App,
   Button,
   Modal,
   Form,
@@ -10,7 +11,6 @@ import {
   Select,
   Row,
   Col,
-  message,
   Divider,
   Typography,
 } from 'antd';
@@ -38,6 +38,7 @@ const { Text } = Typography;
 
 
 export default function UserModal() {
+  const { message } = App.useApp();
   const [form] = Form.useForm();
   const queryClient = useQueryClient();
   const [generatedCredentials, setGeneratedCredentials] = useState<{
@@ -58,12 +59,14 @@ export default function UserModal() {
 
 
   // 1. Fetch Roles for Selection
-  const { data: rolesData } = useUserRoles('');
-  const roles = (rolesData || []).filter((role) =>
-    isSuperAdmin || ['OPERATOR', 'SALES'].includes(role.code),
+  const { data: rolesData } = useUserRoles('', {
+    enabled: !isSuperAdmin && isUserModalOpen,
+  });
+  const roles = (rolesData || []).filter(
+    (role) => isSuperAdmin || role.code !== 'SUPER_ADMIN',
   );
   const { data: organizations = [] } = useQuery({
-    queryKey: ['organizations', 'all'],
+    queryKey: queryKeys.organizations.list(),
     queryFn: ({ signal }) => organizationsService.listOrganizations({ signal }),
     enabled: isSuperAdmin && isUserModalOpen && !isEditing,
   });

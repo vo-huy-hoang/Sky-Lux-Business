@@ -11,6 +11,7 @@ import { Estimate } from '../estimates/entities/estimate.entity';
 import { ApprovalRequest } from './entities/approval-request.entity';
 import { WorkflowHistory } from './entities/workflow-history.entity';
 import { DossierWorkflowService } from './dossier-workflow.service';
+import { createMockRepository } from '../../common/testing/typeorm-test-adapters';
 import { DossiersService } from '../dossiers/dossiers.service';
 
 describe('Pillar 2: Dossier Lifecycle & State Machine Integration (Ticket 05)', () => {
@@ -59,7 +60,7 @@ describe('Pillar 2: Dossier Lifecycle & State Machine Integration (Ticket 05)', 
       transaction: jest.fn(async (cb) => {
         return cb(mockManager);
       }),
-      getRepository: jest.fn(),
+      getRepository: jest.fn(() => createMockRepository()),
     } as unknown as DataSource;
 
     const mockManager = {

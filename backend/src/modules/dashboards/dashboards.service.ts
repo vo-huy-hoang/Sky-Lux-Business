@@ -7,12 +7,10 @@ export type {
   SupplierSpendItemDto,
 } from './dto/supplier-spend-summary.dto';
 import { Dossier } from '../dossiers/entities/dossier.entity';
-import { Estimate } from '../estimates/entities/estimate.entity';
 import { EstimateRevenueLine } from '../estimates/entities/estimate-revenue-line.entity';
 import { EstimateCostLine } from '../estimates/entities/estimate-cost-line.entity';
 import { Task } from '../tasks/entities/task.entity';
 import { Supplier } from '../suppliers/entities/supplier.entity';
-import { KpiResult } from '../kpis/entities/kpi-result.entity';
 import { User } from '../users/entities/user.entity';
 import { RedisService } from '../../common/redis/redis.service';
 import {
@@ -41,8 +39,6 @@ export class DashboardsService {
   constructor(
     @InjectRepository(Dossier)
     private readonly dossierRepository: Repository<Dossier>,
-    @InjectRepository(Estimate)
-    private readonly estimateRepository: Repository<Estimate>,
     @InjectRepository(EstimateRevenueLine)
     private readonly revenueLineRepository: Repository<EstimateRevenueLine>,
     @InjectRepository(EstimateCostLine)
@@ -51,8 +47,6 @@ export class DashboardsService {
     private readonly taskRepository: Repository<Task>,
     @InjectRepository(Supplier)
     private readonly supplierRepository: Repository<Supplier>,
-    @InjectRepository(KpiResult)
-    private readonly kpiResultRepository: Repository<KpiResult>,
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
     private readonly financialReadModel: FinancialReadModelService,

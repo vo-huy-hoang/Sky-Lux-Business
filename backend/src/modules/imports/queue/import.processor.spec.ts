@@ -303,8 +303,8 @@ describe('ImportProcessor', () => {
         expect.objectContaining({
           code: 'IMP-SATGURU-ERR',
           name: 'SATGURU TOUR WITH BAD PHONE',
-          customerId: 'existing-satguru',
-          customerStatus: 'EXISTING',
+          customerId: undefined,
+          customerStatus: 'NEW_TO_BE_CREATED',
           customerName: 'Ms. Priya',
           email: 'booking@satguru.com',
           route: 'Hà Nội - Hạ Long',
@@ -463,9 +463,9 @@ describe('ImportProcessor', () => {
       expect(savedRow.normalizedData.route).toBe("'+SUM(1,2)");
     });
 
-    it('should allow import and reuse existing customer when phone matches but email is new, preserving workbook customerName snapshot', async () => {
+    it('should mark NEW_TO_BE_CREATED when phone matches an existing customer with a different name (Method A)', async () => {
       const mockSession = {
-        id: 'session-customer-phone-match',
+        id: 'session-customer-phone-diff-name',
         organizationId: 'org-id',
         template: null,
       };
@@ -473,14 +473,74 @@ describe('ImportProcessor', () => {
 
       const mockRows = [
         {
-          id: 'row-customer-phone-match',
+          id: 'row-customer-phone-diff-name',
           rowNumber: 1,
           rawData: {
-            'Mã hồ sơ': 'IMP-PHONE-MATCH-01',
-            'Tên hồ sơ': 'Tour Phone Match',
+            'Mã hồ sơ': 'IMP-PHONE-DIFF-NAME-01',
+            'Tên hồ sơ': 'Tour Phone Different Name',
             'Tên khách hàng': 'Nguyễn Văn B',
             Email: 'nguyenvanb@gmail.com',
             'Số điện thoại': '0974231555',
+            __importFormat: CUSTOMER_BUDGET_FORMAT,
+          },
+          normalizedData: {
+            customerId: 'stale-old-customer',
+            customerStatus: 'EXISTING',
+            customerResolution: {
+              status: 'EXISTING',
+              id: 'stale-old-customer',
+              name: 'Nguyễn Văn D',
+            },
+          },
+          status: 'PENDING',
+        },
+      ];
+      rowRepository.find.mockResolvedValue(mockRows);
+      customerRepository.find.mockResolvedValue([
+        {
+          id: 'existing-customer',
+          code: 'KH-EX-01',
+          displayName: 'Nguyễn Văn D',
+          email: 'nguyenvand@gmail.com',
+          phone: '0974231555',
+        },
+      ]);
+
+      await (processor as any).handleValidateRows(
+        'session-customer-phone-diff-name',
+      );
+
+      const savedRow = rowRepository.save.mock.calls[0][0];
+      expect(savedRow.status).toBe('VALID');
+      expect(errorRepository.save).not.toHaveBeenCalled();
+      expect(savedRow.normalizedData.customerId).toBeUndefined();
+      expect(savedRow.normalizedData.customerStatus).toBe('NEW_TO_BE_CREATED');
+      expect(savedRow.normalizedData.customerName).toBe('Nguyễn Văn B');
+      expect(savedRow.normalizedData.customerResolution).toEqual({
+        status: 'NEW_TO_BE_CREATED',
+        code: undefined,
+        name: 'Nguyễn Văn B',
+      });
+    });
+
+    it('should reuse existing customer when normalized name AND phone match (even when email is new)', async () => {
+      const mockSession = {
+        id: 'session-customer-name-phone-match',
+        organizationId: 'org-id',
+        template: null,
+      };
+      sessionRepository.findOne.mockResolvedValue(mockSession);
+
+      const mockRows = [
+        {
+          id: 'row-customer-name-phone-match',
+          rowNumber: 1,
+          rawData: {
+            'Mã hồ sơ': 'IMP-NAME-PHONE-MATCH-01',
+            'Tên hồ sơ': 'Tour Returning Customer',
+            'Tên khách hàng': 'nguyen van d',
+            Email: 'newemail@gmail.com',
+            'Số điện thoại': '0974 231 555',
             __importFormat: CUSTOMER_BUDGET_FORMAT,
           },
           status: 'PENDING',
@@ -498,7 +558,7 @@ describe('ImportProcessor', () => {
       ]);
 
       await (processor as any).handleValidateRows(
-        'session-customer-phone-match',
+        'session-customer-name-phone-match',
       );
 
       const savedRow = rowRepository.save.mock.calls[0][0];
@@ -506,7 +566,7 @@ describe('ImportProcessor', () => {
       expect(errorRepository.save).not.toHaveBeenCalled();
       expect(savedRow.normalizedData.customerId).toBe('existing-customer');
       expect(savedRow.normalizedData.customerStatus).toBe('EXISTING');
-      expect(savedRow.normalizedData.customerName).toBe('Nguyễn Văn B');
+      expect(savedRow.normalizedData.customerName).toBe('nguyen van d');
       expect(savedRow.normalizedData.customerResolution).toEqual(
         expect.objectContaining({
           status: 'EXISTING',
@@ -516,7 +576,7 @@ describe('ImportProcessor', () => {
       );
     });
 
-    it('should allow agency import when phone is blank and email is shared with an existing customer with a different name', async () => {
+    it('should mark NEW_TO_BE_CREATED for agency import when phone is blank and email is shared with an existing customer with a different name', async () => {
       const mockSession = {
         id: 'session-shared-agency-email',
         organizationId: 'org-id',
@@ -557,13 +617,13 @@ describe('ImportProcessor', () => {
       const savedRow = rowRepository.save.mock.calls[0][0];
       expect(savedRow.status).toBe('VALID');
       expect(errorRepository.save).not.toHaveBeenCalled();
-      expect(savedRow.normalizedData.customerId).toBe('existing-satguru');
-      expect(savedRow.normalizedData.customerStatus).toBe('EXISTING');
+      expect(savedRow.normalizedData.customerId).toBeUndefined();
+      expect(savedRow.normalizedData.customerStatus).toBe('NEW_TO_BE_CREATED');
       expect(savedRow.normalizedData.customerName).toBe('Ms. Priya (SATGURU)');
       expect(savedRow.normalizedData.email).toBe('booking@satguru.com');
     });
 
-    it('should allow import without blocking when phone and email match different existing customers', async () => {
+    it('should allow import without blocking and mark NEW_TO_BE_CREATED when phone and email match different existing customers with different names', async () => {
       const mockSession = {
         id: 'session-cross-customer-nonblocking',
         organizationId: 'org-id',
@@ -609,8 +669,8 @@ describe('ImportProcessor', () => {
       const savedRow = rowRepository.save.mock.calls[0][0];
       expect(savedRow.status).toBe('VALID');
       expect(errorRepository.save).not.toHaveBeenCalled();
-      expect(savedRow.normalizedData.customerId).toBe('phone-customer');
-      expect(savedRow.normalizedData.customerStatus).toBe('EXISTING');
+      expect(savedRow.normalizedData.customerId).toBeUndefined();
+      expect(savedRow.normalizedData.customerStatus).toBe('NEW_TO_BE_CREATED');
       expect(savedRow.normalizedData.customerName).toBe('Nguyễn Văn E');
     });
 

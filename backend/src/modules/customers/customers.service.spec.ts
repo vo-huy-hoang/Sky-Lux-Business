@@ -22,6 +22,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
 import { CustomerAccessPolicyService } from './customer-access-policy.service';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
+import { createMockSelectQueryBuilder } from '../../common/testing/typeorm-test-adapters';
 
 describe('CustomersService', () => {
   let service: CustomersService;
@@ -38,20 +39,7 @@ describe('CustomersService', () => {
     contacts: [],
   } as unknown as Customer;
 
-  const mockQueryBuilder = {
-    leftJoinAndSelect: jest.fn().mockReturnThis(),
-    where: jest.fn().mockReturnThis(),
-    andWhere: jest.fn().mockReturnThis(),
-    orderBy: jest.fn().mockReturnThis(),
-    skip: jest.fn().mockReturnThis(),
-    take: jest.fn().mockReturnThis(),
-    select: jest.fn().mockReturnThis(),
-    addSelect: jest.fn().mockReturnThis(),
-    groupBy: jest.fn().mockReturnThis(),
-    getManyAndCount: jest.fn(),
-    getRawMany: jest.fn().mockResolvedValue([]),
-    getOne: jest.fn().mockResolvedValue(null),
-  };
+  const mockQueryBuilder = createMockSelectQueryBuilder();
 
   const mockCustomerRepository = {
     createQueryBuilder: jest.fn(() => mockQueryBuilder),
@@ -156,7 +144,11 @@ describe('CustomersService', () => {
       expect(mockQueryBuilder.take).toHaveBeenCalledWith(10);
       expect(mockQueryBuilder.orderBy).toHaveBeenCalledWith(
         'customer.createdAt',
-        'ASC',
+        'DESC',
+      );
+      expect(mockQueryBuilder.addOrderBy).toHaveBeenCalledWith(
+        'customer.id',
+        'DESC',
       );
       expect(result.meta).toEqual({
         page: 2,
@@ -168,7 +160,6 @@ describe('CustomersService', () => {
       expect(result.data[0]).toEqual(
         expect.objectContaining({
           id: 'cust-1',
-          customerIds: ['cust-1'],
           dossierCount: 5,
         }),
       );
@@ -262,40 +253,6 @@ describe('CustomersService', () => {
         expect.stringContaining('scopedSalesUserId'),
         expect.any(Object),
       );
-    });
-
-    it('includes server-backed scoped meta.summary when query builder provides aggregate row', async () => {
-      const salesUser = {
-        id: 'sales-summary',
-        organizationId: 'org-uuid',
-        roles: ['SALES'],
-        permissions: ['customer.manage', 'dossier.view.own'],
-      } as CurrentUserPayload;
-
-      mockQueryBuilder.getManyAndCount.mockResolvedValue([[], 145]);
-      (mockQueryBuilder as any).getRawOne = jest.fn().mockResolvedValueOnce({
-        total: '145',
-        active: '140',
-        business: '45',
-        individual: '100',
-      });
-
-      try {
-        const result = await service.findAll(
-          'org-uuid',
-          { page: 1, limit: 10 },
-          salesUser,
-        );
-
-        expect(result.meta.summary).toEqual({
-          total: 145,
-          active: 140,
-          business: 45,
-          individual: 100,
-        });
-      } finally {
-        delete (mockQueryBuilder as any).getRawOne;
-      }
     });
   });
 

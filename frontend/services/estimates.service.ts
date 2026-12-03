@@ -1,12 +1,12 @@
-import { apiClient, RequestOptions } from '@/lib/api-client';
+import { http, RequestOptions } from '@/lib/http-transport';
 import { EstimateItem, EstimateStatus, PaginatedEstimatesResponse } from '@/types/estimate';
 
 export const estimatesService = {
   /**
    * API-ESTIMATE-001: Lấy danh sách báo giá/dự toán của hồ sơ vụ việc
    */
-  getDossierEstimates: (dossierId: string, options?: RequestOptions) => {
-    return apiClient.get<any, PaginatedEstimatesResponse>('/estimates', {
+  getDossierEstimates: (dossierId: string, options?: RequestOptions): Promise<PaginatedEstimatesResponse> => {
+    return http.getPaginated<EstimateItem>('/estimates', {
       params: { dossierId, page: 1, limit: 100 },
       signal: options?.signal,
     });
@@ -21,8 +21,8 @@ export const estimatesService = {
       status?: EstimateStatus;
     },
     options?: RequestOptions,
-  ) =>
-    apiClient.get<any, PaginatedEstimatesResponse>('/estimates', {
+  ): Promise<PaginatedEstimatesResponse> =>
+    http.getPaginated<EstimateItem>('/estimates', {
       params,
       signal: options?.signal,
     }),
@@ -30,8 +30,8 @@ export const estimatesService = {
   /**
    * API-ESTIMATE-002: Lấy chi tiết một báo giá/dự toán
    */
-  getEstimate: (id: string, options?: RequestOptions) => {
-    return apiClient.get<any, EstimateItem>(`/estimates/${id}`, {
+  getEstimate: (id: string, options?: RequestOptions): Promise<EstimateItem> => {
+    return http.get<EstimateItem>(`/estimates/${id}`, {
       signal: options?.signal,
     });
   },
@@ -39,7 +39,7 @@ export const estimatesService = {
   /**
    * API-ESTIMATE-003: Cập nhật thông tin/trạng thái báo giá
    */
-  updateEstimate: (id: string, data: Partial<EstimateItem>) => {
-    return apiClient.patch<any, EstimateItem>(`/estimates/${id}`, data);
+  updateEstimate: (id: string, data: Partial<EstimateItem>): Promise<EstimateItem> => {
+    return http.patch<EstimateItem>(`/estimates/${id}`, data);
   },
 };

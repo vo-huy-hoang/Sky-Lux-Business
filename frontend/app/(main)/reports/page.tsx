@@ -46,6 +46,10 @@ import { useAuthStore } from '@/lib/stores/auth-store';
 import { useReportStore } from '@/lib/stores/report-store';
 import { reportTypeLabel, SavedReport } from '@/services/reports.service';
 import { FinancialReportingHubNav } from '@/components/reports/FinancialReportingHubNav';
+import {
+  getCustomerTypeLabel,
+  getCustomerTypeTagClassName,
+} from '@/lib/customer-classification';
 import type {
   ReportFormat,
   ReportQueryParams,
@@ -208,7 +212,7 @@ export default function ReportsPage() {
             return (
               <Link
                 href={`/dossiers/${dossierId}`}
-                className="font-semibold text-[var(--ceo-primary-700)] hover:underline"
+                className="font-semibold text-[var(--color-primary-700)] hover:underline"
               >
                 {code}
               </Link>
@@ -310,7 +314,18 @@ export default function ReportsPage() {
           dataIndex: 'customerName',
           render: (value: unknown) => value || '—',
         },
-        { title: 'Loại', dataIndex: 'customerType', render: statusLabel },
+        {
+          title: 'Loại',
+          dataIndex: 'customerType',
+          render: (value: unknown) => {
+            if (typeof value !== 'string' || !value.trim()) return '—';
+            return (
+              <Tag className={getCustomerTypeTagClassName(value)}>
+                {getCustomerTypeLabel(value)}
+              </Tag>
+            );
+          },
+        },
         { title: 'Số hồ sơ', dataIndex: 'dossierCount', ...right },
         {
           title: 'Doanh thu',
@@ -437,15 +452,15 @@ export default function ReportsPage() {
             onClick={() => setReportType(type.key)}
             className={`cursor-pointer rounded-lg border bg-white p-4 text-left transition-colors ${
               reportType === type.key
-                ? 'border-[var(--ceo-primary-700)] ring-2 ring-[rgb(11_107_79_/_0.08)]'
-                : 'border-[var(--ceo-border)] hover:border-[var(--ceo-primary-700)]'
+                ? 'border-[var(--color-primary-700)] ring-2 ring-[rgb(11_107_79_/_0.08)]'
+                : 'border-[var(--color-border)] hover:border-[var(--color-primary-700)]'
             }`}
           >
-            <span className="ceo-metric-icon mb-3 bg-[var(--ceo-primary-soft)] text-[var(--ceo-primary-600)]">
+            <span className="ceo-metric-icon mb-3 bg-[var(--color-primary-soft)] text-[var(--color-primary-600)]">
               {type.icon}
             </span>
             <span className="block text-sm font-bold">{type.label}</span>
-            <span className="mt-1 block text-xs leading-5 text-[var(--ceo-text-muted)]">
+            <span className="mt-1 block text-xs leading-5 text-[var(--color-text-muted)]">
               {type.description}
             </span>
           </button>
@@ -526,7 +541,7 @@ export default function ReportsPage() {
             </div>
 
             {/* Thanh Nút Thao Tác Sạch Đẹp & Sang Trọng */}
-            <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[var(--ceo-divider)] pt-4">
+            <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[var(--color-divider)] pt-4">
               <Button
                 icon={<EyeOutlined />}
                 className="skylux-primary-button"
@@ -574,12 +589,12 @@ export default function ReportsPage() {
               <div className="flex items-center gap-2">
                 <span>Xem trước: {reportTitle}</span>
                 <Tooltip title="Doanh thu và chi phí được kết chuyển theo ngày kết thúc tour (Chuẩn mực VAS 14 / IFRS 15), chỉ tổng hợp các hồ sơ có dự toán đã duyệt.">
-                  <InfoCircleOutlined className="cursor-pointer text-sm text-[var(--ceo-text-muted)] hover:text-[var(--ceo-primary-700)]" />
+                  <InfoCircleOutlined className="cursor-pointer text-sm text-[var(--color-text-muted)] hover:text-[var(--color-primary-700)]" />
                 </Tooltip>
               </div>
             }
             extra={
-              <Text className="text-xs text-[var(--ceo-text-muted)]">
+              <Text className="text-xs text-[var(--color-text-muted)]">
                 Kỳ lọc: {dates[0].format('DD/MM/YYYY')} - {dates[1].format('DD/MM/YYYY')}
               </Text>
             }
@@ -597,27 +612,27 @@ export default function ReportsPage() {
               />
             ) : (
               <>
-                <div className="space-y-2 text-sm text-[var(--ceo-text-muted)] mb-4">
+                <div className="space-y-2 text-sm text-[var(--color-text-muted)] mb-4">
                   <p>Doanh thu được tính theo estimate đã duyệt và ngày khóa hồ sơ.</p>
                   <p>Phạm vi Sales/Operator/CEO được backend áp dụng theo tenant và permission.</p>
                 </div>
 
                 <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <div className="rounded-md bg-[var(--ceo-primary-soft)] p-3">
+                  <div className="rounded-md bg-[var(--color-primary-soft)] p-3">
                     <Text type="secondary">Doanh thu ròng</Text>
-                    <div className="mt-1 text-lg font-bold text-[var(--ceo-primary-900)]">
+                    <div className="mt-1 text-lg font-bold text-[var(--color-primary-900)]">
                       {money(summary?.revenueNet)}
                     </div>
                   </div>
-                  <div className="rounded-md bg-[var(--ceo-gold-soft)] p-3">
+                  <div className="rounded-md bg-[var(--color-gold-soft)] p-3">
                     <Text type="secondary">Chi phí ròng</Text>
                     <div className="mt-1 text-lg font-bold">
                       {money(summary?.costNet)}
                     </div>
                   </div>
-                  <div className="rounded-md bg-[var(--ceo-primary-soft)] p-3">
+                  <div className="rounded-md bg-[var(--color-primary-soft)] p-3">
                     <Text type="secondary">Lợi nhuận</Text>
-                    <div className="mt-1 text-lg font-bold text-[var(--ceo-primary-600)]">
+                    <div className="mt-1 text-lg font-bold text-[var(--color-primary-600)]">
                       {money(summary?.profit)}
                     </div>
                   </div>
@@ -656,7 +671,7 @@ export default function ReportsPage() {
       <Drawer
         title={
           <div className="flex items-center gap-2">
-            <FolderOpenOutlined className="text-[var(--ceo-primary-700)]" />
+            <FolderOpenOutlined className="text-[var(--color-primary-700)]" />
             <span>Báo cáo đã lưu ({savedCount})</span>
           </div>
         }
@@ -673,13 +688,13 @@ export default function ReportsPage() {
               <div
                 key={report.id}
                 onClick={() => handleApplySavedReport(report)}
-                className="group flex cursor-pointer items-center justify-between rounded-lg border border-[var(--ceo-divider)] p-3.5 transition-all hover:border-[var(--ceo-primary-700)] hover:bg-[var(--ceo-primary-soft)] hover:shadow-sm"
+                className="group flex cursor-pointer items-center justify-between rounded-lg border border-[var(--color-divider)] p-3.5 transition-all hover:border-[var(--color-primary-700)] hover:bg-[var(--color-primary-soft)] hover:shadow-sm"
               >
                 <div className="min-w-0 flex-1 pr-2">
-                  <div className="truncate font-semibold text-sm group-hover:text-[var(--ceo-primary-700)]">
+                  <div className="truncate font-semibold text-sm group-hover:text-[var(--color-primary-700)]">
                     {report.name}
                   </div>
-                  <div className="mt-1 text-xs text-[var(--ceo-text-muted)]">
+                  <div className="mt-1 text-xs text-[var(--color-text-muted)]">
                     {reportTypeLabel(
                       (report.reportType?.toLowerCase() || 'revenue') as ReportType,
                     )}{' '}

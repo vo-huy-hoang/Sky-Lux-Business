@@ -3,11 +3,8 @@ import { ValidationPipe, Logger } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
-import { types } from 'pg';
+import './database/setup-numeric-parser';
 import { AppModule } from './app.module';
-
-// Configure pg driver to parse NUMERIC (OID 1700) as float number in Javascript
-types.setTypeParser(1700, (val) => (val === null ? null : parseFloat(val)));
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');

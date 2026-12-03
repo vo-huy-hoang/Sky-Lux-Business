@@ -40,6 +40,12 @@ import {
 } from '../audit-logs/audit-event.constants';
 import { RedisService } from '../../common/redis/redis.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
+import { TenantContext } from '../../common/tenant/tenant-context';
+import {
+  applyApprovalVisibilityScope,
+  canAccessApprovalItem,
+  normalizeApprovalActor,
+} from './approval-visibility.helper';
 
 type WorkflowAction =
   | 'SUBMIT'
@@ -69,6 +75,15 @@ export class DossierWorkflowService {
     @Optional()
     private readonly redisService?: RedisService,
   ) {}
+
+  private assertTenantAccess(organizationId?: string): void {
+    const contextOrgId = TenantContext.getOrganizationId();
+    if (contextOrgId && organizationId && contextOrgId !== organizationId) {
+      throw new ForbiddenException(
+        `Cross-tenant workflow action blocked by persistence seam: context=${contextOrgId}, requested=${organizationId}`,
+      );
+    }
+  }
 
   submit(user: CurrentUserPayload, dossierId: string, dto: WorkflowActionDto) {
     return this.execute(user, dossierId, dto, 'SUBMIT');
@@ -127,6 +142,7 @@ export class DossierWorkflowService {
     dossierId: string,
     query: WorkflowListQueryDto,
   ) {
+    this.assertTenantAccess(user?.organizationId);
     await this.findReadableDossier(user, dossierId);
     const repository = this.dataSource.getRepository(WorkflowHistory);
     const [items, total] = await repository.findAndCount({
@@ -147,6 +163,7 @@ export class DossierWorkflowService {
     dossierId: string,
     query: WorkflowListQueryDto,
   ) {
+    this.assertTenantAccess(user?.organizationId);
     await this.findReadableDossier(user, dossierId);
     const repository = this.dataSource.getRepository(ApprovalRequest);
     const [items, total] = await repository.findAndCount({
@@ -167,6 +184,7 @@ export class DossierWorkflowService {
   }
 
   async findChangeRequests(user: CurrentUserPayload, dossierId: string) {
+    this.assertTenantAccess(user?.organizationId);
     await this.findReadableDossier(user, dossierId);
     const repository = this.dataSource.getRepository(DossierChangeRequest);
     const items = await repository.find({
@@ -186,6 +204,7 @@ export class DossierWorkflowService {
     requestId: string,
     dto: RespondChangeRequestDto,
   ) {
+    this.assertTenantAccess(user?.organizationId);
     const dossier = this.dossierAccessPolicy
       ? await this.dossierAccessPolicy.assertCanView(user, dossierId)
       : await this.dataSource.getRepository(Dossier).findOne({
@@ -273,6 +292,7 @@ export class DossierWorkflowService {
     dto: WorkflowActionDto,
     action: WorkflowAction,
   ) {
+    this.assertTenantAccess(user?.organizationId);
     const result = await this.dataSource.transaction(async (manager) => {
       const dossiers = manager.getRepository(Dossier);
       const estimates = manager.getRepository(Estimate);
@@ -906,18 +926,8 @@ export class DossierWorkflowService {
   private async findSubmissionFallbackRecipients(
     actor: CurrentUserPayload,
   ): Promise<string[]> {
-    const userRepository = this.dataSource?.getRepository?.(User);
-    if (
-      !userRepository ||
-      typeof userRepository.createQueryBuilder !== 'function'
-    ) {
-      return [];
-    }
-
+    const userRepository = this.dataSource.getRepository(User);
     const qb = userRepository.createQueryBuilder('user');
-    if (!qb || typeof qb.innerJoin !== 'function') {
-      return [];
-    }
 
     const users = await qb
       .innerJoin('user.roles', 'role')
@@ -946,10 +956,29 @@ export class DossierWorkflowService {
   // =========================================================================
 
   async findAllApprovals(
+    user: CurrentUserPayload,
+    query: WorkflowListQueryDto,
+  ): Promise<{ data: ReturnType<DossierWorkflowService['approvalItemResponse']>[]; meta: { page: number; pageSize: number; total: number; totalPages: number } }>;
+  async findAllApprovals(
     organizationId: string,
     userId: string,
     query: WorkflowListQueryDto,
+  ): Promise<{ data: ReturnType<DossierWorkflowService['approvalItemResponse']>[]; meta: { page: number; pageSize: number; total: number; totalPages: number } }>;
+  async findAllApprovals(
+    userOrOrgId: CurrentUserPayload | string,
+    userIdOrQuery: string | WorkflowListQueryDto,
+    maybeQuery?: WorkflowListQueryDto,
   ) {
+    const actor = normalizeApprovalActor(
+      userOrOrgId,
+      typeof userIdOrQuery === 'string' ? userIdOrQuery : undefined,
+    );
+    const query =
+      typeof userOrOrgId === 'string'
+        ? (maybeQuery as WorkflowListQueryDto)
+        : (userIdOrQuery as WorkflowListQueryDto);
+
+    this.assertTenantAccess(actor.organizationId);
     const page = query.page || 1;
     const pageSize = Math.min(query.pageSize || 20, 100);
     const qb = this.dataSource
@@ -958,11 +987,12 @@ export class DossierWorkflowService {
       .leftJoinAndSelect('approval.dossier', 'dossier')
       .leftJoinAndSelect('approval.estimate', 'estimate')
       .leftJoinAndSelect('approval.reviewer', 'reviewer')
-      .where('approval.organizationId = :organizationId', { organizationId })
-      .andWhere(
-        '(approval.reviewerUserId = :userId OR approval.reviewerUserId IS NULL)',
-        { userId },
-      );
+      .where('approval.organizationId = :organizationId', {
+        organizationId: actor.organizationId,
+      });
+
+    applyApprovalVisibilityScope(qb, actor, this.dossierAccessPolicy);
+
     if (query.status)
       qb.andWhere('approval.status = :status', { status: query.status });
     qb.orderBy('approval.requestedAt', 'DESC')
@@ -975,21 +1005,47 @@ export class DossierWorkflowService {
     };
   }
 
-  async findOneApproval(organizationId: string, userId: string, id: string) {
-    const item = await this.dataSource
+  async findOneApproval(
+    user: CurrentUserPayload,
+    id: string,
+  ): Promise<{ data: ReturnType<DossierWorkflowService['approvalItemResponse']> }>;
+  async findOneApproval(
+    organizationId: string,
+    userId: string,
+    id: string,
+  ): Promise<{ data: ReturnType<DossierWorkflowService['approvalItemResponse']> }>;
+  async findOneApproval(
+    userOrOrgId: CurrentUserPayload | string,
+    userIdOrId: string,
+    maybeId?: string,
+  ) {
+    const actor = normalizeApprovalActor(
+      userOrOrgId,
+      typeof userOrOrgId === 'string' ? userIdOrId : undefined,
+    );
+    const id = typeof userOrOrgId === 'string' ? (maybeId as string) : userIdOrId;
+
+    this.assertTenantAccess(actor.organizationId);
+    const qb = this.dataSource
       .getRepository(ApprovalRequest)
       .createQueryBuilder('approval')
       .leftJoinAndSelect('approval.dossier', 'dossier')
       .leftJoinAndSelect('approval.estimate', 'estimate')
       .leftJoinAndSelect('approval.reviewer', 'reviewer')
       .where('approval.id = :id', { id })
-      .andWhere('approval.organizationId = :organizationId', { organizationId })
-      .andWhere(
-        '(approval.reviewerUserId = :userId OR approval.reviewerUserId IS NULL)',
-        { userId },
-      )
-      .getOne();
-    if (!item) throw new NotFoundException('Không tìm thấy yêu cầu phê duyệt');
+      .andWhere('approval.organizationId = :organizationId', {
+        organizationId: actor.organizationId,
+      });
+
+    applyApprovalVisibilityScope(qb, actor, this.dossierAccessPolicy);
+
+    const item = await qb.getOne();
+    if (
+      !item ||
+      !canAccessApprovalItem(item, actor, this.dossierAccessPolicy)
+    ) {
+      throw new NotFoundException('Không tìm thấy yêu cầu phê duyệt');
+    }
     return { data: this.approvalItemResponse(item) };
   }
 

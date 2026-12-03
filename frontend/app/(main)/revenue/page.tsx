@@ -4,7 +4,7 @@
 import React, { useState, useRef } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import { DatePicker, message, Skeleton } from 'antd';
+import { App, DatePicker, Skeleton } from 'antd';
 import {
   BarChartOutlined,
   CalendarOutlined,
@@ -21,23 +21,14 @@ import {
   ShopOutlined,
   WalletOutlined,
 } from '@ant-design/icons';
-import {
-  ArcElement,
-  BarElement,
-  CategoryScale,
-  Chart as ChartJS,
-  ChartOptions,
-  Legend,
-  LineElement,
-  LinearScale,
-  PointElement,
-  Tooltip as ChartTooltip,
-} from 'chart.js';
+import type { ChartOptions } from 'chart.js';
 import { Bar, Line } from 'react-chartjs-2';
+import '@/lib/chart-setup';
 import dayjs from 'dayjs';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { useFilterStore } from '@/lib/stores/filter-store';
 import { useCeoDashboard, useCeoMonthlyTrend, useOperatorSalesSummary } from '@/hooks/dashboards';
+import { useReportExport } from '@/hooks/use-reports';
 const OperatorRevenue = dynamic(
   () => import('@/components/operator/OperatorRevenue'),
   {
@@ -52,17 +43,6 @@ import { getRevenueDonutSlices, RevenueDonutChart } from '@/components/ceo/Reven
 import { themeTokens } from '@/lib/theme/tokens.config';
 import SaasBillingOverview from '@/components/super-admin/SaasBillingOverview';
 import { FinancialReportingHubNav } from '@/components/reports/FinancialReportingHubNav';
-
-ChartJS.register(
-  ArcElement,
-  BarElement,
-  CategoryScale,
-  Legend,
-  LineElement,
-  LinearScale,
-  PointElement,
-  ChartTooltip,
-);
 
 // Chart.js plugin to draw value labels above bars for Card 2
 const barTopLabelsPlugin = {
@@ -88,8 +68,10 @@ const barTopLabelsPlugin = {
 };
 
 function CeoRevenuePage() {
+  const { message } = App.useApp();
   const datePickerRef = useRef<any>(null);
   const [breakdownMode, setBreakdownMode] = useState<RevenueBreakdownMode>('MARKET_TYPE');
+  const [exportingFormat, setExportingFormat] = useState<'PDF' | 'XLSX' | null>(null);
 
   const dateString = useFilterStore((state) => state.dateString);
   const setDateString = useFilterStore((state) => state.setDateString);
@@ -102,16 +84,46 @@ function CeoRevenuePage() {
   const { data: quarterData } = useCeoDashboard({ periodType: 'QUARTERLY', date: anchorDate.format('YYYY-MM-DD') });
   const { data: monthlyTrend = [] } = useCeoMonthlyTrend(year);
   const { data: salesSummary = [] } = useOperatorSalesSummary();
+  const exportMutation = useReportExport();
 
-  const handleExportPDF = () => {
-    message.loading({ content: 'Đang chuẩn bị xuất file PDF...', key: 'export-pdf' });
-    setTimeout(() => { message.success({ content: 'Đã xuất báo cáo PDF thành công!', key: 'export-pdf' }); }, 1000);
+  const handleExport = async (format: 'PDF' | 'XLSX') => {
+    if (exportingFormat) return;
+    const messageKey = format === 'PDF' ? 'export-pdf' : 'export-excel';
+    const label = format === 'PDF' ? 'PDF' : 'Excel';
+    setExportingFormat(format);
+    message.loading({ content: `Đang chuẩn bị xuất file ${label}...`, key: messageKey });
+    try {
+      await exportMutation.mutateAsync({
+        payload: {
+          reportType: 'revenue',
+          format,
+          filters: {
+            periodStart: anchorDate.startOf('month').format('YYYY-MM-DD'),
+            periodEnd: anchorDate.endOf('month').format('YYYY-MM-DD'),
+          },
+        },
+        filename: `skylux-revenue-${anchorDate.format('YYYYMM')}.${format.toLowerCase()}`,
+      });
+      message.success({
+        content:
+          format === 'PDF'
+            ? 'Đã xuất báo cáo PDF thành công!'
+            : 'Đã xuất file Excel Báo cáo Doanh thu & Thống kê!',
+        key: messageKey,
+      });
+    } catch (error: any) {
+      const errorMessage =
+        error?.response?.data?.message ||
+        (error instanceof Error ? error.message : null) ||
+        `Không thể xuất báo cáo ${label}`;
+      message.error({ content: errorMessage, key: messageKey });
+    } finally {
+      setExportingFormat(null);
+    }
   };
 
-  const handleExportExcel = () => {
-    message.loading({ content: 'Đang kết xuất dữ liệu Excel...', key: 'export-excel' });
-    setTimeout(() => { message.success({ content: 'Đã xuất file Excel Báo cáo Doanh thu & Thống kê!', key: 'export-excel' }); }, 1000);
-  };
+  const handleExportPDF = () => handleExport('PDF');
+  const handleExportExcel = () => handleExport('XLSX');
 
   const formatMoney = (val: number) => formatCurrency(val, { showSymbol: false });
   const formatTrm = (val: number) => formatCurrency(Math.round((val || 0) / 1_000_000), { showSymbol: false });
@@ -299,8 +311,26 @@ function CeoRevenuePage() {
             </div>
           </div>
           <div className="flex items-center gap-2.5 shrink-0 justify-end">
-            <button type="button" onClick={handleExportPDF} className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg border border-[var(--color-primary-600)] bg-white text-[var(--color-primary-600)] text-xs font-semibold hover:bg-[var(--color-primary-soft)] transition-colors cursor-pointer"><FilePdfOutlined className="text-sm" /><span>Xuất PDF</span></button>
-            <button type="button" onClick={handleExportExcel} className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-[var(--color-primary-900)] hover:bg-[var(--color-primary-950)] text-white text-xs font-semibold transition-colors cursor-pointer shadow-sm"><FileExcelOutlined className="text-sm" /><span>Xuất Excel</span></button>
+            <button
+              type="button"
+              onClick={handleExportPDF}
+              disabled={Boolean(exportingFormat)}
+              aria-busy={exportingFormat === 'PDF'}
+              className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg border border-[var(--color-primary-600)] bg-white text-[var(--color-primary-600)] text-xs font-semibold hover:bg-[var(--color-primary-soft)] transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              <FilePdfOutlined className="text-sm" />
+              <span>{exportingFormat === 'PDF' ? 'Đang xuất PDF...' : 'Xuất PDF'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={Boolean(exportingFormat)}
+              aria-busy={exportingFormat === 'XLSX'}
+              className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-[var(--color-primary-900)] hover:bg-[var(--color-primary-950)] text-white text-xs font-semibold transition-colors cursor-pointer shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              <FileExcelOutlined className="text-sm" />
+              <span>{exportingFormat === 'XLSX' ? 'Đang xuất Excel...' : 'Xuất Excel'}</span>
+            </button>
           </div>
         </div>
       </div>

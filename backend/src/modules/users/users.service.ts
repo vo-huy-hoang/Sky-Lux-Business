@@ -498,18 +498,13 @@ export class UsersService {
       existingUser.authVersion = (existingUser.authVersion ?? 0) + 1;
 
       try {
-        if (this.userRepository.manager?.transaction) {
-          savedUser = await this.userRepository.manager.transaction(
-            async (transactionalEntityManager) => {
-              const restoredUser =
-                await transactionalEntityManager.recover(existingUser);
-              return transactionalEntityManager.save(restoredUser);
-            },
-          );
-        } else {
-          const restoredUser = await this.userRepository.recover(existingUser);
-          savedUser = await this.userRepository.save(restoredUser);
-        }
+        savedUser = await this.userRepository.manager.transaction(
+          async (transactionalEntityManager) => {
+            const restoredUser =
+              await transactionalEntityManager.recover(existingUser);
+            return transactionalEntityManager.save(restoredUser);
+          },
+        );
       } catch (error: any) {
         this.handleUniqueConstraintViolation(error, {
           email: normalizedEmail,

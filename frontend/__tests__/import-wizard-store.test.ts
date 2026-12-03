@@ -11,7 +11,6 @@ describe('useImportWizardStore (Zustand Excel Import Session Store)', () => {
     expect(state.activeFilterTab).toBe('ALL');
     expect(state.page).toBe(1);
     expect(state.pageSize).toBe(10);
-    expect(state.columnMappings).toEqual({});
   });
 
   it('should set and update current session ID', () => {
@@ -27,19 +26,6 @@ describe('useImportWizardStore (Zustand Excel Import Session Store)', () => {
     useImportWizardStore.getState().setActiveFilterTab('ERROR');
     expect(useImportWizardStore.getState().activeFilterTab).toBe('ERROR');
     expect(useImportWizardStore.getState().page).toBe(1);
-  });
-
-  it('should update column mappings and template type', () => {
-    useImportWizardStore.getState().setSelectedTemplateType('CUSTOM_TOUR_TEMPLATE');
-    expect(useImportWizardStore.getState().selectedTemplateType).toBe('CUSTOM_TOUR_TEMPLATE');
-
-    const mappings = {
-      'Tên khách': 'customerName',
-      'Số điện thoại': 'customerPhone',
-      'Đơn giá': 'unitPrice',
-    };
-    useImportWizardStore.getState().setColumnMappings(mappings);
-    expect(useImportWizardStore.getState().columnMappings).toEqual(mappings);
   });
 
   it('should reset session properly', () => {

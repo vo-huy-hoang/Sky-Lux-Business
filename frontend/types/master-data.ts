@@ -1,3 +1,5 @@
+import { PaginatedResponse } from './api';
+
 export interface MasterDataItem {
   id: string;
   code: string;
@@ -23,10 +25,7 @@ export interface MasterDataPaginationMeta {
   total: number;
 }
 
-export interface PaginatedMasterDataResponse {
-  data: MasterDataItem[];
-  meta: MasterDataPaginationMeta;
-}
+export type PaginatedMasterDataResponse = PaginatedResponse<MasterDataItem>;
 
 export type BusinessLineItem = MasterDataItem;
 export type MarketTypeItem = MasterDataItem;

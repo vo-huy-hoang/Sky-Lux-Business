@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Alert, Button, Typography } from 'antd';
+import { Alert, Button } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { dossiersService } from '@/services/dossiers.service';
 import { queryKeys } from '@/lib/query-keys';
@@ -23,8 +23,6 @@ import TaskDetailDrawer from './components/TaskDetailDrawer';
 import TaskCreateModal from './components/TaskCreateModal';
 import CeoCalendarView from './components/CeoCalendarView';
 import { CalendarOutlined, AppstoreOutlined } from '@ant-design/icons';
-
-const { Title } = Typography;
 
 export default function TasksPage() {
   const currentUserId = useAuthStore((state) => state.user?.id);
@@ -150,25 +148,8 @@ export default function TasksPage() {
         isOperator ? 'op-page' : ''
       }`}
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className={isOperator ? 'op-page-heading' : undefined}>
-          <Title level={1} className="skylux-page-title">
-            {isOperator
-              ? 'Công việc điều hành'
-              : isCeoAdmin
-              ? 'Lịch công việc & Hồ sơ'
-              : 'Công việc của tôi'}
-          </Title>
-          <div className="skylux-subtitle mt-1">
-            {isOperator
-              ? 'Theo dõi và quản lý công việc xử lý hồ sơ'
-              : isCeoAdmin
-              ? 'Lịch trình tour, dịch vụ đã khóa và quản lý tiến độ công việc'
-              : 'Theo dõi và quản lý công việc được giao cho bạn'}
-          </div>
-        </div>
-
-        {isCeoAdmin && (
+      {isCeoAdmin && (
+        <div className="flex justify-end">
           <div className="inline-flex rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-1 shadow-2xs">
             <button
               type="button"
@@ -193,8 +174,8 @@ export default function TasksPage() {
               <AppstoreOutlined /> Bảng Kanban
             </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* 4 thẻ thống kê tổng quan (Hôm nay, Quá hạn, Chờ xử lý, Hoàn thành tuần này) */}
       <TaskSummaryCards metrics={metrics} isLoading={isLoading} />

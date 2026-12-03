@@ -37,15 +37,12 @@ export function ConversationList({
   return (
     <section className="skylux-message-list" aria-label="Danh sách cuộc trò chuyện">
       <div className="px-5 pb-3 pt-5">
-        <div className="flex items-center justify-between">
-          <Text
-            strong
-            className={`text-[22px] leading-none text-slate-900 ${
-              isOperator ? 'op-message-list-title' : ''
-            }`}
-          >
-            Tin nhắn
-          </Text>
+        <div className={`flex items-center ${isOperator ? 'justify-end' : 'justify-between'}`}>
+          {!isOperator && (
+            <Text strong className="text-[22px] leading-none text-slate-900">
+              Tin nhắn
+            </Text>
+          )}
           <Button
             type="primary"
             size="small"

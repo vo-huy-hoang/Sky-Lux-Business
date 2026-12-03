@@ -15,6 +15,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { CustomerAccessPolicyService } from '../customers/customer-access-policy.service';
 import { CUSTOMER_BUDGET_FORMAT } from './customer-budget.parser';
+import { ImportAccessPolicyService } from './import-access-policy.service';
 
 describe('Imports Module (Integration)', () => {
   let controller: ImportsController;
@@ -91,6 +92,7 @@ describe('Imports Module (Integration)', () => {
       controllers: [ImportsController],
       providers: [
         ImportsService,
+        ImportAccessPolicyService,
         {
           provide: getRepositoryToken(ImportSession),
           useValue: mockSessionRepository,
@@ -151,9 +153,9 @@ describe('Imports Module (Integration)', () => {
         return Promise.resolve(mockSessionOfOrgB);
       });
 
-      await expect(controller.findOne(orgA, 'session-B-uuid')).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        controller.findOne(importActor, 'session-B-uuid'),
+      ).rejects.toThrow(NotFoundException);
     });
 
     it('Doanh nghiệp A KHÔNG THỂ sửa dòng staging của Doanh nghiệp B (Trả về 404)', async () => {
@@ -165,7 +167,7 @@ describe('Imports Module (Integration)', () => {
       });
 
       await expect(
-        controller.updateRowStaging(orgA, 'session-B-uuid', 'row-uuid', {
+        controller.updateRowStaging(importActor, 'session-B-uuid', 'row-uuid', {
           rawData: { name: 'Hack Name' },
         }),
       ).rejects.toThrow(NotFoundException);
@@ -180,6 +182,7 @@ describe('Imports Module (Integration)', () => {
         errorRows: 2,
         validRows: 3,
         status: 'READY_FOR_REVIEW',
+        uploadedBy: importActor.id,
       } as unknown as ImportSession;
 
       sessionRepository.findOne.mockResolvedValue(mockSessionWithError);
@@ -300,6 +303,7 @@ describe('Imports Module (Integration)', () => {
         id: 'session-zero-mutations',
         organizationId: orgA,
         status: 'READY_FOR_REVIEW',
+        uploadedBy: importActor.id,
       } as unknown as ImportSession;
 
       sessionRepository.findOne.mockResolvedValue(mockSession);
@@ -312,7 +316,7 @@ describe('Imports Module (Integration)', () => {
       rowRepository.findOne.mockResolvedValue(mockRow);
       rowRepository.save.mockResolvedValue({ ...mockRow, status: 'PENDING' } as any);
 
-      await controller.updateRowStaging(orgA, 'session-zero-mutations', 'row-zero', {
+      await controller.updateRowStaging(importActor, 'session-zero-mutations', 'row-zero', {
         rawData: { 'Mã khách hàng': 'KH-EDITED', 'Tên khách hàng': 'Khách Mới Sửa' },
       });
 
@@ -520,7 +524,7 @@ describe('Imports Module (Integration)', () => {
       expect(queryVisibleCustomers(salesA)).toHaveLength(1);
       expect(queryVisibleCustomers(salesB)).toHaveLength(0);
 
-      // Step 2: SALES_B confirms an import matching the existing customer by phone/email
+      // Step 2: SALES_B confirms an import matching the existing customer by normalized Name + Email (Method A)
       sessionRepository.findOne.mockResolvedValue({
         id: 'session-sales-b',
         organizationId: orgA,
@@ -537,7 +541,7 @@ describe('Imports Module (Integration)', () => {
           normalizedData: {
             name: 'Tour Da Nang - Sales B',
             importFormat: CUSTOMER_BUDGET_FORMAT,
-            customerName: 'Chi Nhanh Alpha HCM',
+            customerName: 'CONG TY ALPHA',
             phone: '0988777666',
             email: 'ALPHA@CORP.VN',
             dateOfBirth: '2000-01-01',
@@ -548,7 +552,7 @@ describe('Imports Module (Integration)', () => {
 
       await controller.confirm(salesB, 'session-sales-b');
 
-      // No duplicate customer created, original profile and ownership untouched
+      // No duplicate customer created, original profile and ownership untouched (zero backfill)
       expect(customerStore).toHaveLength(1);
       expect(customerStore[0].assignedSalesId).toBe(salesA.id);
       expect(customerStore[0].displayName).toBe('Cong Ty Alpha');
@@ -567,6 +571,247 @@ describe('Imports Module (Integration)', () => {
       expect(queryVisibleCustomers(salesB)).toHaveLength(1);
       expect(queryVisibleCustomers(salesC)).toHaveLength(0);
       expect(queryVisibleCustomers(operatorUser)).toHaveLength(1);
+
+      // Step 3: SALES_B confirms an import with a NEW customerName sharing the same email/phone -> creates a second Customer owned by SALES_B
+      sessionRepository.findOne.mockResolvedValue({
+        id: 'session-sales-b-new-name',
+        organizationId: orgA,
+        errorRows: 0,
+        validRows: 1,
+        uploadedBy: salesB.id,
+        status: 'READY_FOR_REVIEW',
+      } as unknown as ImportSession);
+      rowRepository.find.mockResolvedValue([
+        {
+          id: 'row-b-2',
+          sessionId: 'session-sales-b-new-name',
+          status: 'VALID',
+          normalizedData: {
+            name: 'Tour Nha Trang - Sales B New Client',
+            importFormat: CUSTOMER_BUDGET_FORMAT,
+            customerName: 'Chi Nhanh Alpha HCM',
+            phone: '0912000111',
+            email: 'ALPHA@CORP.VN',
+            dateOfBirth: '1998-09-09',
+          },
+        },
+      ] as any);
+      mockDataSource.transaction.mockImplementationOnce((cb) => cb(createStatefulTxManager()));
+
+      await controller.confirm(salesB, 'session-sales-b-new-name');
+
+      expect(customerStore).toHaveLength(2);
+      expect(customerStore[1].displayName).toBe('Chi Nhanh Alpha HCM');
+      expect(customerStore[1].assignedSalesId).toBe(salesB.id);
+      expect(dossierStore).toHaveLength(3);
+      expect(dossierStore[2].customerId).toBe(customerStore[1].id);
+      expect(dossierStore[2].salesUserId).toBe(salesB.id);
+
+      // SALES_A only sees Customer 1; SALES_B sees both Customer 1 and Customer 2; SALES_C sees 0; OPERATOR sees both
+      expect(queryVisibleCustomers(salesA)).toHaveLength(1);
+      expect(queryVisibleCustomers(salesB)).toHaveLength(2);
+      expect(queryVisibleCustomers(salesC)).toHaveLength(0);
+      expect(queryVisibleCustomers(operatorUser)).toHaveLength(2);
     });
+  });
+
+  describe('5. Account-Scoped Import Session Isolation (Ticket 01)', () => {
+    const salesA: CurrentUserPayload = {
+      id: 'sales-a-iso-uuid',
+      organizationId: orgA,
+      employeeCode: 'SALES-A',
+      fullName: 'Sales A',
+      email: 'salesa@skylux.vn',
+      roles: ['SALES'],
+      permissions: ['import.manage', 'dossier.view.own'],
+    };
+
+    const salesB: CurrentUserPayload = {
+      id: 'sales-b-iso-uuid',
+      organizationId: orgA,
+      employeeCode: 'SALES-B',
+      fullName: 'Sales B',
+      email: 'salesb@skylux.vn',
+      roles: ['SALES'],
+      permissions: ['import.manage', 'dossier.view.own'],
+    };
+
+    const operatorUser: CurrentUserPayload = {
+      id: 'operator-iso-uuid',
+      organizationId: orgA,
+      employeeCode: 'OP-01',
+      fullName: 'Operator',
+      email: 'op@skylux.vn',
+      roles: ['OPERATOR'],
+      permissions: ['import.manage', 'dossier.view.all'],
+    };
+
+    const ceoAdminUser: CurrentUserPayload = {
+      id: 'ceo-iso-uuid',
+      organizationId: orgA,
+      employeeCode: 'CEO-01',
+      fullName: 'CEO Admin',
+      email: 'ceo@skylux.vn',
+      roles: ['CEO_ADMIN'],
+      permissions: ['*'],
+    };
+
+    const ceoAdminOrgB: CurrentUserPayload = {
+      id: 'ceo-orgb-uuid',
+      organizationId: orgB,
+      employeeCode: 'CEO-B',
+      fullName: 'CEO Org B',
+      email: 'ceob@other.vn',
+      roles: ['CEO_ADMIN'],
+      permissions: ['*'],
+    };
+
+    const sessionOwnedBySalesA = () =>
+      ({
+        id: 'session-owned-by-sales-a',
+        organizationId: orgA,
+        uploadedBy: salesA.id,
+        fileName: 'sales-a-budget.xlsx',
+        errorRows: 0,
+        validRows: 1,
+        status: 'READY_FOR_REVIEW',
+      }) as unknown as ImportSession;
+
+    beforeEach(() => {
+      sessionRepository.findOne.mockImplementation(({ where }: any) => {
+        if (
+          where?.id === 'session-owned-by-sales-a' &&
+          where?.organizationId === orgA
+        ) {
+          return Promise.resolve(sessionOwnedBySalesA());
+        }
+        return Promise.resolve(null);
+      });
+
+      rowRepository.findOne.mockResolvedValue({
+        id: 'row-iso-1',
+        sessionId: 'session-owned-by-sales-a',
+        rawData: { 'Tên hồ sơ': 'Tour Sapa' },
+        status: 'VALID',
+      } as unknown as ImportRow);
+      rowRepository.save.mockImplementation((row: any) => Promise.resolve(row));
+      rowRepository.findAndCount.mockResolvedValue([
+        [
+          {
+            id: 'row-iso-1',
+            sessionId: 'session-owned-by-sales-a',
+            rowNumber: 1,
+            status: 'VALID',
+            normalizedData: { name: 'Tour Sapa' },
+          },
+        ] as any,
+        1,
+      ]);
+      rowRepository.find.mockResolvedValue([
+        {
+          id: 'row-iso-1',
+          sessionId: 'session-owned-by-sales-a',
+          rowNumber: 1,
+          status: 'VALID',
+          normalizedData: { code: 'D-ISO-1', name: 'Tour Sapa' },
+        },
+      ] as any);
+      errorRepository.findAndCount.mockResolvedValue([[], 0]);
+    });
+
+    it('rejects SALES_B with 404 NotFoundException on findOne, preview, errors, updateRowStaging, validateSession, and confirm of SALES_A session', async () => {
+      await expect(
+        controller.findOne(salesB, 'session-owned-by-sales-a'),
+      ).rejects.toThrow(NotFoundException);
+
+      await expect(
+        controller.preview(salesB, 'session-owned-by-sales-a', {
+          page: 1,
+          limit: 10,
+        }),
+      ).rejects.toThrow(NotFoundException);
+
+      await expect(
+        controller.errors(salesB, 'session-owned-by-sales-a', {
+          page: 1,
+          limit: 10,
+        }),
+      ).rejects.toThrow(NotFoundException);
+
+      await expect(
+        controller.updateRowStaging(
+          salesB,
+          'session-owned-by-sales-a',
+          'row-iso-1',
+          { rawData: { 'Tên hồ sơ': 'Tampered' } },
+        ),
+      ).rejects.toThrow(NotFoundException);
+
+      await expect(
+        controller.validateSession(salesB, 'session-owned-by-sales-a'),
+      ).rejects.toThrow(NotFoundException);
+
+      await expect(
+        controller.confirm(salesB, 'session-owned-by-sales-a'),
+      ).rejects.toThrow(NotFoundException);
+
+      expect(mockQueue.add).not.toHaveBeenCalled();
+      expect(mockDataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects CEO_ADMIN from another organization with 404 NotFoundException', async () => {
+      await expect(
+        controller.findOne(ceoAdminOrgB, 'session-owned-by-sales-a'),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it.each([
+      ['SALES_A (owner)', salesA],
+      ['OPERATOR (org-wide)', operatorUser],
+      ['CEO_ADMIN (org-wide)', ceoAdminUser],
+    ])(
+      'allows %s across findOne, preview, errors, updateRowStaging, validateSession, and confirm',
+      async (_label, actor) => {
+        const found = await controller.findOne(
+          actor,
+          'session-owned-by-sales-a',
+        );
+        expect(found.id).toBe('session-owned-by-sales-a');
+
+        const preview = await controller.preview(
+          actor,
+          'session-owned-by-sales-a',
+          { page: 1, limit: 10 },
+        );
+        expect(preview.data).toHaveLength(1);
+
+        const errors = await controller.errors(
+          actor,
+          'session-owned-by-sales-a',
+          { page: 1, limit: 10 },
+        );
+        expect(errors.data).toEqual([]);
+
+        const updatedRow = await controller.updateRowStaging(
+          actor,
+          'session-owned-by-sales-a',
+          'row-iso-1',
+          { rawData: { 'Tên hồ sơ': 'Tour Sapa Updated' } },
+        );
+        expect(updatedRow.id).toBe('row-iso-1');
+
+        const validated = await controller.validateSession(
+          actor,
+          'session-owned-by-sales-a',
+        );
+        expect(validated.message).toContain('kiểm duyệt');
+
+        const confirmed = await controller.confirm(
+          actor,
+          'session-owned-by-sales-a',
+        );
+        expect(confirmed.importedRowsCount).toBe(1);
+      },
+    );
   });
 });

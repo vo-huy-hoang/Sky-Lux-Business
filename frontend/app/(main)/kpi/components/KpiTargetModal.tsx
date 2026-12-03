@@ -2,7 +2,11 @@
 
 import React, { useEffect } from 'react';
 import { Modal, Form, Select, InputNumber, DatePicker, message, Row, Col } from 'antd';
-import { useKpis } from '@/hooks/use-kpis';
+import {
+  useCreateKpiTarget,
+  useUpdateKpiTarget,
+  useAssignableUsers,
+} from '@/hooks/use-kpis';
 import { KpiMetric, KpiPeriodType, KpiTarget } from '@/types/kpi';
 import dayjs from 'dayjs';
 
@@ -14,7 +18,6 @@ interface KpiTargetModalProps {
 
 export default function KpiTargetModal({ open, editingTarget, onCancel }: KpiTargetModalProps) {
   const [form] = Form.useForm();
-  const { useCreateKpiTarget, useUpdateKpiTarget, useAssignableUsers } = useKpis();
   const createMutation = useCreateKpiTarget();
   const updateMutation = useUpdateKpiTarget();
   const { data: assigneesResponse, isLoading: isLoadingAssignees } = useAssignableUsers(open);

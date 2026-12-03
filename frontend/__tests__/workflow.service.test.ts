@@ -1,19 +1,28 @@
-import { apiClient } from '@/lib/api-client';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { workflowService } from '@/services/workflow.service';
+import {
+  useApprovals,
+  useApproveDossier,
+  useCompleteDossier,
+  useLockDossier,
+  useRequestChangesDossier,
+  useResubmitDossier,
+  useReturnToOperationsDossier,
+  useStartReviewDossier,
+  useSubmitDossier,
+  useWorkflowHistory,
+} from '@/hooks/workflow';
+import { queryKeys } from '@/lib/query-keys';
+import {
+  createHookWrapper,
+  FakeHttpTransport,
+  installFakeHttpTransport,
+} from './test-utils';
 
-jest.mock('@/lib/api-client', () => ({
-  apiClient: {
-    get: jest.fn(),
-    post: jest.fn(),
-  },
-}));
-
-describe('WorkflowService (Frontend)', () => {
+describe('WorkflowService & Hooks (HttpTransport Seam Integration)', () => {
   const dossierId = 'dossier-uuid-123';
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
+  let transport: FakeHttpTransport;
+  let restoreTransport: () => void;
 
   const mockActionResult = {
     data: {
@@ -26,149 +35,137 @@ describe('WorkflowService (Frontend)', () => {
     meta: {},
   };
 
-  it('API-WORKFLOW-001: submit calls POST /dossiers/:id/submit', async () => {
-    (apiClient.post as jest.Mock).mockResolvedValueOnce(mockActionResult);
+  beforeEach(() => {
+    const installed = installFakeHttpTransport();
+    transport = installed.transport;
+    restoreTransport = installed.restore;
+  });
 
-    const payload = { note: 'Submit for review' };
-    const result = await workflowService.submit(dossierId, payload);
+  afterEach(() => {
+    restoreTransport();
+  });
 
-    expect(apiClient.post).toHaveBeenCalledWith(
+  it('sends default empty body {} when optional payload is omitted and forwards AbortSignal on reads', async () => {
+    const controller = new AbortController();
+    transport
+      .on('POST', `/dossiers/${dossierId}/submit`, () => mockActionResult)
+      .on('POST', `/dossiers/${dossierId}/return-to-operations`, () => mockActionResult)
+      .on('GET', `/dossiers/${dossierId}/workflow-history`, () => ({
+        data: [],
+        meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
+      }))
+      .on('GET', `/dossiers/${dossierId}/approvals`, () => ({
+        data: [],
+        meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
+      }));
+
+    await workflowService.submit(dossierId);
+    expect(transport.post).toHaveBeenCalledWith(
       `/dossiers/${dossierId}/submit`,
-      payload,
+      {},
+      undefined,
     );
-    expect(result).toEqual(mockActionResult);
-  });
 
-  it('API-WORKFLOW-002: startReview calls POST /dossiers/:id/start-review', async () => {
-    (apiClient.post as jest.Mock).mockResolvedValueOnce(mockActionResult);
-
-    const payload = { note: 'Review started' };
-    const result = await workflowService.startReview(dossierId, payload);
-
-    expect(apiClient.post).toHaveBeenCalledWith(
-      `/dossiers/${dossierId}/start-review`,
-      payload,
+    await workflowService.returnToOperations(dossierId, {
+      note: 'Return to ops',
+    });
+    expect(transport.post).toHaveBeenCalledWith(
+      `/dossiers/${dossierId}/return-to-operations`,
+      { note: 'Return to ops' },
+      undefined,
     );
-    expect(result).toEqual(mockActionResult);
-  });
 
-  it('API-WORKFLOW-003: requestChanges calls POST /dossiers/:id/request-changes', async () => {
-    (apiClient.post as jest.Mock).mockResolvedValueOnce(mockActionResult);
-
-    const payload = { note: 'Needs hotel change' };
-    const result = await workflowService.requestChanges(dossierId, payload);
-
-    expect(apiClient.post).toHaveBeenCalledWith(
-      `/dossiers/${dossierId}/request-changes`,
-      payload,
+    await workflowService.getWorkflowHistory(
+      dossierId,
+      { page: 1, pageSize: 20 },
+      { signal: controller.signal },
     );
-    expect(result).toEqual(mockActionResult);
-  });
-
-  it('API-WORKFLOW-004: resubmit calls POST /dossiers/:id/resubmit', async () => {
-    (apiClient.post as jest.Mock).mockResolvedValueOnce(mockActionResult);
-
-    const payload = { note: 'Resubmitted with new pricing' };
-    const result = await workflowService.resubmit(dossierId, payload);
-
-    expect(apiClient.post).toHaveBeenCalledWith(
-      `/dossiers/${dossierId}/resubmit`,
-      payload,
-    );
-    expect(result).toEqual(mockActionResult);
-  });
-
-  it('API-WORKFLOW-005: approve calls POST /dossiers/:id/approve', async () => {
-    (apiClient.post as jest.Mock).mockResolvedValueOnce(mockActionResult);
-
-    const payload = { note: 'Approved' };
-    const result = await workflowService.approve(dossierId, payload);
-
-    expect(apiClient.post).toHaveBeenCalledWith(
-      `/dossiers/${dossierId}/approve`,
-      payload,
-    );
-    expect(result).toEqual(mockActionResult);
-  });
-
-  it('API-WORKFLOW-006: complete calls POST /dossiers/:id/complete', async () => {
-    (apiClient.post as jest.Mock).mockResolvedValueOnce(mockActionResult);
-
-    const payload = { note: 'Completed' };
-    const result = await workflowService.complete(dossierId, payload);
-
-    expect(apiClient.post).toHaveBeenCalledWith(
-      `/dossiers/${dossierId}/complete`,
-      payload,
-    );
-    expect(result).toEqual(mockActionResult);
-  });
-
-  it('API-WORKFLOW-007: lock calls POST /dossiers/:id/lock', async () => {
-    (apiClient.post as jest.Mock).mockResolvedValueOnce(mockActionResult);
-
-    const payload = { note: 'Locked' };
-    const result = await workflowService.lock(dossierId, payload);
-
-    expect(apiClient.post).toHaveBeenCalledWith(
-      `/dossiers/${dossierId}/lock`,
-      payload,
-    );
-    expect(result).toEqual(mockActionResult);
-  });
-
-  it('API-WORKFLOW-008: getWorkflowHistory calls GET /dossiers/:id/workflow-history', async () => {
-    const mockHistoryResponse = {
-      data: [
-        {
-          id: 'hist-1',
-          fromStatus: 'DRAFT',
-          toStatus: 'SUBMITTED',
-          action: 'SUBMIT',
-          comment: 'Initial submit',
-          createdAt: '2026-08-24T00:00:00.000Z',
-          actor: { id: 'user-1', fullName: 'Nguyen Van A' },
-        },
-      ],
-      meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
-    };
-
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockHistoryResponse);
-
-    const params = { page: 1, pageSize: 20 };
-    const result = await workflowService.getWorkflowHistory(dossierId, params);
-
-    expect(apiClient.get).toHaveBeenCalledWith(
+    expect(transport.get).toHaveBeenCalledWith(
       `/dossiers/${dossierId}/workflow-history`,
-      { params },
+      { params: { page: 1, pageSize: 20 }, signal: controller.signal },
     );
-    expect(result).toEqual(mockHistoryResponse);
+
+    await workflowService.getApprovals(
+      dossierId,
+      { page: 1, pageSize: 20, status: 'PENDING' },
+      { signal: controller.signal },
+    );
+    expect(transport.get).toHaveBeenCalledWith(
+      `/dossiers/${dossierId}/approvals`,
+      {
+        params: { page: 1, pageSize: 20, status: 'PENDING' },
+        signal: controller.signal,
+      },
+    );
   });
 
-  it('API-WORKFLOW-009: getApprovals calls GET /dossiers/:id/approvals', async () => {
-    const mockApprovalsResponse = {
-      data: [
-        {
-          id: 'appr-1',
-          stepNo: 1,
-          stepCode: 'LEADER_REVIEW',
-          status: 'PENDING',
-          requestedAt: '2026-08-24T00:00:00.000Z',
-          reviewer: { id: 'user-2', fullName: 'Tran Thi B' },
-        },
-      ],
-      meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
-    };
+  it('integrates workflow queries and all state-transition mutations with cache invalidation', async () => {
+    const { Wrapper, queryClient } = createHookWrapper({ transport });
+    const invalidateSpy = jest.spyOn(queryClient, 'invalidateQueries');
 
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockApprovalsResponse);
+    transport
+      .on('GET', `/dossiers/${dossierId}/workflow-history`, () => ({
+        data: [{ id: 'h1', action: 'SUBMIT' }],
+        meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+      }))
+      .on('GET', `/dossiers/${dossierId}/approvals`, () => ({
+        data: [{ id: 'a1', status: 'PENDING' }],
+        meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+      }))
+      .on('POST', new RegExp(`^/dossiers/${dossierId}/`), () => mockActionResult);
 
-    const params = { page: 1, pageSize: 20, status: 'PENDING' };
-    const result = await workflowService.getApprovals(dossierId, params);
-
-    expect(apiClient.get).toHaveBeenCalledWith(
-      `/dossiers/${dossierId}/approvals`,
-      { params },
+    const { result: historyHook } = renderHook(
+      () => useWorkflowHistory(dossierId, { page: 1 }),
+      { wrapper: Wrapper },
     );
-    expect(result).toEqual(mockApprovalsResponse);
+    await waitFor(() => expect(historyHook.current.isSuccess).toBe(true));
+    expect(historyHook.current.data?.data).toHaveLength(1);
+
+    const { result: approvalsHook } = renderHook(
+      () => useApprovals(dossierId, { status: 'PENDING' }),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => expect(approvalsHook.current.isSuccess).toBe(true));
+    expect(approvalsHook.current.data?.data).toHaveLength(1);
+
+    const transitions = [
+      { hook: useSubmitDossier, path: 'submit', note: 'Submit' },
+      { hook: useStartReviewDossier, path: 'start-review', note: 'Review' },
+      {
+        hook: useReturnToOperationsDossier,
+        path: 'return-to-operations',
+        note: 'Return',
+      },
+      { hook: useRequestChangesDossier, path: 'request-changes', note: 'Fix' },
+      { hook: useResubmitDossier, path: 'resubmit', note: 'Resubmit' },
+      { hook: useApproveDossier, path: 'approve', note: 'Approve' },
+      { hook: useCompleteDossier, path: 'complete', note: 'Complete' },
+      { hook: useLockDossier, path: 'lock', note: 'Lock' },
+    ];
+
+    for (const { hook, path, note } of transitions) {
+      invalidateSpy.mockClear();
+      const { result } = renderHook(() => hook(), { wrapper: Wrapper });
+      await act(async () => {
+        await result.current.mutateAsync({ dossierId, data: { note } });
+      });
+      expect(transport.post).toHaveBeenCalledWith(
+        `/dossiers/${dossierId}/${path}`,
+        { note },
+        undefined,
+      );
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: queryKeys.dossiers.detail(dossierId),
+      });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: queryKeys.dossiers.all,
+      });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: queryKeys.approvals.all,
+      });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: queryKeys.dashboards.all,
+      });
+    }
   });
 });

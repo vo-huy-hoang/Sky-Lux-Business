@@ -14,7 +14,10 @@ import { User } from '../../users/entities/user.entity';
 import { RolePermission } from '../../permissions/entities/role-permission.entity';
 
 @Entity('roles')
-@Unique('uq_roles_org_code', ['organizationId', 'code'])
+@Index('idx_roles_org_code_partial', ['organizationId', 'code'], {
+  unique: true,
+  where: '"deleted_at" IS NULL',
+})
 export class Role extends BaseEntity {
   @Column({ name: 'organization_id', type: 'uuid' })
   organizationId: string;

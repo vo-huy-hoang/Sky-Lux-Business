@@ -111,6 +111,68 @@ describe('SuperAdmin & Role Sidebar BrandLogo Synchronization and Sizing', () =>
       expect(markImg.getAttribute('src')).toContain('/brand/optrip-mark.png');
       expect(markImg).toHaveAttribute('width', '38');
       expect(markImg).toHaveAttribute('height', '38');
+      expect(useUIStore.getState().sidebarCollapsed).toBe(true);
+    });
+
+    it('syncs external useUIStore.sidebarCollapsed changes back into SuperAdminWorkspace', () => {
+      render(
+        <App>
+          <QueryClientProvider client={queryClient}>
+            <SuperAdminWorkspace
+              routeMeta={{ title: 'Tổng quan', subtitle: 'Theo dõi hệ thống' }}
+              userCtx={{
+                roles: ['SUPER_ADMIN'],
+                permissions: ['*'],
+                isSuperAdmin: true,
+              }}
+            >
+              <div>Dashboard Content</div>
+            </SuperAdminWorkspace>
+          </QueryClientProvider>
+        </App>,
+      );
+
+      act(() => {
+        useUIStore.getState().setSidebarCollapsed(true);
+      });
+
+      const markImg = screen.getByAltText('OPTRIP App Icon');
+      expect(markImg).toBeInTheDocument();
+    });
+
+    it('derives navigation items from APP_ROUTES for SuperAdmin and respects hideFromNavigationRoles', () => {
+      render(
+        <App>
+          <QueryClientProvider client={queryClient}>
+            <SuperAdminWorkspace
+              routeMeta={{ title: 'Tổng quan', subtitle: 'Theo dõi hệ thống' }}
+              userCtx={{
+                roles: ['SUPER_ADMIN'],
+                permissions: ['*'],
+                isSuperAdmin: true,
+              }}
+            >
+              <div>Dashboard Content</div>
+            </SuperAdminWorkspace>
+          </QueryClientProvider>
+        </App>,
+      );
+
+      // Canonical APP_ROUTES labels for SUPER_ADMIN
+      expect(screen.getByRole('button', { name: /Bảng điều khiển/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Doanh nghiệp/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Thanh toán/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Báo cáo/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Người dùng & phân quyền/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Cấu hình hệ thống/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Nhật ký hoạt động/i })).toBeInTheDocument();
+
+      // Hidden from navigation for SUPER_ADMIN or placed in footer/account menu
+      expect(screen.queryByRole('button', { name: /Nhà cung cấp/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Hồ sơ cá nhân/i })).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: /Nhật ký hoạt động/i }));
+      expect(mockPush).toHaveBeenCalledWith('/audit-logs');
     });
   });
 

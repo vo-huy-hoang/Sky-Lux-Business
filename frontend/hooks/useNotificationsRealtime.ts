@@ -5,7 +5,6 @@ import { App as AntApp } from 'antd';
 import { API_BASE_URL } from '@/lib/api-client';
 import { queryKeys } from '@/lib/query-keys';
 import { notificationsService } from '@/services/notifications.service';
-import { useNotificationStore } from '@/lib/stores/notification-store';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { useUIStore } from '@/lib/stores/ui-store';
 import { NotificationItem, NotificationQuery } from '@/types/notification';
@@ -21,13 +20,6 @@ export function useNotificationsRealtime(options?: { enabled?: boolean }) {
   const router = useRouter();
   const setNotificationsStatus = useUIStore((state) => state.setNotificationsStatus);
   const reconnectTrigger = useUIStore((state) => state.reconnectTrigger);
-  const syncSingleBackendNotification = useNotificationStore(
-    (state) => state.syncSingleBackendNotification,
-  );
-  const setServerUnreadCount = useNotificationStore(
-    (state) => state.setServerUnreadCount,
-  );
-  const markAsReadStore = useNotificationStore((state) => state.markAsRead);
 
   const eventSourceRef = useRef<EventSource | null>(null);
   const retryTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -77,10 +69,7 @@ export function useNotificationsRealtime(options?: { enabled?: boolean }) {
 
           if (type === 'notification.created') {
             const newNotif = payload as NotificationItem;
-            // 1. Cập nhật Store đồng bộ tức thời
-            syncSingleBackendNotification(newNotif);
-
-            // 2. Invalidate TanStack Query để refetch dữ liệu tươi mới
+            // Invalidate TanStack Query để refetch dữ liệu tươi mới
             queryClient.invalidateQueries({
               queryKey: queryKeys.notifications.lists(),
             });
@@ -112,14 +101,17 @@ export function useNotificationsRealtime(options?: { enabled?: boolean }) {
               },
             });
           } else if (type === 'notification.read') {
-            const { id } = payload as { id: string };
-            markAsReadStore(id);
             queryClient.invalidateQueries({
               queryKey: queryKeys.notifications.lists(),
             });
+            queryClient.invalidateQueries({
+              queryKey: queryKeys.notifications.unreadCount(),
+            });
           } else if (type === 'notification.unread_count') {
             const { unreadCount } = payload as { unreadCount: number };
-            setServerUnreadCount(unreadCount);
+            queryClient.setQueryData(queryKeys.notifications.unreadCount(), {
+              unreadCount,
+            });
             queryClient.invalidateQueries({
               queryKey: queryKeys.notifications.unreadCount(),
             });
@@ -171,9 +163,6 @@ export function useNotificationsRealtime(options?: { enabled?: boolean }) {
   }, [
     queryClient,
     router,
-    syncSingleBackendNotification,
-    setServerUnreadCount,
-    markAsReadStore,
     setNotificationsStatus,
     enabled,
     notification,
@@ -285,12 +274,10 @@ export function useUnreadNotificationsCountQuery(options?: { enabled?: boolean }
  */
 export function useMarkNotificationReadMutation() {
   const queryClient = useQueryClient();
-  const markAsReadStore = useNotificationStore((state) => state.markAsRead);
 
   return useMutation({
     mutationFn: (id: string) => notificationsService.markAsRead(id),
-    onSuccess: (updated) => {
-      markAsReadStore(updated.id);
+    onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: queryKeys.notifications.all,
       });
@@ -303,14 +290,10 @@ export function useMarkNotificationReadMutation() {
  */
 export function useMarkAllNotificationsReadMutation() {
   const queryClient = useQueryClient();
-  const markAllAsReadStore = useNotificationStore(
-    (state) => state.markAllAsRead,
-  );
 
   return useMutation({
     mutationFn: () => notificationsService.markAllAsRead(),
     onSuccess: () => {
-      markAllAsReadStore();
       queryClient.invalidateQueries({
         queryKey: queryKeys.notifications.all,
       });

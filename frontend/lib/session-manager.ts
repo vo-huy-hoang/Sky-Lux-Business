@@ -126,7 +126,7 @@ export function normalizeProfile(profile: AuthMeResponse): UserProfile {
     phone: profile.phone,
     avatarUrl: profile.avatarUrl,
     roles: (profile.roles || []).map((role) =>
-      typeof role === 'string' ? role : role.code,
+      typeof role === 'string' ? role : (role.code || ''),
     ),
     permissions: profile.permissions || [],
     mustChangePassword: Boolean(profile.mustChangePassword),

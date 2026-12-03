@@ -28,6 +28,7 @@ import {
   LATEST_APPROVED_ESTIMATE_SUBQUERY,
   VALUED_COST_NET_SQL,
 } from '../financials/financial-read-model.sql';
+import { createTenantScopedRepository, TenantScopedRepositoryType } from '../../common/tenant';
 
 export interface SupplierWithTotalAmount extends Supplier {
   totalAmount?: number;
@@ -36,18 +37,23 @@ export interface SupplierWithTotalAmount extends Supplier {
 @Injectable()
 export class SuppliersService {
   private readonly logger = new Logger(SuppliersService.name);
+  private readonly supplierRepository: TenantScopedRepositoryType<Supplier>;
+  private readonly estimateCostLineRepository: TenantScopedRepositoryType<EstimateCostLine>;
 
   constructor(
     @InjectRepository(Supplier)
-    private readonly supplierRepository: Repository<Supplier>,
+    supplierRepository: Repository<Supplier>,
     @InjectRepository(SupplierType)
     private readonly supplierTypeRepository: Repository<SupplierType>,
     @InjectRepository(EstimateCostLine)
-    private readonly estimateCostLineRepository: Repository<EstimateCostLine>,
+    estimateCostLineRepository: Repository<EstimateCostLine>,
     private readonly financialReadModel: FinancialReadModelService,
     @Optional()
     private readonly auditLogsService?: AuditLogsService,
-  ) {}
+  ) {
+    this.supplierRepository = createTenantScopedRepository(supplierRepository);
+    this.estimateCostLineRepository = createTenantScopedRepository(estimateCostLineRepository);
+  }
 
   /**
    * Resolve the text entered in the supplier form to the existing catalog

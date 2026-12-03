@@ -3,8 +3,11 @@ import { BaseEntity } from '../../../common/entities/base.entity';
 
 @Entity('units')
 export class Unit extends BaseEntity {
-  @Index({ unique: true })
-  @Column({ type: 'varchar', length: 50, unique: true })
+  @Index('idx_units_code_partial', ['code'], {
+    unique: true,
+    where: '"deleted_at" IS NULL',
+  })
+  @Column({ type: 'varchar', length: 50 })
   code: string;
 
   @Column({ type: 'varchar', length: 100 })

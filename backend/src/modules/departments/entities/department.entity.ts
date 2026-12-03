@@ -11,6 +11,10 @@ import { Organization } from '../../organizations/entities/organization.entity';
 import { User } from '../../users/entities/user.entity';
 
 @Entity('departments')
+@Index('idx_departments_org_code_partial', ['organizationId', 'code'], {
+  unique: true,
+  where: '"deleted_at" IS NULL',
+})
 export class Department extends BaseEntity {
   @Column({ name: 'organization_id', type: 'uuid' })
   organizationId: string;

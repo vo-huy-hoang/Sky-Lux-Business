@@ -3,18 +3,9 @@
 import React, { useMemo } from 'react';
 import { Empty } from 'antd';
 import { Bar } from 'react-chartjs-2';
-import {
-  BarElement,
-  CategoryScale,
-  Chart as ChartJS,
-  Legend,
-  LinearScale,
-  Tooltip,
-} from 'chart.js';
+import '@/lib/chart-setup';
 import { OperatorSalesSummaryItem } from '@/types/dashboard';
 import { themeTokens } from '@/lib/theme/tokens.config';
-
-ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend);
 
 interface SalesDossiersChartProps {
   items: OperatorSalesSummaryItem[];

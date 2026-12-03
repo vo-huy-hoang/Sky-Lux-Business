@@ -19,8 +19,13 @@ import {
   ArrowRightOutlined,
 } from '@ant-design/icons';
 import { useUIStore } from '@/lib/stores/ui-store';
-import { useNotificationStore, AppNotification } from '@/lib/stores/notification-store';
 import {
+  AppNotification,
+  mapBackendToAppNotification,
+} from '@/lib/notification-mapper';
+import {
+  useNotificationsQuery,
+  useUnreadNotificationsCountQuery,
   useMarkNotificationReadMutation,
   useMarkAllNotificationsReadMutation,
 } from '@/hooks/useNotificationsRealtime';
@@ -158,18 +163,31 @@ export function NotificationDrawer() {
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
 
-  const notifications = useNotificationStore((state) => state.notifications);
-  const clearAll = useNotificationStore((state) => state.clearAll);
-  const removeNotification = useNotificationStore((state) => state.removeNotification);
-  const serverUnreadCount = useNotificationStore((state) => state.serverUnreadCount);
+  const { data: notificationsData } = useNotificationsQuery({ limit: 50 });
+  const { data: unreadCountData } = useUnreadNotificationsCountQuery();
+  const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
+
+  const notifications = useMemo<AppNotification[]>(() => {
+    return (notificationsData?.data || [])
+      .map(mapBackendToAppNotification)
+      .filter((n) => !dismissedIds.has(n.id));
+  }, [notificationsData?.data, dismissedIds]);
+
+  const clearAll = () => {
+    const allIds = (notificationsData?.data || []).map((n) => n.id);
+    setDismissedIds(new Set(allIds));
+  };
+
+  const removeNotification = (id: string) => {
+    setDismissedIds((prev) => new Set(prev).add(id));
+  };
 
   const markNotificationReadMutation = useMarkNotificationReadMutation();
   const markAllNotificationsReadMutation = useMarkAllNotificationsReadMutation();
 
   const unreadCount =
-    serverUnreadCount !== null
-      ? serverUnreadCount
-      : notifications.filter((n) => !n.read).length;
+    unreadCountData?.unreadCount ??
+    notifications.filter((n) => !n.read).length;
 
   const filteredNotifications = useMemo(() => {
     if (activeFilter === 'unread') {
@@ -362,7 +380,7 @@ export function NotificationDrawer() {
                 style={{
                   background: 'var(--color-gold-soft)',
                   color: 'var(--color-gold-strong)',
-                  border: '1px solid var(--color-gold-border)',
+                  border: '1px solid var(--color-warning-border)',
                 }}
               >
                 {unreadCount}

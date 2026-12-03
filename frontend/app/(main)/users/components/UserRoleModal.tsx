@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Modal, Checkbox, message } from 'antd';
+import { App, Modal, Checkbox } from 'antd';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { rbacService } from '@/services/rbac.service';
 import { useRbacStore } from '../store';
@@ -11,6 +11,7 @@ import { useUserRoles } from '@/hooks/use-users';
 import { useAuthStore } from '@/lib/stores/auth-store';
 
 export default function UserRoleModal() {
+  const { message } = App.useApp();
   const queryClient = useQueryClient();
 
   const {
@@ -30,11 +31,13 @@ export default function UserRoleModal() {
   );
 
   // 1. Fetch All Roles (Deep Hook with signal)
-  const { data: rolesData } = useUserRoles('');
-  const roles = rolesData || [];
   const isSuperAdmin = useAuthStore((state) => state.isPlatformSuperAdmin());
-  const assignableRoles = roles.filter((role) =>
-    isSuperAdmin || ['OPERATOR', 'SALES'].includes(role.code),
+  const { data: rolesData } = useUserRoles('', {
+    enabled: !isSuperAdmin && isUserRoleModalOpen,
+  });
+  const roles = rolesData || [];
+  const assignableRoles = roles.filter(
+    (role) => isSuperAdmin || role.code !== 'SUPER_ADMIN',
   );
 
   const assignUserRolesMutation = useMutation({

@@ -36,7 +36,8 @@ import {
   AuthMeResponse,
   UpdateUserSettingsPayload,
 } from '@/services/auth.service';
-import { kpiService, MyKpiItem } from '@/services/kpi.service';
+import { kpisService } from '@/services/kpis.service';
+import { KpiResultData } from '@/types/kpi';
 import { dossiersService } from '@/services/dossiers.service';
 import { normalizeProfile, teardownSession } from '@/lib/session-manager';
 import { DossierItem } from '@/types/dossier';
@@ -47,7 +48,7 @@ import { queryKeys } from '@/lib/query-keys';
 import { formatCurrency } from '@/lib/financial-calculations';
 import { getStrongPasswordFormRules } from '@/lib/password-policy';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 const defaultNotificationSettings = {
   taskAssignments: false,
@@ -68,7 +69,7 @@ function formatPercent(value: number | undefined) {
   return `${Number(value).toFixed(0)}%`;
 }
 
-function getKpiMetric(items: MyKpiItem[], metricCode: string) {
+function getKpiMetric(items: KpiResultData[], metricCode: string) {
   return items.find((item) => item.target?.metricCode === metricCode);
 }
 
@@ -99,6 +100,11 @@ export default function ProfilePage() {
   const setAuth = useAuthStore((state) => state.setAuth);
   const logout = useAuthStore((state) => state.logout);
   const isOperator = useAuthStore((state) => state.isOperator());
+  const isSuperAdmin = useAuthStore((state) => state.isPlatformSuperAdmin());
+  const canViewMyKpi =
+    useAuthStore((state) => state.hasPermission('kpi.view')) && !isSuperAdmin;
+  const canViewDossiers =
+    useAuthStore((state) => state.canViewDossiers()) && !isSuperAdmin;
 
   const { data: meData, isLoading: isProfileLoading } = useQuery({
     queryKey: queryKeys.users.me(user?.id),
@@ -142,15 +148,15 @@ export default function ProfilePage() {
   }, [isProfileEditing, profile, profileForm]);
 
   const { data: kpiData } = useQuery({
-    queryKey: queryKeys.kpis.myResults({ periodType: 'MONTHLY' }),
-    queryFn: ({ signal }) => kpiService.getMyKpi({ periodType: 'MONTHLY' }, { signal }),
-    enabled: !!profile?.id,
+    queryKey: queryKeys.kpis.me({ periodType: 'MONTHLY' }),
+    queryFn: ({ signal }) => kpisService.getKpiMe({ periodType: 'MONTHLY' }, { signal }),
+    enabled: !!profile?.id && canViewMyKpi,
   });
 
   const { data: dossierData } = useQuery({
     queryKey: queryKeys.dossiers.list({ page: 1, limit: 4 }),
     queryFn: ({ signal }) => dossiersService.getDossiers({ page: 1, limit: 4 }, { signal }),
-    enabled: !!profile?.id,
+    enabled: !!profile?.id && canViewDossiers,
   });
 
 
@@ -219,7 +225,7 @@ export default function ProfilePage() {
     },
   });
 
-  const kpiItems = Array.isArray(kpiData) ? kpiData : [];
+  const kpiItems = kpiData?.data || (Array.isArray(kpiData) ? kpiData : []);
   const dossierItems: DossierItem[] = dossierData?.data || [];
   const revenueKpi = getKpiMetric(kpiItems, 'REVENUE');
   const closeRateKpi = getKpiMetric(kpiItems, 'CLOSE_RATE');
@@ -259,15 +265,6 @@ export default function ProfilePage() {
 
   return (
     <div className={`space-y-5 pb-8 ${isOperator ? 'op-page' : ''}`}>
-      <div className={isOperator ? 'op-page-heading' : undefined}>
-        <Title level={1} className="skylux-page-title">
-          Hồ sơ cá nhân
-        </Title>
-        <Text className="skylux-subtitle">
-          Quản lý thông tin cá nhân và cài đặt tài khoản
-        </Text>
-      </div>
-
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={8} xl={7}>
           <Card className="skylux-card h-full" styles={{ body: { padding: 22 } }}>

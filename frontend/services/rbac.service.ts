@@ -1,5 +1,4 @@
-import { apiClient, RequestOptions } from '@/lib/api-client';
-import { PaginatedUsersResponse } from '@/types/user';
+import { http, RequestOptions } from '@/lib/http-transport';
 
 export interface RolePermissionItem {
   id: string;
@@ -66,15 +65,15 @@ export const rbacService = {
   getRoles: (
     params?: { page?: number; limit?: number; search?: string },
     options?: RequestOptions,
-  ) => {
-    return apiClient
-      .get<any, BackendRole[]>('/roles', { params, signal: options?.signal })
+  ): Promise<RoleItem[]> => {
+    return http
+      .get<BackendRole[]>('/roles', { params, signal: options?.signal })
       .then((roles) => roles.map(toRoleItem));
   },
 
-  getRole: (id: string, options?: RequestOptions) => {
-    return apiClient
-      .get<any, BackendRole>(`/roles/${id}`, { signal: options?.signal })
+  getRole: (id: string, options?: RequestOptions): Promise<RoleItem> => {
+    return http
+      .get<BackendRole>(`/roles/${id}`, { signal: options?.signal })
       .then(toRoleItem);
   },
 
@@ -83,8 +82,8 @@ export const rbacService = {
     name: string;
     description?: string;
     permissionCodes?: string[];
-  }) => {
-    return apiClient.post<any, BackendRole>('/roles', data).then(toRoleItem);
+  }): Promise<RoleItem> => {
+    return http.post<BackendRole>('/roles', data).then(toRoleItem);
   },
 
   updateRole: (
@@ -94,22 +93,22 @@ export const rbacService = {
       description?: string;
       permissionCodes?: string[];
     },
-  ) => {
-    return apiClient
-      .patch<any, BackendRole>(`/roles/${id}`, data)
+  ): Promise<RoleItem> => {
+    return http
+      .patch<BackendRole>(`/roles/${id}`, data)
       .then(toRoleItem);
   },
 
-  deleteRole: (id: string, force = false) =>
-    apiClient.delete<any, { message: string }>(`/roles/${id}`, {
+  deleteRole: (id: string, force = false): Promise<{ message: string }> =>
+    http.delete<{ message: string }>(`/roles/${id}`, {
       params: force ? { force: true } : undefined,
     }),
 
   assignRolePermissions: (
     id: string,
     permissions: Array<{ permissionId: string; scope: 'OWN' | 'TEAM' | 'ALL' }>,
-  ) => {
-    return apiClient.put<any, { message: string }>(`/roles/${id}/permissions`, {
+  ): Promise<{ message: string }> => {
+    return http.put<{ message: string }>(`/roles/${id}/permissions`, {
       permissions,
     });
   },
@@ -123,21 +122,14 @@ export const rbacService = {
       module?: string;
     },
     options?: RequestOptions,
-  ) => {
-    return apiClient.get<any, PermissionItem[]>('/permissions', {
+  ): Promise<PermissionItem[]> => {
+    return http.get<PermissionItem[]>('/permissions', {
       params,
       signal: options?.signal,
     });
   },
 
-  // Users & Role Assignment APIs (API-RBAC-006)
-  getUsers: (options?: RequestOptions) => {
-    return apiClient.get<any, PaginatedUsersResponse>('/users', {
-      signal: options?.signal,
-    });
-  },
-
-  assignUserRoles: (userId: string, roleIds: string[]) => {
-    return apiClient.put<any, any>(`/users/${userId}/roles`, { roleIds });
+  assignUserRoles: (userId: string, roleIds: string[]): Promise<{ message: string }> => {
+    return http.put<{ message: string }>(`/users/${userId}/roles`, { roleIds });
   },
 };

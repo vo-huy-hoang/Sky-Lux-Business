@@ -1,3 +1,5 @@
+import { PaginatedResponse } from './api';
+
 export interface PaymentItem {
   id: string;
   organizationId: string;
@@ -18,12 +20,7 @@ export interface PaymentItem {
   createdBy?: string;
 }
 
-export interface PaginatedPaymentsResponse {
-  data: PaymentItem[];
-  meta: {
-    total: number;
-  };
-}
+export type PaginatedPaymentsResponse = PaginatedResponse<PaymentItem>;
 
 export interface CreatePaymentInput {
   amount: number;

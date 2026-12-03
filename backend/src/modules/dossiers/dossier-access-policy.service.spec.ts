@@ -149,8 +149,9 @@ describe('DossierAccessPolicyService', () => {
     expect(qb.andWhere).toHaveBeenCalledWith('1 = 0', {});
   });
 
-  it('uses snake_case columns on raw users alias u_team in QueryBuilder fallback subquery', () => {
+  it('joins salesUser and operatorUser with organizationId predicate for dossier.view.team when aliases are omitted', () => {
     const qb = {
+      leftJoin: jest.fn().mockReturnThis(),
       andWhere: jest.fn().mockReturnThis(),
     } as any;
 
@@ -161,12 +162,18 @@ describe('DossierAccessPolicyService', () => {
       departmentId: 'dept-1',
     });
 
-    expect(qb.andWhere).toHaveBeenCalledWith(
-      expect.stringContaining('u_team.organization_id = dossier.organizationId'),
-      expect.objectContaining({ departmentId: 'dept-1' }),
+    expect(qb.leftJoin).toHaveBeenCalledWith(
+      'dossier.salesUser',
+      'dossierPolicySalesUser',
+      'dossierPolicySalesUser.organizationId = dossier.organizationId',
+    );
+    expect(qb.leftJoin).toHaveBeenCalledWith(
+      'dossier.operatorUser',
+      'dossierPolicyOperatorUser',
+      'dossierPolicyOperatorUser.organizationId = dossier.organizationId',
     );
     expect(qb.andWhere).toHaveBeenCalledWith(
-      expect.stringContaining('u_team.department_id = :departmentId'),
+      '((dossierPolicySalesUser.departmentId = :departmentId OR dossierPolicyOperatorUser.departmentId = :departmentId))',
       expect.objectContaining({ departmentId: 'dept-1' }),
     );
   });
