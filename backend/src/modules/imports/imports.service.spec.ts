@@ -179,6 +179,46 @@ describe('ImportsService', () => {
         NotFoundException,
       );
     });
+
+    it('should enforce uploader ownership when called with CurrentUserPayload even without ImportAccessPolicyService registered', async () => {
+      const salesA: CurrentUserPayload = {
+        id: 'sales-a',
+        organizationId: 'org-id',
+        employeeCode: 'SA',
+        fullName: 'Sales A',
+        email: 'sa@skylux.vn',
+        roles: ['SALES'],
+        permissions: ['import.manage'],
+      };
+      const salesB: CurrentUserPayload = {
+        ...salesA,
+        id: 'sales-b',
+        employeeCode: 'SB',
+        email: 'sb@skylux.vn',
+      };
+      const operator: CurrentUserPayload = {
+        ...salesA,
+        id: 'op-1',
+        roles: ['OPERATOR'],
+      };
+
+      const ownedSession = {
+        id: 'session-id',
+        organizationId: 'org-id',
+        uploadedBy: 'sales-a',
+      };
+      sessionRepository.findOne.mockResolvedValue(ownedSession);
+
+      await expect(service.findOne(salesA, 'session-id')).resolves.toEqual(
+        ownedSession,
+      );
+      await expect(service.findOne(salesB, 'session-id')).rejects.toThrow(
+        NotFoundException,
+      );
+      await expect(service.findOne(operator, 'session-id')).resolves.toEqual(
+        ownedSession,
+      );
+    });
   });
 
   describe('preview', () => {
@@ -1248,7 +1288,7 @@ describe('ImportsService', () => {
         id: 'session-sales-b',
         organizationId: 'org-id',
         errorRows: 0,
-        uploadedBy: undefined,
+        uploadedBy: salesB.id,
       });
       rowRepository.find.mockResolvedValue([
         {

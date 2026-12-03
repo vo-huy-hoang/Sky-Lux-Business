@@ -19,6 +19,7 @@ import { ServiceCategory } from '../master-data/entities/service-category.entity
 import { Unit } from '../master-data/entities/unit.entity';
 import { Supplier } from '../suppliers/entities/supplier.entity';
 import { ImportProcessor } from './queue/import.processor';
+import { ImportAccessPolicyService } from './import-access-policy.service';
 import { AuditLogsModule } from '../audit-logs/audit-logs.module';
 import { StorageModule } from '../../shared/storage/storage.module';
 import { ApprovalsModule } from '../approvals/approvals.module';
@@ -50,7 +51,7 @@ import { ApprovalsModule } from '../approvals/approvals.module';
     ApprovalsModule,
   ],
   controllers: [ImportsController],
-  providers: [ImportsService, ImportProcessor],
-  exports: [ImportsService, TypeOrmModule],
+  providers: [ImportsService, ImportProcessor, ImportAccessPolicyService],
+  exports: [ImportsService, ImportAccessPolicyService, TypeOrmModule],
 })
 export class ImportsModule {}

@@ -8,6 +8,20 @@ import { ImportRow, ImportSession } from '@/types/import';
 import { queryKeys } from '@/lib/query-keys';
 import { useImportWizardStore } from '@/lib/stores/import-wizard-store';
 
+function getHttpStatus(error: unknown): number | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  const err = error as Record<string, any>;
+  return err?.response?.status ?? err?.status ?? err?.statusCode;
+}
+
+function shouldRetrySessionQuery(failureCount: number, error: unknown): boolean {
+  const status = getHttpStatus(error);
+  if (status === 404 || status === 403 || status === 401) {
+    return false;
+  }
+  return failureCount < 2;
+}
+
 export interface UpdateImportRowStagingVariables {
   sessionId: string;
   rowId: string;
@@ -55,17 +69,33 @@ export function useImportFlow() {
 
   const [editingRow, setEditingRow] = useState<ImportRow | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const syncedUrlSessionIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const urlSessionId = new URLSearchParams(window.location.search).get('sessionId');
+    if (urlSessionId && syncedUrlSessionIdRef.current !== urlSessionId) {
+      syncedUrlSessionIdRef.current = urlSessionId;
+      if (currentSessionId !== urlSessionId) {
+        setCurrentSessionId(urlSessionId);
+      }
+    }
+  }, [currentSessionId, setCurrentSessionId]);
 
   // 1. Session Query with conditional 2000ms polling
   const {
     data: session,
     isLoading: isLoadingSession,
+    isError: isSessionError,
+    error: sessionError,
     refetch: refetchSession,
   } = useQuery<ImportSession>({
     queryKey: queryKeys.imports.session(currentSessionId || undefined),
     queryFn: ({ signal }) => importsService.getSession(currentSessionId!, { signal }),
     enabled: !!currentSessionId,
+    retry: shouldRetrySessionQuery,
     refetchInterval: (query) => {
+      if (query.state.status === 'error') return false;
       const data = query.state.data;
       if (data?.status === 'PROCESSING' || data?.status === 'UPLOADED') return 2000;
       return false;
@@ -76,6 +106,8 @@ export function useImportFlow() {
   const {
     data: previewData,
     isLoading: isLoadingPreview,
+    isError: isPreviewError,
+    error: previewError,
     refetch: refetchPreview,
   } = useQuery({
     queryKey: queryKeys.imports.preview(currentSessionId || undefined, { activeTab, page, pageSize }),
@@ -89,14 +121,16 @@ export function useImportFlow() {
         },
         { signal },
       ),
-    enabled: !!currentSessionId,
+    enabled: !!currentSessionId && !isSessionError,
+    retry: shouldRetrySessionQuery,
   });
 
   // 3. Errors Query
   const { data: errorsData } = useQuery({
     queryKey: queryKeys.imports.errors(currentSessionId || undefined),
     queryFn: ({ signal }) => importsService.getErrors(currentSessionId!, { page: 1, limit: 100 }, { signal }),
-    enabled: !!currentSessionId && (session?.errorRows || 0) > 0,
+    enabled: !!currentSessionId && !isSessionError && !isPreviewError && (session?.errorRows || 0) > 0,
+    retry: shouldRetrySessionQuery,
   });
 
   // Automatically invalidate & refetch preview/error queries when async validation transitions
@@ -127,11 +161,24 @@ export function useImportFlow() {
     };
   }, [currentSessionId, session?.status, queryClient]);
 
+  const clearSessionIdFromUrl = () => {
+    syncedUrlSessionIdRef.current = null;
+    if (typeof window !== 'undefined' && window.location.search) {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('sessionId')) {
+        url.searchParams.delete('sessionId');
+        const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+        window.history.replaceState(window.history.state, '', nextUrl);
+      }
+    }
+  };
+
   // 4. Mutations
   const uploadMutation = useMutation({
     mutationFn: (file: File) => importsService.upload(file, 'ESTIMATE'),
     onSuccess: (data) => {
       message.success('Tải lên tệp Excel thành công, đang kiểm duyệt dữ liệu...');
+      clearSessionIdFromUrl();
       setCurrentSessionId(data.id);
       setPage(1);
       setActiveTab('ALL');
@@ -225,7 +272,7 @@ export function useImportFlow() {
 
   const resetSession = () => {
     const sessionIdToReset = currentSessionId;
-
+    clearSessionIdFromUrl();
     resetWizardSession();
 
     if (!sessionIdToReset) return;
@@ -275,7 +322,22 @@ export function useImportFlow() {
     });
   };
 
+  const activeQueryError = sessionError ?? previewError ?? null;
+  const hasSessionLoadError = Boolean(
+    currentSessionId && (isSessionError || isPreviewError),
+  );
+  const sessionErrorStatus = getHttpStatus(activeQueryError);
+  const isSessionNotFoundOrForbidden =
+    hasSessionLoadError &&
+    (sessionErrorStatus === 404 || sessionErrorStatus === 403);
+  const sessionLoadErrorMessage = hasSessionLoadError
+    ? isSessionNotFoundOrForbidden
+      ? 'Không tìm thấy phiên import hoặc bạn không có quyền truy cập'
+      : 'Không thể tải thông tin phiên import. Vui lòng thử lại hoặc tải lên tệp mới.'
+    : null;
+
   const canConfirm =
+    !hasSessionLoadError &&
     session?.status !== 'CONFIRMED' &&
     (session?.errorRows || 0) === 0 &&
     (session?.validRows || 0) > 0;
@@ -292,10 +354,17 @@ export function useImportFlow() {
     setPageSize,
     session,
     isLoadingSession,
+    isSessionError,
+    sessionError,
     refetchSession,
     previewData,
     isLoadingPreview,
+    isPreviewError,
+    previewError,
     refetchPreview,
+    hasSessionLoadError,
+    isSessionNotFoundOrForbidden,
+    sessionLoadErrorMessage,
     errorsData,
     uploadMutation,
     validateMutation,

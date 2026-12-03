@@ -77,10 +77,10 @@ export class ImportsController {
   })
   @ApiResponse({ status: 200, description: 'Lấy trạng thái thành công' })
   findOne(
-    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser() user: CurrentUserPayload,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    return this.importsService.findOne(organizationId, id);
+    return this.importsService.findOne(user, id);
   }
 
   @Get(':id/preview')
@@ -92,11 +92,11 @@ export class ImportsController {
     description: 'Lấy danh sách xem trước thành công',
   })
   preview(
-    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser() user: CurrentUserPayload,
     @Param('id', ParseUUIDPipe) id: string,
     @Query() queryDto: QueryImportDto,
   ) {
-    return this.importsService.preview(organizationId, id, queryDto);
+    return this.importsService.preview(user, id, queryDto);
   }
 
   @Get(':id/errors')
@@ -106,11 +106,11 @@ export class ImportsController {
   })
   @ApiResponse({ status: 200, description: 'Lấy danh sách lỗi thành công' })
   errors(
-    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser() user: CurrentUserPayload,
     @Param('id', ParseUUIDPipe) id: string,
     @Query() queryDto: QueryImportDto,
   ) {
-    return this.importsService.errors(organizationId, id, queryDto);
+    return this.importsService.errors(user, id, queryDto);
   }
 
   @Patch(':id/rows/:rowId')
@@ -119,17 +119,12 @@ export class ImportsController {
   })
   @ApiResponse({ status: 200, description: 'Cập nhật dòng tạm thành công' })
   updateRowStaging(
-    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser() user: CurrentUserPayload,
     @Param('id', ParseUUIDPipe) id: string,
     @Param('rowId', ParseUUIDPipe) rowId: string,
     @Body() updateRowDto: UpdateImportRowDto,
   ) {
-    return this.importsService.updateRowStaging(
-      organizationId,
-      id,
-      rowId,
-      updateRowDto,
-    );
+    return this.importsService.updateRowStaging(user, id, rowId, updateRowDto);
   }
 
   @Post(':id/validate')
@@ -139,10 +134,10 @@ export class ImportsController {
   })
   @ApiResponse({ status: 200, description: 'Kích hoạt validate thành công' })
   validateSession(
-    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser() user: CurrentUserPayload,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    return this.importsService.validateSession(organizationId, id);
+    return this.importsService.validateSession(user, id);
   }
 
   @Post(':id/confirm')
@@ -156,11 +151,6 @@ export class ImportsController {
     @CurrentUser() user: CurrentUserPayload,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    return this.importsService.confirm(
-      user.organizationId,
-      id,
-      user.id,
-      user,
-    );
+    return this.importsService.confirm(user, id);
   }
 }

@@ -41,6 +41,11 @@ import {
 import { RedisService } from '../../common/redis/redis.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
+import {
+  applyApprovalVisibilityScope,
+  canAccessApprovalItem,
+  normalizeApprovalActor,
+} from './approval-visibility.helper';
 
 type WorkflowAction =
   | 'SUBMIT'
@@ -951,11 +956,29 @@ export class DossierWorkflowService {
   // =========================================================================
 
   async findAllApprovals(
+    user: CurrentUserPayload,
+    query: WorkflowListQueryDto,
+  ): Promise<{ data: ReturnType<DossierWorkflowService['approvalItemResponse']>[]; meta: { page: number; pageSize: number; total: number; totalPages: number } }>;
+  async findAllApprovals(
     organizationId: string,
     userId: string,
     query: WorkflowListQueryDto,
+  ): Promise<{ data: ReturnType<DossierWorkflowService['approvalItemResponse']>[]; meta: { page: number; pageSize: number; total: number; totalPages: number } }>;
+  async findAllApprovals(
+    userOrOrgId: CurrentUserPayload | string,
+    userIdOrQuery: string | WorkflowListQueryDto,
+    maybeQuery?: WorkflowListQueryDto,
   ) {
-    this.assertTenantAccess(organizationId);
+    const actor = normalizeApprovalActor(
+      userOrOrgId,
+      typeof userIdOrQuery === 'string' ? userIdOrQuery : undefined,
+    );
+    const query =
+      typeof userOrOrgId === 'string'
+        ? (maybeQuery as WorkflowListQueryDto)
+        : (userIdOrQuery as WorkflowListQueryDto);
+
+    this.assertTenantAccess(actor.organizationId);
     const page = query.page || 1;
     const pageSize = Math.min(query.pageSize || 20, 100);
     const qb = this.dataSource
@@ -964,11 +987,12 @@ export class DossierWorkflowService {
       .leftJoinAndSelect('approval.dossier', 'dossier')
       .leftJoinAndSelect('approval.estimate', 'estimate')
       .leftJoinAndSelect('approval.reviewer', 'reviewer')
-      .where('approval.organizationId = :organizationId', { organizationId })
-      .andWhere(
-        '(approval.reviewerUserId = :userId OR approval.reviewerUserId IS NULL)',
-        { userId },
-      );
+      .where('approval.organizationId = :organizationId', {
+        organizationId: actor.organizationId,
+      });
+
+    applyApprovalVisibilityScope(qb, actor, this.dossierAccessPolicy);
+
     if (query.status)
       qb.andWhere('approval.status = :status', { status: query.status });
     qb.orderBy('approval.requestedAt', 'DESC')
@@ -981,22 +1005,47 @@ export class DossierWorkflowService {
     };
   }
 
-  async findOneApproval(organizationId: string, userId: string, id: string) {
-    this.assertTenantAccess(organizationId);
-    const item = await this.dataSource
+  async findOneApproval(
+    user: CurrentUserPayload,
+    id: string,
+  ): Promise<{ data: ReturnType<DossierWorkflowService['approvalItemResponse']> }>;
+  async findOneApproval(
+    organizationId: string,
+    userId: string,
+    id: string,
+  ): Promise<{ data: ReturnType<DossierWorkflowService['approvalItemResponse']> }>;
+  async findOneApproval(
+    userOrOrgId: CurrentUserPayload | string,
+    userIdOrId: string,
+    maybeId?: string,
+  ) {
+    const actor = normalizeApprovalActor(
+      userOrOrgId,
+      typeof userOrOrgId === 'string' ? userIdOrId : undefined,
+    );
+    const id = typeof userOrOrgId === 'string' ? (maybeId as string) : userIdOrId;
+
+    this.assertTenantAccess(actor.organizationId);
+    const qb = this.dataSource
       .getRepository(ApprovalRequest)
       .createQueryBuilder('approval')
       .leftJoinAndSelect('approval.dossier', 'dossier')
       .leftJoinAndSelect('approval.estimate', 'estimate')
       .leftJoinAndSelect('approval.reviewer', 'reviewer')
       .where('approval.id = :id', { id })
-      .andWhere('approval.organizationId = :organizationId', { organizationId })
-      .andWhere(
-        '(approval.reviewerUserId = :userId OR approval.reviewerUserId IS NULL)',
-        { userId },
-      )
-      .getOne();
-    if (!item) throw new NotFoundException('Không tìm thấy yêu cầu phê duyệt');
+      .andWhere('approval.organizationId = :organizationId', {
+        organizationId: actor.organizationId,
+      });
+
+    applyApprovalVisibilityScope(qb, actor, this.dossierAccessPolicy);
+
+    const item = await qb.getOne();
+    if (
+      !item ||
+      !canAccessApprovalItem(item, actor, this.dossierAccessPolicy)
+    ) {
+      throw new NotFoundException('Không tìm thấy yêu cầu phê duyệt');
+    }
     return { data: this.approvalItemResponse(item) };
   }
 

@@ -57,6 +57,7 @@ import {
 } from '../audit-logs/audit-event.constants';
 import { DossierWorkflowService } from '../approvals/dossier-workflow.service';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
+import { ImportAccessPolicyService } from './import-access-policy.service';
 import {
   calculateWorkbookGrossAmount,
   parseVatRate,
@@ -117,6 +118,7 @@ function generateImportedDossierCode(name?: unknown): string {
 @Injectable()
 export class ImportsService {
   private readonly uploadDir = path.join(process.cwd(), 'uploads', 'imports');
+  private readonly fallbackAccessPolicy = new ImportAccessPolicyService();
 
   constructor(
     @InjectRepository(ImportSession)
@@ -137,6 +139,8 @@ export class ImportsService {
     private readonly storageService?: StorageService,
     @Optional()
     private readonly dossierWorkflowService?: DossierWorkflowService,
+    @Optional()
+    private readonly importAccessPolicyService?: ImportAccessPolicyService,
   ) {
     // Ensure upload directory exists
     if (!fs.existsSync(this.uploadDir)) {
@@ -225,11 +229,31 @@ export class ImportsService {
     return savedSession;
   }
 
-  async findOne(organizationId: string, id: string) {
+  private getAccessPolicy(): ImportAccessPolicyService {
+    return this.importAccessPolicyService ?? this.fallbackAccessPolicy;
+  }
+
+  async findOne(
+    organizationIdOrUser: string | CurrentUserPayload,
+    id: string,
+  ) {
+    const isUserContext = typeof organizationIdOrUser !== 'string';
+    const organizationId = isUserContext
+      ? organizationIdOrUser.organizationId
+      : organizationIdOrUser;
+
     const session = await this.sessionRepository.findOne({
       where: { id, organizationId },
       relations: { template: true, uploader: true },
     });
+
+    if (isUserContext) {
+      return this.getAccessPolicy().assertCanAccessSession(
+        organizationIdOrUser,
+        session,
+        id,
+      );
+    }
 
     if (!session) {
       throw new NotFoundException(
@@ -240,9 +264,13 @@ export class ImportsService {
     return session;
   }
 
-  async preview(organizationId: string, id: string, queryDto: QueryImportDto) {
+  async preview(
+    organizationIdOrUser: string | CurrentUserPayload,
+    id: string,
+    queryDto: QueryImportDto,
+  ) {
     // Verify session ownership
-    await this.findOne(organizationId, id);
+    await this.findOne(organizationIdOrUser, id);
 
     const { page = 1, limit = 10, status } = queryDto;
     const skip = (page - 1) * limit;
@@ -276,9 +304,13 @@ export class ImportsService {
     };
   }
 
-  async errors(organizationId: string, id: string, queryDto: QueryImportDto) {
+  async errors(
+    organizationIdOrUser: string | CurrentUserPayload,
+    id: string,
+    queryDto: QueryImportDto,
+  ) {
     // Verify session ownership
-    await this.findOne(organizationId, id);
+    await this.findOne(organizationIdOrUser, id);
 
     const { page = 1, limit = 10 } = queryDto;
     const skip = (page - 1) * limit;
@@ -302,13 +334,13 @@ export class ImportsService {
   }
 
   async updateRowStaging(
-    organizationId: string,
+    organizationIdOrUser: string | CurrentUserPayload,
     id: string,
     rowId: string,
     updateRowDto: UpdateImportRowDto,
   ) {
     // Verify session ownership and load template mappingConfig
-    const session = await this.findOne(organizationId, id);
+    const session = await this.findOne(organizationIdOrUser, id);
 
     const row = await this.rowRepository.findOne({
       where: { id: rowId, sessionId: id },
@@ -359,9 +391,12 @@ export class ImportsService {
     return savedRow;
   }
 
-  async validateSession(organizationId: string, id: string) {
+  async validateSession(
+    organizationIdOrUser: string | CurrentUserPayload,
+    id: string,
+  ) {
     // Verify session ownership
-    const session = await this.findOne(organizationId, id);
+    const session = await this.findOne(organizationIdOrUser, id);
 
     // Update status to PROCESSING in DB
     session.status = ImportSessionStatus.PROCESSING;
@@ -403,36 +438,56 @@ export class ImportsService {
   }
 
   async confirm(
-    organizationId: string,
+    organizationIdOrUser: string | CurrentUserPayload,
     id: string,
     actorUserId?: string,
     userOrStatus: CurrentUserPayload | DossierStatus = DossierStatus.DRAFT,
   ) {
-    const session = await this.findOne(organizationId, id);
+    const isUserContext = typeof organizationIdOrUser !== 'string';
+    const organizationId = isUserContext
+      ? organizationIdOrUser.organizationId
+      : organizationIdOrUser;
+    const sessionTarget =
+      !isUserContext && typeof userOrStatus === 'object' && userOrStatus !== null
+        ? userOrStatus
+        : organizationIdOrUser;
+    const session = await this.findOne(sessionTarget, id);
 
-const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
-
-    const userPayload: CurrentUserPayload =
+    const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
+    const effectiveActorUserId =
+      actorUserId ?? (isUserContext ? organizationIdOrUser.id : undefined);
+    const effectiveUserOrStatus =
       typeof userOrStatus === 'object' && userOrStatus !== null
         ? userOrStatus
+        : isUserContext
+          ? organizationIdOrUser
+          : userOrStatus;
+
+    const userPayload: CurrentUserPayload =
+      typeof effectiveUserOrStatus === 'object' &&
+      effectiveUserOrStatus !== null
+        ? effectiveUserOrStatus
         : ({
-            id: actorUserId ?? session.uploadedBy ?? SYSTEM_IMPORT_ACTOR_ID,
+            id:
+              effectiveActorUserId ??
+              session.uploadedBy ??
+              SYSTEM_IMPORT_ACTOR_ID,
             organizationId,
             employeeCode: '',
             fullName: 'Import Actor',
             email: '',
             roles:
-              userOrStatus === DossierStatus.IN_REVIEW
+              effectiveUserOrStatus === DossierStatus.IN_REVIEW
                 ? ['CEO_ADMIN']
-                : userOrStatus === DossierStatus.SUBMITTED
+                : effectiveUserOrStatus === DossierStatus.SUBMITTED
                   ? ['OPERATOR']
                   : ['SALES'],
             permissions: [],
           } as CurrentUserPayload);
 
     const legacyTargetStatus: DossierStatus =
-      typeof userOrStatus === 'string'
-        ? userOrStatus
+      typeof effectiveUserOrStatus === 'string'
+        ? effectiveUserOrStatus
         : userPayload.roles.includes('CEO_ADMIN') ||
             userPayload.roles.includes('SUPER_ADMIN')
           ? DossierStatus.IN_REVIEW
@@ -949,7 +1004,7 @@ const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
 
     await this.auditLogsService.record({
       organizationId,
-      actorUserId: actorUserId ?? session.uploadedBy,
+      actorUserId: effectiveActorUserId ?? session.uploadedBy,
       action: AuditAction.IMPORT_CONFIRMED,
       entityType: AuditEntityType.IMPORT_SESSION,
       entityId: id,

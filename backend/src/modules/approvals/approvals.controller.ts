@@ -1,6 +1,9 @@
 import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApprovalsService } from './approvals.service';
-import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import {
+  CurrentUser,
+  type CurrentUserPayload,
+} from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 import { WorkflowListQueryDto } from './dto/workflow-list-query.dto';
 
@@ -11,20 +14,18 @@ export class ApprovalsController {
   @Get()
   @RequirePermissions('approval.view')
   findAll(
-    @CurrentUser('organizationId') organizationId: string,
-    @CurrentUser('id') userId: string,
+    @CurrentUser() user: CurrentUserPayload,
     @Query() query: WorkflowListQueryDto,
   ) {
-    return this.approvalsService.findAll(organizationId, userId, query);
+    return this.approvalsService.findAll(user, query);
   }
 
   @Get(':id')
   @RequirePermissions('approval.view')
   findOne(
-    @CurrentUser('organizationId') organizationId: string,
-    @CurrentUser('id') userId: string,
+    @CurrentUser() user: CurrentUserPayload,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    return this.approvalsService.findOne(organizationId, userId, id);
+    return this.approvalsService.findOne(user, id);
   }
 }
