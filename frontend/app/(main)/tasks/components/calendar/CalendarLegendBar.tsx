@@ -34,7 +34,7 @@ export default function CalendarLegendBar() {
         <ScheduleStatusBadge status="LOCKED" />
         <div className="flex items-center gap-1 text-[var(--color-text-soft)]">
           <InfoCircleOutlined />
-          <span>Dữ liệu thời gian thực của các hồ sơ (COMPLETED & LOCKED)</span>
+          <span>Dữ liệu thời gian thực từ API (COMPLETED & LOCKED)</span>
         </div>
       </div>
     </div>
