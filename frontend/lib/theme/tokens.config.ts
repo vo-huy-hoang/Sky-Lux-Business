@@ -143,11 +143,11 @@ export const themeTokens = {
     tour: {
       key: 'TOUR',
       label: 'TOUR',
-      primary: '#237ACB',
-      accent: '#1D70B8',
-      bg: '#EBF5FE',
-      border: '#BFDBFE',
-      text: '#1E40AF',
+      primary: '#1D4ED8',
+      accent: '#1E40AF',
+      bg: '#DBEAFE',
+      border: '#93C5FD',
+      text: '#1E3A8A',
     },
     vehicle: {
       key: 'XE_CHO_THUE',

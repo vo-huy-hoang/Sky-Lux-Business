@@ -74,11 +74,11 @@ html {
   --avatar-default-text: #075440;
   --avatar-subtle-bg: #f0f4f2;
   --avatar-subtle-text: #004230;
-  --segment-tour-primary: #237acb;
-  --segment-tour-accent: #1d70b8;
-  --segment-tour-bg: #ebf5fe;
-  --segment-tour-border: #bfdbfe;
-  --segment-tour-text: #1e40af;
+  --segment-tour-primary: #1d4ed8;
+  --segment-tour-accent: #1e40af;
+  --segment-tour-bg: #dbeafe;
+  --segment-tour-border: #93c5fd;
+  --segment-tour-text: #1e3a8a;
   --segment-vehicle-primary: #eab308;
   --segment-vehicle-accent: #ca8a04;
   --segment-vehicle-bg: #fef9c3;

@@ -30,7 +30,8 @@ export const useConversationDetail = (id: string) => {
 export const useConversationMessages = (id: string) => {
   return useQuery<Message[]>({
     queryKey: queryKeys.chat.messages(id),
-    queryFn: ({ signal }) => chatService.getConversationMessages(id, { signal }),
+    queryFn: async ({ signal }) =>
+      (await chatService.getConversationMessages(id, { signal })) ?? [],
     enabled: !!id,
   });
 };
