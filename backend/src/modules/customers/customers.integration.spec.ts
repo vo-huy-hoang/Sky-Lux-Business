@@ -21,6 +21,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { CustomerAccessPolicyService } from './customer-access-policy.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
+import { createMockSelectQueryBuilder } from '../../common/testing/typeorm-test-adapters';
 
 describe('Customers Module (Integration)', () => {
   let controller: CustomersController;
@@ -287,16 +288,11 @@ describe('Customers Module (Integration)', () => {
       ];
 
       let capturedCustomerWhere: Array<{ sql: string; params: Record<string, any> }> = [];
-      const customerQb: any = {
-        leftJoinAndSelect: jest.fn().mockReturnThis(),
-        where: jest.fn().mockReturnThis(),
+      const customerQb: any = createMockSelectQueryBuilder({
         andWhere: jest.fn((sql: string, params: Record<string, any> = {}) => {
           capturedCustomerWhere.push({ sql, params });
           return customerQb;
         }),
-        orderBy: jest.fn().mockReturnThis(),
-        skip: jest.fn().mockReturnThis(),
-        take: jest.fn().mockReturnThis(),
         getManyAndCount: jest.fn(async () => {
           const scopedClause = capturedCustomerWhere.find((c) =>
             c.sql.includes('scopedSalesUserId'),
@@ -316,7 +312,7 @@ describe('Customers Module (Integration)', () => {
           });
           return [filtered, filtered.length];
         }),
-      };
+      });
 
       let capturedDossierWhere: Array<{ sql: string; params: Record<string, any> }> = [];
       const dossierQb: any = {

@@ -40,9 +40,9 @@ jest.mock('@/services/users.service', () => ({
   },
 }));
 
-jest.mock('@/services/kpi.service', () => ({
-  kpiService: {
-    getMyKpi: jest.fn().mockResolvedValue([]),
+jest.mock('@/services/kpis.service', () => ({
+  kpisService: {
+    getKpiMe: jest.fn().mockResolvedValue({ data: [], meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 } }),
   },
 }));
 

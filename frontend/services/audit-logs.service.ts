@@ -1,4 +1,4 @@
-import { apiClient, RequestOptions } from '@/lib/api-client';
+import { http, RequestOptions } from '@/lib/http-transport';
 import {
   AuditLogItem,
   QueryAuditLogParams,
@@ -9,8 +9,8 @@ export const auditLogsService = {
   /**
    * API-AUDIT-001: Lấy danh sách nhật ký kiểm toán phân trang và lọc
    */
-  getAuditLogs: (params?: QueryAuditLogParams, options?: RequestOptions) => {
-    return apiClient.get<any, PaginatedAuditLogResponse>('/audit-logs', {
+  getAuditLogs: (params?: QueryAuditLogParams, options?: RequestOptions): Promise<PaginatedAuditLogResponse> => {
+    return http.getPaginated<AuditLogItem>('/audit-logs', {
       params,
       signal: options?.signal,
     });
@@ -19,12 +19,7 @@ export const auditLogsService = {
   /**
    * API-AUDIT-002: Lấy chi tiết nhật ký kiểm toán theo ID
    */
-  getAuditLog: (id: string, options?: RequestOptions) => {
-    return options?.signal
-      ? apiClient.get<any, AuditLogItem>(`/audit-logs/${id}`, { signal: options.signal })
-      : apiClient.get<any, AuditLogItem>(`/audit-logs/${id}`);
+  getAuditLog: (id: string, options?: RequestOptions): Promise<AuditLogItem> => {
+    return http.get<AuditLogItem>(`/audit-logs/${id}`, options);
   },
-
-
 };
-

@@ -589,29 +589,29 @@ Hệ thống cung cấp tính năng nhắn tin & chat nội bộ realtime giữa
 2. **Group Chat**: Tạo nhóm trao đổi công việc theo phòng ban hoặc dự án.
 3. **Dossier Chat (Chat theo hồ sơ)**: Kênh nhắn tin được gắn trực tiếp với ngữ cảnh một hồ sơ (`dossier_id`). Khi hồ sơ được tạo hoặc chuyển cho Điều hành xử lý, kênh chat tự động hoặc chủ động gom Sales phụ trách và Điều hành xử lý vào chung một luồng trao đổi mà không bị lẫn với các hồ sơ khác.
 
-### Luồng tin nhắn Realtime (Sequence Diagram)
+### Luồng tin nhắn Realtime (Sequence Diagram — REST + SSE + Redis Pub/Sub)
 
 ```mermaid
 sequenceDiagram
     participant S as User A (Sales)
-    participant WS as WebSocket Gateway / NestJS
+    participant API as NestJS REST + SSE
     participant DB as PostgreSQL
-    participant R as Redis Pub/Sub
+    participant R as Redis Pub/Sub (skylux:chat:events:orgId)
     participant O as User B (Điều hành)
 
-    S->>WS: emit('message:send', { conversationId, content, attachments })
-    WS->>DB: Lưu message & message_attachments
-    WS->>DB: Update conversations.last_message_at
-    WS->>R: Publish event sang Redis Pub/Sub
-    R-->>WS: Broadcast event
-    WS-->>O: Push event 'message:received' + Cập nhật unread badge
-    WS-->>S: Emit 'message:sent_success' (Ack)
+    S->>API: POST /api/conversations/:id/messages { content, attachments }
+    API->>DB: Lưu message & message_attachments
+    API->>DB: Update conversations.last_message_at
+    API->>R: Publish event 'message.created' sang Redis Pub/Sub
+    R-->>API: Fan-out tới các backend instance
+    API-->>O: SSE push event 'message.created' + 'unread_count'
+    API-->>S: HTTP 201 Created
 ```
 
 ### Quy tắc nghiệp vụ
 
-- Khi nhắn tin đính kèm tệp, tệp được upload lên Object Storage qua API upload trước, sau đó `file_url` và metadata được lưu trong `message_attachments`.
-- Người dùng khi mở khung chat sẽ tự động gửi `message:read` để cập nhật `last_read_message_id`, giảm số thông báo tin chưa đọc trên giao diện Header.
+- Khi nhắn tin đính kèm tệp, tệp được upload lên Object Storage qua `POST /api/chat/upload` trước, sau đó `file_url` và metadata được lưu trong `message_attachments`.
+- Người dùng khi mở khung chat sẽ gọi `POST /api/conversations/:id/read` để cập nhật `last_read_message_id`, giảm số thông báo tin chưa đọc trên giao diện Header.
 
 ---
 

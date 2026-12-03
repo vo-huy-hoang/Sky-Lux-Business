@@ -1,4 +1,4 @@
-import { apiClient, RequestOptions } from '@/lib/api-client';
+import { http, RequestOptions } from '@/lib/http-transport';
 import {
   NotificationItem,
   NotificationQuery,
@@ -11,7 +11,7 @@ export const notificationsService = {
     params?: NotificationQuery,
     options?: RequestOptions,
   ): Promise<PaginatedNotificationsResponse> =>
-    apiClient.get<any, PaginatedNotificationsResponse>('/notifications', {
+    http.getPaginated<NotificationItem>('/notifications', {
       params,
       signal: options?.signal,
     }),
@@ -19,7 +19,7 @@ export const notificationsService = {
   getUnreadCount: (
     options?: RequestOptions,
   ): Promise<UnreadCountResponse> =>
-    apiClient.get<any, UnreadCountResponse>('/notifications/unread-count', {
+    http.get<UnreadCountResponse>('/notifications/unread-count', {
       signal: options?.signal,
     }),
 
@@ -27,16 +27,16 @@ export const notificationsService = {
     id: string,
     options?: RequestOptions,
   ): Promise<NotificationItem> =>
-    apiClient.get<any, NotificationItem>(`/notifications/${id}`, {
+    http.get<NotificationItem>(`/notifications/${id}`, {
       signal: options?.signal,
     }),
 
   markAsRead: (id: string): Promise<NotificationItem> =>
-    apiClient.patch<any, NotificationItem>(`/notifications/${id}/read`),
+    http.patch<NotificationItem>(`/notifications/${id}/read`),
 
   markAllAsRead: (): Promise<{ updatedCount: number }> =>
-    apiClient.patch<any, { updatedCount: number }>('/notifications/read-all'),
+    http.patch<{ updatedCount: number }>('/notifications/read-all'),
 
   deleteNotification: (id: string): Promise<void> =>
-    apiClient.delete<any, void>(`/notifications/${id}`),
+    http.delete<void>(`/notifications/${id}`),
 };

@@ -21,7 +21,11 @@ const config: Config = {
     '/node_modules/(?!(?:@ant-design|antd|@rc-component|rc-)/)',
   ],
   modulePathIgnorePatterns: ['<rootDir>/.next/'],
-  testPathIgnorePatterns: ['<rootDir>/.next/', '<rootDir>/node_modules/'],
+  testPathIgnorePatterns: [
+    '<rootDir>/.next/',
+    '<rootDir>/node_modules/',
+    '<rootDir>/__tests__/test-utils.tsx',
+  ],
 };
 
 const resolveJestConfig = createJestConfig(config);

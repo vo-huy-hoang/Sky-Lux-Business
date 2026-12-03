@@ -4,29 +4,52 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, ILike, Repository, In } from 'typeorm';
+import { DataSource, ILike, Repository } from 'typeorm';
 import { Organization } from './entities/organization.entity';
+import { OrganizationSetting } from './entities/organization-setting.entity';
 import { UpdateOrganizationDto } from './dto/update-organization.dto';
-import { SettingsService } from '../settings/settings.service';
 import { Role } from '../roles/entities/role.entity';
-import { RolePermission } from '../permissions/entities/role-permission.entity';
-import { Permission } from '../permissions/entities/permission.entity';
 import { CreateOrganizationDto } from './dto/create-organization.dto';
-import {
-  BASELINE_ROLE_PERMISSIONS,
-  syncBaselinePermissionsForRole,
-} from '../../database/bootstrap/baseline-role-permissions';
+import { syncBaselinePermissionsForRole } from '../../database/bootstrap/baseline-role-permissions';
+
+const CANONICAL_ROLE_TEMPLATES: Record<
+  string,
+  { name: string; description: string; isSystem: boolean }
+> = {
+  SUPER_ADMIN: {
+    name: 'Quản trị viên hệ thống',
+    description: 'Toàn quyền cấu hình và quản trị hệ thống',
+    isSystem: true,
+  },
+  CEO_ADMIN: {
+    name: 'Giám đốc / Điều hành',
+    description: 'Quản trị toàn diện hoạt động kinh doanh và điều hành',
+    isSystem: true,
+  },
+  SALES: {
+    name: 'Kinh doanh / Sales',
+    description: 'Quản lý khách hàng, lập dự toán và theo dõi doanh số',
+    isSystem: false,
+  },
+  OPERATOR: {
+    name: 'Điều hành tour',
+    description: 'Quản lý nhà cung cấp, chi phí và lịch trình tour',
+    isSystem: false,
+  },
+  ACCOUNTANT: {
+    name: 'Kế toán',
+    description: 'Theo dõi thanh toán, công nợ và báo cáo tài chính',
+    isSystem: false,
+  },
+};
 
 @Injectable()
 export class OrganizationsService {
   constructor(
     @InjectRepository(Organization)
     private readonly orgRepository: Repository<Organization>,
-    @InjectRepository(Role)
-    private readonly roleRepository: Repository<Role>,
-    @InjectRepository(RolePermission)
-    private readonly rolePermissionRepository: Repository<RolePermission>,
-    private readonly settingsService: SettingsService,
+    @InjectRepository(OrganizationSetting)
+    private readonly settingRepository: Repository<OrganizationSetting>,
     private readonly dataSource: DataSource,
   ) {}
 
@@ -44,7 +67,6 @@ export class OrganizationsService {
     return this.dataSource.transaction(async (manager) => {
       const orgRepo = manager.getRepository(Organization);
       const roleRepo = manager.getRepository(Role);
-      const rolePermRepo = manager.getRepository(RolePermission);
 
       const duplicate = await orgRepo.findOne({
         where: [{ code }, { slug }],
@@ -111,16 +133,8 @@ export class OrganizationsService {
         }),
       );
 
-      // Every organization needs its own role records and permission grants.
-      // Copy the role template from the first configured organization.
-      const templates = await roleRepo.find({
-        relations: { rolePermissions: true },
-        order: { createdAt: 'ASC' },
-      });
-      const templateByCode = new Map<string, Role>();
-      for (const role of templates) {
-        if (!templateByCode.has(role.code)) templateByCode.set(role.code, role);
-      }
+      // Scope template role cloning strictly to canonical template scope
+      // Never scan arbitrary roles across unrelated tenants!
       const roleCodes = [
         'SUPER_ADMIN',
         'CEO_ADMIN',
@@ -130,32 +144,18 @@ export class OrganizationsService {
       ];
       const createdRoles = await roleRepo.save(
         roleCodes.map((roleCode) => {
-          const template = templateByCode.get(roleCode);
+          const canonical = CANONICAL_ROLE_TEMPLATES[roleCode];
           return roleRepo.create({
             organizationId: organization.id,
             code: roleCode,
-            name: template?.name ?? roleCode,
-            description: template?.description,
-            isSystem:
-              template?.isSystem ??
-              ['SUPER_ADMIN', 'CEO_ADMIN'].includes(roleCode),
+            name: canonical?.name ?? roleCode,
+            description: canonical?.description,
+            isSystem: canonical?.isSystem ?? false,
           });
         }),
       );
-      const permissionGrants = createdRoles.flatMap((role) =>
-        (templateByCode.get(role.code)?.rolePermissions ?? []).map((grant) =>
-          rolePermRepo.create({
-            roleId: role.id,
-            permissionId: grant.permissionId,
-            scope: grant.scope,
-          }),
-        ),
-      );
-      if (permissionGrants.length) {
-        await rolePermRepo.save(permissionGrants);
-      }
 
-      // Ensure baseline permissions are seeded even if template was empty or incomplete
+      // Ensure baseline permissions are seeded deterministically
       for (const role of createdRoles) {
         await syncBaselinePermissionsForRole(manager, role);
       }
@@ -207,7 +207,25 @@ export class OrganizationsService {
 
   async getSettings(organizationId: string): Promise<Record<string, any>> {
     await this.getProfile(organizationId); // Verify organization exists
-    return this.settingsService.getOrganizationSettings(organizationId);
+    const settings = await this.settingRepository.find({
+      where: { organizationId },
+    });
+    const config: Record<string, any> = {};
+    for (const setting of settings) {
+      config[setting.key] = setting.value;
+    }
+    return config;
+  }
+
+  async getSetting(organizationId: string, key: string): Promise<any> {
+    await this.getProfile(organizationId);
+    const setting = await this.settingRepository.findOne({
+      where: { organizationId, key },
+    });
+    if (!setting) {
+      throw new NotFoundException(`Setting with key "${key}" not found`);
+    }
+    return setting.value;
   }
 
   async updateSetting(
@@ -216,10 +234,18 @@ export class OrganizationsService {
     value: any,
   ): Promise<any> {
     await this.getProfile(organizationId); // Verify organization exists
-    return this.settingsService.updateOrganizationSetting(
-      organizationId,
-      key,
-      value,
-    );
+    let setting = await this.settingRepository.findOne({
+      where: { organizationId, key },
+    });
+    if (setting) {
+      setting.value = value;
+    } else {
+      setting = this.settingRepository.create({
+        organizationId,
+        key,
+        value,
+      });
+    }
+    return this.settingRepository.save(setting);
   }
 }

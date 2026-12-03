@@ -614,19 +614,18 @@ DELETE /api/conversations/:id/participants/:userId
 }
 ```
 
-## 15.3. Realtime WebSocket Gateway (`/ws/chat`)
+## 15.3. Realtime Messaging (SSE + REST)
 
-Hệ thống NestJS WebSocket Gateway sử dụng namespace `/chat` (giao thức Socket.io với JWT Auth Handshake):
+> Ghi chú đối soát: Bộ spec chi tiết cũ `docs/api/API-WS-CHAT-001`..`008` mô tả WebSocket `/ws/chat` (Socket.io), nhưng hệ thống triển khai thực tế sử dụng **HTTP REST + Server-Sent Events (SSE)** với Redis Pub/Sub (`skylux:chat:events:*`):
 
-- **Client emit**:
-  - `message:send` — Gửi tin nhắn mới realtime.
-  - `message:read` — Đánh dấu tin nhắn đã đọc.
-  - `typing:start` / `typing:stop` — Bật/tắt trạng thái đang gõ.
-- **Server emit / Broadcast**:
-  - `message:received` — Đẩy tin nhắn mới đến các thành viên trong hội thoại.
-  - `message:read_updated` — Cập nhật trạng thái đã đọc của các thành viên.
-  - `conversation:updated` — Cập nhật thứ tự `last_message_at` và danh sách hội thoại.
-  - `notification:unread_count` — Cập nhật tổng số tin nhắn chưa đọc cho từng user.
+- **Lấy stream token ngắn hạn (60s)**: `POST /api/auth/stream-token` (`stream: true`).
+- **Mở kết nối SSE**: `GET /api/conversations/stream?token={streamToken}` và `GET /api/notifications/stream?token={streamToken}`.
+- **Client gửi hành động qua REST**:
+  - `POST /api/conversations/:id/messages` — Gửi tin nhắn mới realtime.
+  - `POST /api/conversations/:id/read` — Đánh dấu tin nhắn đã đọc.
+  - `POST /api/conversations/:id/typing/start` & `POST /api/conversations/:id/typing/stop` — Bật/tắt trạng thái đang gõ.
+- **Server SSE events**:
+  - `message.created`, `message.deleted`, `message.read`, `member.joined`, `member.left`, `typing.start`, `typing.stop`, `unread_count`, `conversation.updated`.
 
 ---
 
@@ -860,7 +859,7 @@ Trước khi mở kết nối SSE EventSource, client gọi:
 POST /api/auth/stream-token
 Authorization: Bearer <AccessToken>
 ```
-Nhận về dedicated stream token với claim `stream: true` (hạn dùng 120s).
+Nhận về dedicated stream token với claim `stream: true` (hạn dùng 60s).
 
 ### 2. Mở kết nối luồng SSE
 - **Luồng chat**: `GET /api/conversations/stream?token={streamToken}`

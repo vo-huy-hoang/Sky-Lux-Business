@@ -16,12 +16,12 @@ import {
   DossierWorkflowActionBar,
   DossierWorkflowTimeline,
   OperatorNotesCard,
-  estimateStatusMeta,
   useDossierWorkflowActions,
   useDossierActiveEstimate,
   useDossierFinancials,
   useDossierUIStore,
 } from "./detail";
+import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
 
 const VALID_DOSSIER_TABS = new Set([
   "overview",
@@ -95,10 +95,9 @@ export default function DossierDetailView({
 
   // Financial calculations (Memoized deep seam)
   const { revenue, cost, profit, margin } = useDossierFinancials(estimate);
-  const meta =
-    estimateStatusMeta[
-      dossier?.status || estimate?.status || EstimateStatus.DRAFT
-    ] || estimateStatusMeta.DRAFT;
+  const meta = getDossierStatusMeta(
+    dossier?.status || estimate?.status || EstimateStatus.DRAFT,
+  );
 
   if (dossierQuery.isError) {
     return (

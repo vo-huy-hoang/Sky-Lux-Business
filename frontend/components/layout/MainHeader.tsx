@@ -20,7 +20,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { useUIStore } from '@/lib/stores/ui-store';
 import { useAuthStore } from '@/lib/stores/auth-store';
-import { useNotificationStore } from '@/lib/stores/notification-store';
+import { useUnreadNotificationsCountQuery } from '@/hooks/useNotificationsRealtime';
 import { teardownSession } from '@/lib/session-manager';
 import type { UserContext } from '@/lib/routes.config';
 import { themeTokens } from '@/lib/theme/tokens.config';
@@ -45,13 +45,8 @@ export function MainHeader({ routeMeta, userCtx }: MainHeaderProps) {
   const reconnectAttempt = useUIStore((state) => state.reconnectAttempt);
   const triggerReconnect = useUIStore((state) => state.triggerReconnect);
 
-  const serverUnreadCount = useNotificationStore((state) => state.serverUnreadCount);
-  const notifications = useNotificationStore((state) => state.notifications);
-
-  const unreadCount =
-    serverUnreadCount !== null
-      ? serverUnreadCount
-      : notifications.filter((n) => !n.read).length;
+  const { data: unreadCountData } = useUnreadNotificationsCountQuery();
+  const unreadCount = unreadCountData?.unreadCount ?? 0;
 
   const { isCeoAdmin } = userCtx;
 

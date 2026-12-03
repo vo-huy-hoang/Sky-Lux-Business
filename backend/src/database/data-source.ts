@@ -1,3 +1,4 @@
+import './setup-numeric-parser';
 import { DataSource, DataSourceOptions } from 'typeorm';
 import * as dotenv from 'dotenv';
 import * as path from 'path';

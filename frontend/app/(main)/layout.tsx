@@ -11,7 +11,6 @@ import {
   teardownSession,
   registerQueryClient,
 } from '@/lib/session-manager';
-import { useNotificationStore } from '@/lib/stores/notification-store';
 import {
   useNotificationsRealtime,
   useNotificationsQuery,
@@ -141,33 +140,13 @@ export default function MainLayout({
   useNotificationsRealtime({ enabled: authReady && !mustChangePassword });
 
   // Truy vấn danh sách thông báo và số lượng chưa đọc từ API
-  const { data: notificationsData } = useNotificationsQuery(
+  useNotificationsQuery(
     { limit: 50 },
     { enabled: authReady && !mustChangePassword },
   );
-  const { data: unreadCountData } = useUnreadNotificationsCountQuery({
+  useUnreadNotificationsCountQuery({
     enabled: authReady && !mustChangePassword,
   });
-
-  const syncBackendNotifications = useNotificationStore(
-    (state) => state.syncBackendNotifications,
-  );
-  const setServerUnreadCount = useNotificationStore(
-    (state) => state.setServerUnreadCount,
-  );
-
-  // Đồng bộ dữ liệu ban đầu / khi refetch từ Server vào Zustand Store
-  useEffect(() => {
-    if (notificationsData?.data) {
-      syncBackendNotifications(notificationsData.data);
-    }
-  }, [notificationsData, syncBackendNotifications]);
-
-  useEffect(() => {
-    if (typeof unreadCountData?.unreadCount === 'number') {
-      setServerUnreadCount(unreadCountData.unreadCount);
-    }
-  }, [unreadCountData, setServerUnreadCount]);
 
   // Đảm bảo trạng thái đã hydrate sau khi client mount
   useEffect(() => {

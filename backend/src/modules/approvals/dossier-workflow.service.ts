@@ -40,6 +40,7 @@ import {
 } from '../audit-logs/audit-event.constants';
 import { RedisService } from '../../common/redis/redis.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
+import { TenantContext } from '../../common/tenant/tenant-context';
 
 type WorkflowAction =
   | 'SUBMIT'
@@ -69,6 +70,15 @@ export class DossierWorkflowService {
     @Optional()
     private readonly redisService?: RedisService,
   ) {}
+
+  private assertTenantAccess(organizationId?: string): void {
+    const contextOrgId = TenantContext.getOrganizationId();
+    if (contextOrgId && organizationId && contextOrgId !== organizationId) {
+      throw new ForbiddenException(
+        `Cross-tenant workflow action blocked by persistence seam: context=${contextOrgId}, requested=${organizationId}`,
+      );
+    }
+  }
 
   submit(user: CurrentUserPayload, dossierId: string, dto: WorkflowActionDto) {
     return this.execute(user, dossierId, dto, 'SUBMIT');
@@ -127,6 +137,7 @@ export class DossierWorkflowService {
     dossierId: string,
     query: WorkflowListQueryDto,
   ) {
+    this.assertTenantAccess(user?.organizationId);
     await this.findReadableDossier(user, dossierId);
     const repository = this.dataSource.getRepository(WorkflowHistory);
     const [items, total] = await repository.findAndCount({
@@ -147,6 +158,7 @@ export class DossierWorkflowService {
     dossierId: string,
     query: WorkflowListQueryDto,
   ) {
+    this.assertTenantAccess(user?.organizationId);
     await this.findReadableDossier(user, dossierId);
     const repository = this.dataSource.getRepository(ApprovalRequest);
     const [items, total] = await repository.findAndCount({
@@ -167,6 +179,7 @@ export class DossierWorkflowService {
   }
 
   async findChangeRequests(user: CurrentUserPayload, dossierId: string) {
+    this.assertTenantAccess(user?.organizationId);
     await this.findReadableDossier(user, dossierId);
     const repository = this.dataSource.getRepository(DossierChangeRequest);
     const items = await repository.find({
@@ -186,6 +199,7 @@ export class DossierWorkflowService {
     requestId: string,
     dto: RespondChangeRequestDto,
   ) {
+    this.assertTenantAccess(user?.organizationId);
     const dossier = this.dossierAccessPolicy
       ? await this.dossierAccessPolicy.assertCanView(user, dossierId)
       : await this.dataSource.getRepository(Dossier).findOne({
@@ -273,6 +287,7 @@ export class DossierWorkflowService {
     dto: WorkflowActionDto,
     action: WorkflowAction,
   ) {
+    this.assertTenantAccess(user?.organizationId);
     const result = await this.dataSource.transaction(async (manager) => {
       const dossiers = manager.getRepository(Dossier);
       const estimates = manager.getRepository(Estimate);
@@ -906,18 +921,8 @@ export class DossierWorkflowService {
   private async findSubmissionFallbackRecipients(
     actor: CurrentUserPayload,
   ): Promise<string[]> {
-    const userRepository = this.dataSource?.getRepository?.(User);
-    if (
-      !userRepository ||
-      typeof userRepository.createQueryBuilder !== 'function'
-    ) {
-      return [];
-    }
-
+    const userRepository = this.dataSource.getRepository(User);
     const qb = userRepository.createQueryBuilder('user');
-    if (!qb || typeof qb.innerJoin !== 'function') {
-      return [];
-    }
 
     const users = await qb
       .innerJoin('user.roles', 'role')
@@ -950,6 +955,7 @@ export class DossierWorkflowService {
     userId: string,
     query: WorkflowListQueryDto,
   ) {
+    this.assertTenantAccess(organizationId);
     const page = query.page || 1;
     const pageSize = Math.min(query.pageSize || 20, 100);
     const qb = this.dataSource
@@ -976,6 +982,7 @@ export class DossierWorkflowService {
   }
 
   async findOneApproval(organizationId: string, userId: string, id: string) {
+    this.assertTenantAccess(organizationId);
     const item = await this.dataSource
       .getRepository(ApprovalRequest)
       .createQueryBuilder('approval')

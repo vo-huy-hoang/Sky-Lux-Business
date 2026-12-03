@@ -21,12 +21,8 @@ export function useTasksList(params?: QueryTaskParams) {
   });
 
   const raw = query.data;
-  const legacy = raw as (typeof raw & {
-    items?: TaskItem[];
-    total?: number;
-  }) | undefined;
-  const tasks: TaskItem[] = raw?.data || legacy?.items || [];
-  const total: number = raw?.meta?.total ?? legacy?.total ?? tasks.length;
+  const tasks: TaskItem[] = raw?.data || [];
+  const total: number = raw?.meta?.total ?? 0;
 
   return {
     ...query,

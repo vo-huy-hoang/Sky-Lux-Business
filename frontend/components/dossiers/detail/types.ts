@@ -1,24 +1,10 @@
 import React from 'react';
 import { formatCurrency } from '@/lib/financial-calculations';
+import { DOSSIER_STATUS_METADATA } from '@/lib/dossier-status-metadata';
 
 export type DossierWorkflowAction = 'APPROVE' | 'REQUEST_CHANGES' | 'LOCK' | 'COMPLETE' | null;
 
-export const estimateStatusMeta: Record<
-  string,
-  { label: string; className: string; step: number }
-> = {
-  DRAFT: { label: 'Draft', className: 'skylux-status-info', step: 0 },
-  SUBMITTED: { label: 'Đã gửi điều hành', className: 'skylux-status-purple', step: 1 },
-  RESUBMITTED: { label: 'Đã gửi lại', className: 'skylux-status-purple', step: 1 },
-  IN_REVIEW: { label: 'Đang xem xét', className: 'skylux-status-warning', step: 2 },
-  NEED_CHANGES: { label: 'Cần bổ sung', className: 'skylux-status-purple', step: 3 },
-  EDITING: { label: 'Đang sửa', className: 'skylux-status-warning', step: 3 },
-  APPROVED: { label: 'Đã duyệt', className: 'skylux-status-valid', step: 4 },
-  COMPLETED: { label: 'Hoàn tất', className: 'skylux-status-valid', step: 4 },
-  LOCKED: { label: 'Đã khóa', className: 'skylux-status-info', step: 4 },
-  REJECTED: { label: 'Từ chối', className: 'skylux-status-danger', step: 2 },
-  SUPERSEDED: { label: 'Đã thay thế', className: 'skylux-status-info', step: 4 },
-};
+export const estimateStatusMeta = DOSSIER_STATUS_METADATA;
 
 export interface WorkflowActionMeta {
   title: string;

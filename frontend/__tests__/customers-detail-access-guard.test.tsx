@@ -1,7 +1,8 @@
 import '@testing-library/jest-dom';
 import React from 'react';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
+import { TestProviders } from './test-utils';
 
 jest.mock('@rc-component/util/lib/getScrollBarSize', () => ({
   __esModule: true,
@@ -23,13 +24,14 @@ jest.mock('next/navigation', () => ({
 const mockGetCustomer = jest.fn();
 const mockGetCustomerDossiers = jest.fn();
 const mockGetCustomerActivities = jest.fn();
+const mockDeleteContact = jest.fn();
 
 jest.mock('@/services/customers.service', () => ({
   customersService: {
     getCustomer: (...args: any[]) => mockGetCustomer(...args),
     getCustomerDossiers: (...args: any[]) => mockGetCustomerDossiers(...args),
     getCustomerActivities: (...args: any[]) => mockGetCustomerActivities(...args),
-    deleteContact: jest.fn(),
+    deleteContact: (...args: any[]) => mockDeleteContact(...args),
   },
 }));
 
@@ -64,9 +66,9 @@ describe('Ticket 03: Customer Detail & Drawer Anti-IDOR 404 Guard', () => {
 
     const qc = makeClient();
     render(
-      <QueryClientProvider client={qc}>
+      <TestProviders queryClient={qc}>
         <CustomerDetailPage />
-      </QueryClientProvider>,
+      </TestProviders>,
     );
 
     await waitFor(() => {
@@ -108,15 +110,81 @@ describe('Ticket 03: Customer Detail & Drawer Anti-IDOR 404 Guard', () => {
     mockCustomerId = 'cust-a-uuid';
     const qc = makeClient();
     render(
-      <QueryClientProvider client={qc}>
+      <TestProviders queryClient={qc}>
         <CustomerDetailPage />
-      </QueryClientProvider>,
+      </TestProviders>,
     );
 
     await waitFor(() => {
       expect(
         screen.getByText(/Chi tiết khách hàng - Công ty Du lịch Ánh Dương/),
       ).toBeInTheDocument();
+    });
+  });
+
+  it('opens confirmation modal outside Dropdown and deletes customer contact when confirmed', async () => {
+    mockGetCustomer.mockResolvedValue({
+      id: 'cust-a-uuid',
+      code: 'KH-A01',
+      displayName: 'Công ty Du lịch Ánh Dương',
+      customerType: 'BUSINESS',
+      status: 'ACTIVE',
+      contacts: [
+        {
+          id: 'contact-1',
+          name: 'Nguyễn Văn Liên Hệ',
+          phone: '0901234567',
+          email: 'contact@anhduong.vn',
+          isPrimary: false,
+        },
+      ],
+      createdAt: '2026-10-01T00:00:00Z',
+      updatedAt: '2026-10-01T00:00:00Z',
+    });
+    mockGetCustomerDossiers.mockResolvedValue({
+      data: [],
+      meta: { page: 1, pageSize: 50, total: 0, totalPages: 0 },
+    });
+    mockGetCustomerActivities.mockResolvedValue({
+      data: [],
+      meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
+    });
+    mockDeleteContact.mockResolvedValue({ deleted: true });
+
+    mockCustomerId = 'cust-a-uuid';
+    const qc = makeClient();
+    render(
+      <TestProviders queryClient={qc}>
+        <CustomerDetailPage />
+      </TestProviders>,
+    );
+
+    await waitFor(() => {
+      const contactCells = screen.getAllByText('Nguyễn Văn Liên Hệ');
+      expect(contactCells.some((el) => Boolean(el.closest('tr')))).toBe(true);
+    });
+
+    const contactRow = screen
+      .getAllByText('Nguyễn Văn Liên Hệ')
+      .find((el) => Boolean(el.closest('tr')))
+      ?.closest('tr');
+    const triggerButton = contactRow?.querySelector('button');
+    expect(triggerButton).toBeTruthy();
+    fireEvent.click(triggerButton!);
+
+    const deleteItem = await screen.findByText('Xóa liên hệ');
+    fireEvent.click(deleteItem);
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Xóa người liên hệ').length).toBeGreaterThan(0);
+      expect(screen.getByText('Bạn có chắc chắn muốn xóa người liên hệ này?')).toBeInTheDocument();
+    });
+
+    const confirmBtn = await screen.findByRole('button', { name: 'Xóa' });
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(mockDeleteContact).toHaveBeenCalledWith('cust-a-uuid', 'contact-1');
     });
   });
 
@@ -129,13 +197,13 @@ describe('Ticket 03: Customer Detail & Drawer Anti-IDOR 404 Guard', () => {
 
     const qc = makeClient();
     render(
-      <QueryClientProvider client={qc}>
+      <TestProviders queryClient={qc}>
         <CustomerDetailDrawer
           visible={true}
           customerId="cust-b-uuid"
           onClose={onClose}
         />
-      </QueryClientProvider>,
+      </TestProviders>,
     );
 
     await waitFor(() => {
@@ -171,13 +239,13 @@ describe('Ticket 03: Customer Detail & Drawer Anti-IDOR 404 Guard', () => {
 
     const qc = makeClient();
     render(
-      <QueryClientProvider client={qc}>
+      <TestProviders queryClient={qc}>
         <CustomerDetailDrawer
           visible={true}
           customerId="cust-a-uuid"
           onClose={jest.fn()}
         />
-      </QueryClientProvider>,
+      </TestProviders>,
     );
 
     await waitFor(() => {

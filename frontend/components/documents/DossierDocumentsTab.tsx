@@ -428,7 +428,7 @@ export default function DossierDocumentsTab({
               onRemove={() => setFileList([])}
             >
               <p className="ant-upload-drag-icon">
-                <UploadOutlined className="text-2xl text-[var(--ceo-primary-600)]" />
+                <UploadOutlined className="text-2xl text-[var(--color-primary-600)]" />
               </p>
               <p className="ant-upload-text text-sm">
                 Kéo thả tệp vào đây hoặc nhấn để duyệt tệp

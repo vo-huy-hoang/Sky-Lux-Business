@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { TenantContext } from '../../common/tenant/tenant-context';
 import { Estimate } from '../estimates/entities/estimate.entity';
 import { EstimateRevenueLine } from '../estimates/entities/estimate-revenue-line.entity';
 import { EstimateCostLine } from '../estimates/entities/estimate-cost-line.entity';
@@ -134,6 +135,16 @@ export class FinancialReadModelService {
     private readonly costLineRepository: Repository<EstimateCostLine>,
   ) {}
 
+  private resolveTenantOrgId(explicitOrgId?: string): string {
+    const contextOrgId = TenantContext.getOrganizationId();
+    if (contextOrgId && explicitOrgId && contextOrgId !== explicitOrgId) {
+      throw new ForbiddenException(
+        `Cross-tenant access blocked by persistence seam: context=${contextOrgId}, requested=${explicitOrgId}`,
+      );
+    }
+    return contextOrgId ?? explicitOrgId ?? '';
+  }
+
   /**
    * Canonical in-memory ranking matching `LATEST_APPROVED_ESTIMATE_SUBQUERY`:
    * strictly non-deleted `APPROVED` estimates ordered by
@@ -163,7 +174,8 @@ export class FinancialReadModelService {
   async getLatestApprovedEstimateIds(
     params: ApprovedEstimateQueryParams,
   ): Promise<string[]> {
-    const { organizationId, salesUserId, startUtc, endUtc, allTime } = params;
+    const organizationId = this.resolveTenantOrgId(params.organizationId);
+    const { salesUserId, startUtc, endUtc, allTime } = params;
 
     const qb = this.estimateRepository
       .createQueryBuilder('estimate')
@@ -202,6 +214,7 @@ export class FinancialReadModelService {
     organizationId: string,
     estimateIds: string[],
   ): Promise<ValuedEstimateTotals> {
+    organizationId = this.resolveTenantOrgId(organizationId);
     if (!estimateIds || estimateIds.length === 0) {
       return {
         revenueGross: 0,
@@ -267,6 +280,7 @@ export class FinancialReadModelService {
     organizationId: string,
     estimateIds: string[],
   ): Promise<Map<string, ValuedEstimateTotals>> {
+    organizationId = this.resolveTenantOrgId(organizationId);
     const map = new Map<string, ValuedEstimateTotals>();
     if (!estimateIds || estimateIds.length === 0) return map;
 
@@ -341,8 +355,8 @@ export class FinancialReadModelService {
   async getMonthlyFinancialTrend(
     params: MonthlyFinancialTrendParams,
   ): Promise<MonthlyFinancialPoint[]> {
+    const organizationId = this.resolveTenantOrgId(params.organizationId);
     const {
-      organizationId,
       year,
       allTime = false,
       timeZone = DEFAULT_BUSINESS_TIMEZONE,
@@ -450,8 +464,8 @@ export class FinancialReadModelService {
   async getTopCustomerRevenue(
     params: TopCustomerRevenueParams,
   ): Promise<TopCustomerRevenueItem[]> {
+    const organizationId = this.resolveTenantOrgId(params.organizationId);
     const {
-      organizationId,
       startUtc,
       endUtc,
       allTime = false,
@@ -508,8 +522,8 @@ export class FinancialReadModelService {
   async getSupplierSpendSummary(
     params: SupplierSpendQueryParams,
   ): Promise<SupplierSpendSummary> {
+    const organizationId = this.resolveTenantOrgId(params.organizationId);
     const {
-      organizationId,
       startUtc,
       endUtc,
       allTime = false,
@@ -679,6 +693,7 @@ export class FinancialReadModelService {
     supplierIds: string[],
     countableStatuses: DossierStatus[] = DEFAULT_COUNTABLE_SUPPLIER_STATUSES,
   ): Promise<Map<string, number>> {
+    organizationId = this.resolveTenantOrgId(organizationId);
     const totals = new Map<string, number>();
     if (
       !supplierIds ||
@@ -730,6 +745,7 @@ export class FinancialReadModelService {
   async getSalesFinancialPerformance(
     organizationId: string,
   ): Promise<Map<string, SalesFinancialStats>> {
+    organizationId = this.resolveTenantOrgId(organizationId);
     const [revRows, costRows] = await Promise.all([
       this.revenueLineRepository
         .createQueryBuilder('line')

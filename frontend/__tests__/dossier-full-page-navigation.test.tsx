@@ -92,8 +92,7 @@ describe('Dossier Navigation - Full Page & Drawer Removal', () => {
   beforeEach(() => {
     mockDossiersList.mockReturnValue({
       data: {
-        total: 1,
-        items: [
+        data: [
           {
             id: 'dossier-uuid-1234',
             code: 'TOUR-2026-001',
@@ -109,6 +108,12 @@ describe('Dossier Navigation - Full Page & Drawer Removal', () => {
             updatedAt: '2026-09-01T10:00:00Z',
           },
         ],
+        meta: {
+          total: 1,
+          page: 1,
+          pageSize: 20,
+          totalPages: 1,
+        },
       },
       isLoading: false,
       refetch: jest.fn(),

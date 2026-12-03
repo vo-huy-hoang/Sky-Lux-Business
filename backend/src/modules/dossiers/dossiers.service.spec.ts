@@ -32,6 +32,7 @@ import { DossierAccessPolicyService } from './dossier-access-policy.service';
 import { QueryArchivedDossierDto } from './dto/query-archived-dossier.dto';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import { createMockSelectQueryBuilder } from '../../common/testing/typeorm-test-adapters';
 
 describe('DossiersService', () => {
   let service: DossiersService;
@@ -55,19 +56,7 @@ describe('DossiersService', () => {
     status: DossierStatus.DRAFT,
   } as unknown as Dossier;
 
-  const mockQueryBuilder = {
-    setLock: jest.fn().mockReturnThis(),
-    leftJoinAndSelect: jest.fn().mockReturnThis(),
-    where: jest.fn().mockReturnThis(),
-    andWhere: jest.fn().mockReturnThis(),
-    orderBy: jest.fn().mockReturnThis(),
-    skip: jest.fn().mockReturnThis(),
-    take: jest.fn().mockReturnThis(),
-    withDeleted: jest.fn().mockReturnThis(),
-    getOne: jest.fn(),
-    getManyAndCount: jest.fn(),
-    getMany: jest.fn(),
-  };
+  const mockQueryBuilder = createMockSelectQueryBuilder();
 
   const mockDossierRepository = {
     createQueryBuilder: jest.fn(() => mockQueryBuilder),
@@ -286,6 +275,64 @@ describe('DossiersService', () => {
         expect.stringContaining('dossier.startDate <= :scheduleTo'),
         expect.anything(),
       );
+    });
+
+    it('should return scoped meta.summary respecting visibility scope, filters, and non-deleted dossiers', async () => {
+      const summaryQb = createMockSelectQueryBuilder({
+        getRawOne: jest.fn().mockResolvedValue({
+          total: '18',
+          waiting: '9',
+          approved: '6',
+          needsChanges: '3',
+        }),
+      });
+      const listQb = createMockSelectQueryBuilder({
+        getManyAndCount: jest.fn().mockResolvedValue([[mockDossier], 18]),
+      });
+
+      (repository.createQueryBuilder as jest.Mock)
+        .mockReturnValueOnce(listQb)
+        .mockReturnValueOnce(summaryQb);
+
+      const salesUser = {
+        ...mockUserPayload,
+        id: 'sales-scoped-1',
+        permissions: ['dossier.view.own'],
+        roles: ['SALES'],
+      } as unknown as CurrentUserPayload;
+
+      const result = await service.findAll(salesUser, {
+        page: 1,
+        limit: 10,
+        search: 'VIP',
+        status: DossierStatus.APPROVED,
+      });
+
+      expect(summaryQb.where).toHaveBeenCalledWith(
+        'dossier.organizationId = :organizationId',
+        { organizationId: 'org-uuid' },
+      );
+      expect(summaryQb.andWhere).toHaveBeenCalledWith(
+        'dossier.deletedAt IS NULL',
+      );
+      expect(summaryQb.andWhere).not.toHaveBeenCalledWith(
+        'dossier.status = :status',
+        expect.anything(),
+      );
+      expect(summaryQb.andWhere).toHaveBeenCalledWith(
+        expect.stringContaining('dossier.salesUserId = :userId'),
+        { userId: 'sales-scoped-1' },
+      );
+      expect(summaryQb.andWhere).toHaveBeenCalledWith(
+        '(dossier.code ILIKE :search OR dossier.name ILIKE :search OR dossier.route ILIKE :search OR dossier.customerName ILIKE :search OR customer.code ILIKE :search OR customer.displayName ILIKE :search OR customer.phone ILIKE :search OR customer.email ILIKE :search)',
+        { search: '%VIP%' },
+      );
+      expect((result.meta as any).summary).toEqual({
+        total: 18,
+        waiting: 9,
+        approved: 6,
+        needsChanges: 3,
+      });
     });
 
     it('should parse comma-separated statuses and boolean strings in QueryDossierDto cleanly', async () => {

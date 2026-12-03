@@ -106,13 +106,13 @@ export default function ApprovalsPage() {
     {
       title: 'Mã hồ sơ', width: 135,
       render: (_: unknown, item: EstimateItem) => (
-        <Link href={`/dossiers/${item.dossierId}`} className="font-semibold text-[var(--ceo-primary-700)]">
+        <Link href={`/dossiers/${item.dossierId}`} className="font-semibold text-[var(--color-primary-700)]">
           {item.dossier?.code || item.dossierId.slice(0, 8)}
         </Link>
       ),
     },
     { title: 'Hồ sơ / Chương trình', render: (_: unknown, item: EstimateItem) => (
-      <div><div className="font-semibold">{item.dossier?.name || 'Hồ sơ chưa có tên'}</div><div className="mt-0.5 text-xs text-[var(--ceo-text-muted)]">{item.dossier?.route || '-'}</div></div>
+      <div><div className="font-semibold">{item.dossier?.name || 'Hồ sơ chưa có tên'}</div><div className="mt-0.5 text-xs text-[var(--color-text-muted)]">{item.dossier?.route || '-'}</div></div>
     ) },
     { title: 'Phiên bản', dataIndex: 'versionNo', width: 88, align: 'center' as const, render: (value: number) => `V${value}` },
     { title: 'Ngày gửi duyệt', dataIndex: 'submittedAt', width: 158, render: (value?: string, item?: EstimateItem) => dateTime(value || item?.createdAt) },
@@ -163,10 +163,10 @@ export default function ApprovalsPage() {
       </div>
 
       <Row gutter={[12, 12]}>
-        <Col xs={24} sm={12} xl={6}><Card className="ceo-card ceo-metric-card"><div className="flex items-center gap-4"><span className="ceo-metric-icon bg-[var(--ceo-gold-soft)] text-[var(--ceo-gold-strong)]"><ClockCircleOutlined /></span><div><Text type="secondary">Chờ duyệt</Text><div className="text-2xl font-bold">{isLoading ? <Skeleton.Input active size="small" /> : submittedCount}</div><Text className="text-xs text-[var(--ceo-text-muted)]">Hồ sơ cần thẩm định</Text></div></div></Card></Col>
-        <Col xs={24} sm={12} xl={6}><Card className="ceo-card ceo-metric-card"><div className="flex items-center gap-4"><span className="ceo-metric-icon bg-[var(--ceo-info-soft)] text-[var(--ceo-info)]"><FileDoneOutlined /></span><div><Text type="secondary">Đang xem xét</Text><div className="text-2xl font-bold">{isLoading ? <Skeleton.Input active size="small" /> : reviewingCount}</div><Text className="text-xs text-[var(--ceo-text-muted)]">Đã được tiếp nhận</Text></div></div></Card></Col>
-        <Col xs={24} sm={12} xl={6}><Card className="ceo-card ceo-metric-card"><div className="flex items-center gap-4"><span className="ceo-metric-icon bg-[var(--ceo-primary-soft)] text-[var(--ceo-primary-600)]"><FileDoneOutlined /></span><div><Text type="secondary">Tổng hàng hiển thị</Text><div className="text-2xl font-bold">{isLoading ? <Skeleton.Input active size="small" /> : estimates.length}</div><Text className="text-xs text-[var(--ceo-text-muted)]">Theo bộ lọc hiện tại</Text></div></div></Card></Col>
-        <Col xs={24} sm={12} xl={6}><Card className="ceo-card ceo-metric-card"><div className="flex items-center gap-4"><span className="ceo-metric-icon bg-[var(--ceo-purple-soft)] text-[var(--ceo-purple)]"><WarningOutlined /></span><div><Text type="secondary">Quá hạn SLA</Text><div className="text-2xl font-bold text-[var(--ceo-text-soft)]">-</div><Text className="text-xs text-[var(--ceo-text-muted)]">Chưa thiết lập cảnh báo SLA</Text></div></div></Card></Col>
+        <Col xs={24} sm={12} xl={6}><Card className="ceo-card ceo-metric-card"><div className="flex items-center gap-4"><span className="ceo-metric-icon bg-[var(--color-gold-soft)] text-[var(--color-gold-strong)]"><ClockCircleOutlined /></span><div><Text type="secondary">Chờ duyệt</Text><div className="text-2xl font-bold">{isLoading ? <Skeleton.Input active size="small" /> : submittedCount}</div><Text className="text-xs text-[var(--color-text-muted)]">Hồ sơ cần thẩm định</Text></div></div></Card></Col>
+        <Col xs={24} sm={12} xl={6}><Card className="ceo-card ceo-metric-card"><div className="flex items-center gap-4"><span className="ceo-metric-icon bg-[var(--color-info-soft)] text-[var(--color-info)]"><FileDoneOutlined /></span><div><Text type="secondary">Đang xem xét</Text><div className="text-2xl font-bold">{isLoading ? <Skeleton.Input active size="small" /> : reviewingCount}</div><Text className="text-xs text-[var(--color-text-muted)]">Đã được tiếp nhận</Text></div></div></Card></Col>
+        <Col xs={24} sm={12} xl={6}><Card className="ceo-card ceo-metric-card"><div className="flex items-center gap-4"><span className="ceo-metric-icon bg-[var(--color-primary-soft)] text-[var(--color-primary-600)]"><FileDoneOutlined /></span><div><Text type="secondary">Tổng hàng hiển thị</Text><div className="text-2xl font-bold">{isLoading ? <Skeleton.Input active size="small" /> : estimates.length}</div><Text className="text-xs text-[var(--color-text-muted)]">Theo bộ lọc hiện tại</Text></div></div></Card></Col>
+        <Col xs={24} sm={12} xl={6}><Card className="ceo-card ceo-metric-card"><div className="flex items-center gap-4"><span className="ceo-metric-icon bg-[var(--color-purple-soft)] text-[var(--color-purple)]"><WarningOutlined /></span><div><Text type="secondary">Quá hạn SLA</Text><div className="text-2xl font-bold text-[var(--color-text-soft)]">-</div><Text className="text-xs text-[var(--color-text-muted)]">Chưa thiết lập cảnh báo SLA</Text></div></div></Card></Col>
       </Row>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
@@ -177,10 +177,10 @@ export default function ApprovalsPage() {
           {isLoading ? <Skeleton active /> : estimates.length ? (
             <div className="space-y-2">
               {estimates.slice(0, 5).map((item) => (
-                <Link key={item.id} href={`/dossiers/${item.dossierId}`} className="block rounded-md border border-[var(--ceo-divider)] p-3 transition-colors hover:border-[var(--ceo-primary-700)]">
+                <Link key={item.id} href={`/dossiers/${item.dossierId}`} className="block rounded-md border border-[var(--color-divider)] p-3 transition-colors hover:border-[var(--color-primary-700)]">
                   <div className="flex items-start justify-between gap-3"><Text strong>{item.dossier?.code || item.dossierId.slice(0, 8)}</Text><ArrowLink /></div>
-                  <div className="mt-1 truncate text-xs text-[var(--ceo-text-muted)]">{item.dossier?.name || item.dossier?.route || 'Hồ sơ dự toán'}</div>
-                  <div className="mt-2 text-xs font-semibold text-[var(--ceo-warning)]">{waitingTime(item.submittedAt || item.createdAt)}</div>
+                  <div className="mt-1 truncate text-xs text-[var(--color-text-muted)]">{item.dossier?.name || item.dossier?.route || 'Hồ sơ dự toán'}</div>
+                  <div className="mt-2 text-xs font-semibold text-[var(--color-warning)]">{waitingTime(item.submittedAt || item.createdAt)}</div>
                 </Link>
               ))}
             </div>
@@ -202,5 +202,5 @@ export default function ApprovalsPage() {
 }
 
 function ArrowLink() {
-  return <ArrowRightOutlined aria-hidden className="text-[var(--ceo-primary-700)]" />;
+  return <ArrowRightOutlined aria-hidden className="text-[var(--color-primary-700)]" />;
 }

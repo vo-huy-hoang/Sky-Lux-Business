@@ -1,99 +1,102 @@
-import { apiClient } from '@/lib/api-client';
+import { renderHook, waitFor } from '@testing-library/react';
 import { masterDataService } from '@/services/master-data.service';
+import {
+  useBusinessLines,
+  useMarketTypes,
+  usePassengerTypes,
+  useServiceCategories,
+  useSupplierTypes,
+  useUnits,
+} from '@/hooks/use-master-data';
+import {
+  createHookWrapper,
+  FakeHttpTransport,
+  installFakeHttpTransport,
+} from './test-utils';
 
-jest.mock('@/lib/api-client', () => ({
-  apiClient: {
-    get: jest.fn(),
-  },
-}));
+describe('MasterDataService & Hooks (HttpTransport Seam Integration)', () => {
+  let transport: FakeHttpTransport;
+  let restoreTransport: () => void;
 
-describe('MasterDataService (Frontend)', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
-  const mockResponse = {
-    data: [
-      {
-        id: 'mock-id-1',
-        code: 'CODE_1',
-        name: 'Name 1',
-        status: 'ACTIVE',
-        createdAt: '2026-08-24T00:00:00.000Z',
-        updatedAt: '2026-08-24T00:00:00.000Z',
-      },
-    ],
-    meta: {
-      page: 1,
-      pageSize: 20,
-      total: 1,
-    },
+  const sampleItem = {
+    id: 'mock-id-1',
+    code: 'CODE_1',
+    name: 'Name 1',
+    status: 'ACTIVE',
+    createdAt: '2026-08-24T00:00:00.000Z',
+    updatedAt: '2026-08-24T00:00:00.000Z',
   };
 
-  it('API-MASTER-001: getBusinessLines calls /master-data/business-lines', async () => {
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockResponse);
-
-    const params = { page: 1, pageSize: 20, status: 'ACTIVE', search: 'INBOUND' };
-    const result = await masterDataService.getBusinessLines(params);
-
-    expect(apiClient.get).toHaveBeenCalledWith('/master-data/business-lines', {
-      params,
-    });
-    expect(result).toEqual(mockResponse);
+  beforeEach(() => {
+    const installed = installFakeHttpTransport();
+    transport = installed.transport;
+    restoreTransport = installed.restore;
   });
 
-  it('API-MASTER-002: getMarketTypes calls /master-data/market-types', async () => {
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockResponse);
-
-    const result = await masterDataService.getMarketTypes();
-
-    expect(apiClient.get).toHaveBeenCalledWith('/master-data/market-types', {
-      params: undefined,
-    });
-    expect(result).toEqual(mockResponse);
+  afterEach(() => {
+    restoreTransport();
   });
 
-  it('API-MASTER-003: getServiceCategories calls /master-data/service-categories', async () => {
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockResponse);
+  it('normalizes raw arrays and legacy { items, total } responses across all 6 master-data endpoints', async () => {
+    transport
+      .on('GET', '/master-data/business-lines', () => ({
+        items: [sampleItem],
+        total: 1,
+      }))
+      .on('GET', '/master-data/market-types', () => [sampleItem])
+      .on('GET', '/master-data/service-categories', () => [sampleItem])
+      .on('GET', '/master-data/passenger-types', () => [sampleItem])
+      .on('GET', '/master-data/supplier-types', () => [sampleItem])
+      .on('GET', '/master-data/units', () => [sampleItem]);
 
-    const result = await masterDataService.getServiceCategories();
-
-    expect(apiClient.get).toHaveBeenCalledWith('/master-data/service-categories', {
-      params: undefined,
+    const controller = new AbortController();
+    const bl = await masterDataService.getBusinessLines(
+      { page: 1, pageSize: 20, status: 'ACTIVE', search: 'INBOUND' },
+      { signal: controller.signal },
+    );
+    expect(bl).toEqual({
+      data: [sampleItem],
+      meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
     });
-    expect(result).toEqual(mockResponse);
+    expect(transport.get).toHaveBeenCalledWith('/master-data/business-lines', {
+      params: { page: 1, pageSize: 20, status: 'ACTIVE', search: 'INBOUND' },
+      signal: controller.signal,
+    });
+
+    const allOthers = await Promise.all([
+      masterDataService.getMarketTypes(),
+      masterDataService.getServiceCategories(),
+      masterDataService.getPassengerTypes(),
+      masterDataService.getSupplierTypes(),
+      masterDataService.getUnits(),
+    ]);
+
+    for (const res of allOthers) {
+      expect(res.data).toEqual([sampleItem]);
+      expect(res.meta.total).toBe(1);
+    }
   });
 
-  it('API-MASTER-004: getPassengerTypes calls /master-data/passenger-types', async () => {
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockResponse);
+  it('integrates all 6 master-data TanStack Query hooks with TestProviders', async () => {
+    const { Wrapper } = createHookWrapper({ transport });
+    transport.on('GET', /^\/master-data\//, () => ({
+      data: [sampleItem],
+      meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+    }));
 
-    const result = await masterDataService.getPassengerTypes();
+    const hookCalls = [
+      () => useBusinessLines({ page: 1 }),
+      () => useMarketTypes(),
+      () => useServiceCategories(),
+      () => usePassengerTypes(),
+      () => useSupplierTypes(),
+      () => useUnits(),
+    ];
 
-    expect(apiClient.get).toHaveBeenCalledWith('/master-data/passenger-types', {
-      params: undefined,
-    });
-    expect(result).toEqual(mockResponse);
-  });
-
-  it('API-MASTER-005: getSupplierTypes calls /master-data/supplier-types', async () => {
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockResponse);
-
-    const result = await masterDataService.getSupplierTypes();
-
-    expect(apiClient.get).toHaveBeenCalledWith('/master-data/supplier-types', {
-      params: undefined,
-    });
-    expect(result).toEqual(mockResponse);
-  });
-
-  it('API-MASTER-006: getUnits calls /master-data/units', async () => {
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockResponse);
-
-    const result = await masterDataService.getUnits();
-
-    expect(apiClient.get).toHaveBeenCalledWith('/master-data/units', {
-      params: undefined,
-    });
-    expect(result).toEqual(mockResponse);
+    for (const useMasterHook of hookCalls) {
+      const { result } = renderHook(useMasterHook, { wrapper: Wrapper });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(result.current.data?.data).toEqual([sampleItem]);
+    }
   });
 });

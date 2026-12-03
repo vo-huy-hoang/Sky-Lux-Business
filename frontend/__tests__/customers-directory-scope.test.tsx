@@ -91,7 +91,7 @@ describe('Ticket 01: Customers Directory Scoped UI Hints & Controls', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Khách hàng của tôi')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
       expect(
         screen.getByText('Khách hàng bạn phụ trách / đã import'),
       ).toBeInTheDocument();

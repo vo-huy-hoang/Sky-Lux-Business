@@ -1,3 +1,5 @@
+import { PaginatedResponse } from './api';
+
 export type SupplierStatus = 'ACTIVE' | 'INACTIVE' | 'LOCKED';
 
 export interface SupplierType {
@@ -64,15 +66,7 @@ export interface QuerySupplierParams {
   supplierTypeId?: string;
 }
 
-export interface PaginatedSuppliersResponse {
-  data: SupplierItem[];
-  meta: {
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages: number;
-  };
-}
+export type PaginatedSuppliersResponse = PaginatedResponse<SupplierItem>;
 
 export interface SupplierDossierHistoryItem {
   dossierId: string;
@@ -93,12 +87,4 @@ export interface QuerySupplierDossiersParams {
   completedOnly?: boolean;
 }
 
-export interface PaginatedSupplierDossiersResponse {
-  data: SupplierDossierHistoryItem[];
-  meta: {
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages: number;
-  };
-}
+export type PaginatedSupplierDossiersResponse = PaginatedResponse<SupplierDossierHistoryItem>;

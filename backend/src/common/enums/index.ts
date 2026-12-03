@@ -140,8 +140,3 @@ export enum KpiPeriodType {
   QUARTERLY = 'QUARTERLY',
   YEARLY = 'YEARLY',
 }
-
-export enum AccountingPeriodStatus {
-  OPEN = 'OPEN',
-  LOCKED = 'LOCKED',
-}

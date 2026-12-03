@@ -28,6 +28,7 @@ import {
   AuditAction,
   AuditEntityType,
 } from '../audit-logs/audit-event.constants';
+import { createTenantScopedRepository, TenantScopedRepositoryType } from '../../common/tenant';
 
 export interface CustomerSummaryMetrics {
   total: number;
@@ -37,7 +38,6 @@ export interface CustomerSummaryMetrics {
 }
 
 type CustomerListItem = Customer & {
-  customerIds: string[];
   dossierCount: number;
 };
 
@@ -49,13 +49,17 @@ export type PaginatedCustomersResult = PaginatedResponse<CustomerListItem> & {
 
 @Injectable()
 export class CustomersService {
+  private readonly customerRepository: TenantScopedRepositoryType<Customer>;
+  private readonly contactRepository: TenantScopedRepositoryType<CustomerContact>;
+  private readonly dossierRepository: TenantScopedRepositoryType<Dossier>;
+
   constructor(
     @InjectRepository(Customer)
-    private readonly customerRepository: Repository<Customer>,
+    customerRepository: Repository<Customer>,
     @InjectRepository(CustomerContact)
-    private readonly contactRepository: Repository<CustomerContact>,
+    contactRepository: Repository<CustomerContact>,
     @InjectRepository(Dossier)
-    private readonly dossierRepository: Repository<Dossier>,
+    dossierRepository: Repository<Dossier>,
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
     private readonly auditLogsService: AuditLogsService,
@@ -64,7 +68,11 @@ export class CustomersService {
     private readonly dossierAccessPolicy?: DossierAccessPolicyService,
     @Optional()
     private readonly customerAccessPolicy?: CustomerAccessPolicyService,
-  ) {}
+  ) {
+    this.customerRepository = createTenantScopedRepository(customerRepository);
+    this.contactRepository = createTenantScopedRepository(contactRepository);
+    this.dossierRepository = createTenantScopedRepository(dossierRepository);
+  }
 
   async findAll(
     organizationId: string,
@@ -125,7 +133,6 @@ export class CustomersService {
           customer.assignedSales,
         ) as typeof customer.assignedSales;
         return Object.assign(customer, {
-          customerIds: [customer.id],
           dossierCount: dossierCounts.get(customer.id) || 0,
         });
       }),
@@ -152,12 +159,6 @@ export class CustomersService {
     | undefined
   > {
     const summaryQb = this.customerRepository.createQueryBuilder('customer');
-    if (
-      typeof (summaryQb as any).select !== 'function' ||
-      typeof (summaryQb as any).getRawOne !== 'function'
-    ) {
-      return undefined;
-    }
 
     summaryQb
       .select('COUNT(customer.id)', 'total')

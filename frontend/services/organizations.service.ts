@@ -1,4 +1,4 @@
-import { apiClient, RequestOptions } from '@/lib/api-client';
+import { http, RequestOptions } from '@/lib/http-transport';
 import {
   OrganizationItem,
   OrganizationSettingItem,
@@ -6,27 +6,27 @@ import {
 } from '@/types/organization';
 
 export const organizationsService = {
-  listOrganizations: (options?: RequestOptions) => {
-    return apiClient.get<any, OrganizationItem[]>('/organization/all', {
+  listOrganizations: (options?: RequestOptions): Promise<OrganizationItem[]> => {
+    return http.get<OrganizationItem[]>('/organization/all', {
       signal: options?.signal,
     });
   },
 
-  createOrganization: (data: CreateOrganizationInput) => {
-    return apiClient.post<any, OrganizationItem>('/organization', data);
+  createOrganization: (data: CreateOrganizationInput): Promise<OrganizationItem> => {
+    return http.post<OrganizationItem>('/organization', data);
   },
 
-  updateOrganization: (id: string, data: Partial<OrganizationItem>) =>
-    apiClient.patch<any, OrganizationItem>(`/organization/${id}`, data),
+  updateOrganization: (id: string, data: Partial<OrganizationItem>): Promise<OrganizationItem> =>
+    http.patch<OrganizationItem>(`/organization/${id}`, data),
 
-  deleteOrganization: (id: string) =>
-    apiClient.delete<any, { deleted: boolean; id: string }>(`/organization/${id}`),
+  deleteOrganization: (id: string): Promise<{ deleted: boolean; id: string }> =>
+    http.delete<{ deleted: boolean; id: string }>(`/organization/${id}`),
 
   /**
    * API-ORG-001: Lấy thông tin chi tiết tổ chức/doanh nghiệp
    */
-  getProfile: (options?: RequestOptions) => {
-    return apiClient.get<any, OrganizationItem>('/organization', {
+  getProfile: (options?: RequestOptions): Promise<OrganizationItem> => {
+    return http.get<OrganizationItem>('/organization', {
       signal: options?.signal,
     });
   },
@@ -34,15 +34,15 @@ export const organizationsService = {
   /**
    * API-ORG-002: Cập nhật thông tin tổ chức/doanh nghiệp
    */
-  updateProfile: (data: Partial<OrganizationItem>) => {
-    return apiClient.patch<any, OrganizationItem>('/organization', data);
+  updateProfile: (data: Partial<OrganizationItem>): Promise<OrganizationItem> => {
+    return http.patch<OrganizationItem>('/organization', data);
   },
 
   /**
    * API-ORG-003: Lấy danh sách thiết lập/cấu hình của tổ chức
    */
-  getSettings: (options?: RequestOptions) => {
-    return apiClient.get<any, OrganizationSettings>('/organization/settings', {
+  getSettings: (options?: RequestOptions): Promise<OrganizationSettings> => {
+    return http.get<OrganizationSettings>('/organization/settings', {
       signal: options?.signal,
     });
   },
@@ -50,8 +50,8 @@ export const organizationsService = {
   /**
    * API-ORG-004: Cập nhật cấu hình tổ chức theo key
    */
-  updateSetting: (key: string, value: any) => {
-    return apiClient.put<any, OrganizationSettingItem>(
+  updateSetting: (key: string, value: any): Promise<OrganizationSettingItem> => {
+    return http.put<OrganizationSettingItem>(
       `/organization/settings/${key}`,
       {
         value,

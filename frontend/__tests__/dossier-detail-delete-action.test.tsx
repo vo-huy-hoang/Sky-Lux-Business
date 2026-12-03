@@ -1,7 +1,8 @@
 import '@testing-library/jest-dom';
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
+import { TestProviders } from './test-utils';
 import { DossierHeader } from '@/components/dossiers/detail/components/DossierHeader';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { dossiersService } from '@/services/dossiers.service';
@@ -60,7 +61,7 @@ const createTestQueryClient = () =>
 
 const renderWithQuery = (ui: React.ReactElement) => {
   const testClient = createTestQueryClient();
-  return render(<QueryClientProvider client={testClient}>{ui}</QueryClientProvider>);
+  return render(<TestProviders queryClient={testClient}>{ui}</TestProviders>);
 };
 
 describe('Ticket 03: Dossier Header Delete Action & Danger Modal Integration', () => {

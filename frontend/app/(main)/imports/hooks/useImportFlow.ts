@@ -8,6 +8,35 @@ import { ImportRow, ImportSession } from '@/types/import';
 import { queryKeys } from '@/lib/query-keys';
 import { useImportWizardStore } from '@/lib/stores/import-wizard-store';
 
+export interface UpdateImportRowStagingVariables {
+  sessionId: string;
+  rowId: string;
+  rawData: Record<string, unknown>;
+  successMessage?: string;
+  errorMessage?: string;
+}
+
+export function useImportStagingMutation() {
+  const { message } = App.useApp();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ sessionId, rowId, rawData }: UpdateImportRowStagingVariables) =>
+      importsService.updateRowStaging(sessionId, rowId, { rawData }),
+    onSuccess: async (_data, variables) => {
+      if (variables.successMessage) {
+        message?.success?.(variables.successMessage);
+      }
+      await queryClient.invalidateQueries({ queryKey: queryKeys.imports.all });
+    },
+    onError: (err: any, variables) => {
+      if (variables.errorMessage) {
+        message?.error?.(err?.message || variables.errorMessage);
+      }
+    },
+  });
+}
+
 export function useImportFlow() {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
@@ -33,7 +62,7 @@ export function useImportFlow() {
     isLoading: isLoadingSession,
     refetch: refetchSession,
   } = useQuery<ImportSession>({
-    queryKey: queryKeys.imports.sessions({ sessionId: currentSessionId || undefined }),
+    queryKey: queryKeys.imports.session(currentSessionId || undefined),
     queryFn: ({ signal }) => importsService.getSession(currentSessionId!, { signal }),
     enabled: !!currentSessionId,
     refetchInterval: (query) => {
@@ -49,7 +78,7 @@ export function useImportFlow() {
     isLoading: isLoadingPreview,
     refetch: refetchPreview,
   } = useQuery({
-    queryKey: queryKeys.imports.sessions({ currentSessionId, activeTab, page, pageSize }),
+    queryKey: queryKeys.imports.preview(currentSessionId || undefined, { activeTab, page, pageSize }),
     queryFn: ({ signal }) =>
       importsService.getPreview(
         currentSessionId!,
@@ -212,12 +241,37 @@ export function useImportFlow() {
           return params === sessionIdToReset;
         }
 
+        if (resource === 'session') {
+          return params === sessionIdToReset;
+        }
+
+        if (resource === 'preview') {
+          return params === sessionIdToReset;
+        }
+
         if (resource === 'sessions' && params && typeof params === 'object') {
           return Object.values(params as Record<string, unknown>).includes(sessionIdToReset);
         }
 
         return false;
       },
+    });
+  };
+
+  const updateRowStagingMutation = useImportStagingMutation();
+
+  const updateRowStaging = async (
+    rowId: string,
+    rawData: Record<string, unknown>,
+    options?: { successMessage?: string; errorMessage?: string },
+  ) => {
+    if (!currentSessionId) return undefined;
+    return updateRowStagingMutation.mutateAsync({
+      sessionId: currentSessionId,
+      rowId,
+      rawData,
+      successMessage: options?.successMessage,
+      errorMessage: options?.errorMessage,
     });
   };
 
@@ -246,6 +300,8 @@ export function useImportFlow() {
     uploadMutation,
     validateMutation,
     confirmMutation,
+    updateRowStaging,
+    isUpdatingRowStaging: updateRowStagingMutation.isPending,
     confirmedResult,
     editingRow,
     setEditingRow,

@@ -66,6 +66,7 @@ export default function ImportsPage() {
                   errorsData={flow.errorsData}
                   isLoading={flow.isLoadingPreview || flow.isLoadingSession}
                   onEditMetadata={flow.handleRowEdit}
+                  onUpdateRowStaging={flow.updateRowStaging}
                 />
               </>
             )

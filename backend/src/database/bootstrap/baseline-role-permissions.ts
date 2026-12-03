@@ -111,23 +111,8 @@ export async function syncBaselinePermissionsForRole(
     return;
   }
 
-  if (!manager || typeof manager.getRepository !== 'function') {
-    return;
-  }
-
   const permissionRepo = manager.getRepository(Permission);
   const rolePermRepo = manager.getRepository(RolePermission);
-
-  if (
-    !permissionRepo ||
-    typeof permissionRepo.find !== 'function' ||
-    !rolePermRepo ||
-    typeof rolePermRepo.find !== 'function' ||
-    typeof rolePermRepo.create !== 'function' ||
-    typeof rolePermRepo.save !== 'function'
-  ) {
-    return;
-  }
 
   const permissions = await permissionRepo.find({
     where: { code: In(baselineCodes) },

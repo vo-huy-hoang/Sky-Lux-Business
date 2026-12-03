@@ -1,3 +1,5 @@
+import { PaginatedResponse } from './api';
+
 export enum EstimateStatus {
   DRAFT = 'DRAFT',
   SUBMITTED = 'SUBMITTED',
@@ -91,12 +93,4 @@ export interface EstimateItem {
 }
 
 
-export interface PaginatedEstimatesResponse {
-  data: EstimateItem[];
-  meta: {
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages: number;
-  };
-}
+export type PaginatedEstimatesResponse = PaginatedResponse<EstimateItem>;

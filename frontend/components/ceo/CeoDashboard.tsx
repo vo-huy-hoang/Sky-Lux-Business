@@ -48,24 +48,13 @@ import { formatCurrency } from '@/lib/financial-calculations';
 import { RevenueBreakdownToggle, RevenueBreakdownMode } from '@/components/ceo/RevenueBreakdownToggle';
 import { getRevenueDonutSlices, RevenueDonutChart } from '@/components/ceo/RevenueDonutChart';
 import { themeTokens } from '@/lib/theme/tokens.config';
+import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
+import { formatDateTime } from '@/lib/formatters';
 import dayjs from 'dayjs';
 import CeoExportActions from './widgets/CeoExportActions';
 import CeoMetricsGrid from './widgets/CeoMetricsGrid';
 import CeoRevenueTrendWidget from './widgets/CeoRevenueTrendWidget';
 import { CeoDossiersTable } from './widgets/CeoPerformanceTable';
-
-const STATUS_META: Record<string, { label: string; className: string; color: string }> = {
-  DRAFT: { label: 'Mới nhập', className: 'skylux-status-info', color: themeTokens.neutral.textSoft },
-  SUBMITTED: { label: 'Đã gửi', className: 'skylux-status-purple', color: themeTokens.semantic.purple.main },
-  RESUBMITTED: { label: 'Đã gửi lại', className: 'skylux-status-purple', color: themeTokens.semantic.purple.main },
-  IN_REVIEW: { label: 'Đang xử lý', className: 'skylux-status-warning', color: themeTokens.brand.gold.main },
-  NEED_CHANGES: { label: 'Cần bổ sung', className: 'skylux-status-purple', color: themeTokens.semantic.info.main },
-  EDITING: { label: 'Đang sửa', className: 'skylux-status-warning', color: themeTokens.brand.gold.strong },
-  APPROVED: { label: 'Đã duyệt', className: 'skylux-status-valid', color: themeTokens.semantic.success.main },
-  COMPLETED: { label: 'Hoàn thành', className: 'skylux-status-valid', color: themeTokens.semantic.success.dark },
-  CANCELLED: { label: 'Đã hủy', className: 'skylux-status-danger', color: themeTokens.semantic.danger.main },
-  LOCKED: { label: 'Đã khóa', className: 'skylux-status-danger', color: themeTokens.semantic.danger.strong },
-};
 
 const customerLogoColors = [
   'bg-amber-600 text-white',
@@ -76,22 +65,7 @@ const customerLogoColors = [
 ];
 
 function statusMeta(status?: string) {
-  return STATUS_META[status || ''] || {
-    label: status || 'Chưa xác định',
-    className: 'skylux-status-info',
-    color: themeTokens.neutral.textMuted,
-  };
-}
-
-function formatDateTime(value?: string) {
-  if (!value) return '-';
-  return new Intl.DateTimeFormat('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(value));
+  return getDossierStatusMeta(status);
 }
 
 export default function CeoDashboard() {
@@ -416,7 +390,7 @@ export default function CeoDashboard() {
                       className="flex items-center justify-between p-2.5 rounded-lg border border-slate-100 bg-white hover:bg-slate-50/70 transition-colors"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-lg bg-[var(--ceo-info-soft)] text-[var(--ceo-info)] flex items-center justify-center border border-[var(--ceo-divider)] shrink-0">
+                        <div className="w-9 h-9 rounded-lg bg-[var(--color-info-soft)] text-[var(--color-info)] flex items-center justify-center border border-[var(--color-divider)] shrink-0">
                           <LineChartOutlined className="text-sm" />
                         </div>
                         <div className="min-w-0">
@@ -424,7 +398,7 @@ export default function CeoDashboard() {
                           <div className="text-[11px] text-slate-400 mt-0.5 truncate" title={notif.content}>{notif.content || formatDateTime(notif.createdAt)}</div>
                         </div>
                       </div>
-                      <Link href={notif.linkUrl || '/dashboard'} className="shrink-0 pl-2 text-[var(--ceo-primary-700)]" aria-label={`Mở thông báo ${notif.title}`}>
+                      <Link href={notif.linkUrl || '/dashboard'} className="shrink-0 pl-2 text-[var(--color-primary-700)]" aria-label={`Mở thông báo ${notif.title}`}>
                         <ArrowRightOutlined className="text-sm" />
                       </Link>
                     </div>

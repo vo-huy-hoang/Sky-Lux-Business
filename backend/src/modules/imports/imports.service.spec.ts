@@ -15,6 +15,7 @@ import { ImportSessionStatus } from '../../common/enums';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { CUSTOMER_BUDGET_FORMAT } from './customer-budget.parser';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
+import { createMockEntityManager } from '../../common/testing/typeorm-test-adapters';
 
 describe('ImportsService', () => {
   let service: ImportsService;
@@ -55,7 +56,7 @@ describe('ImportsService', () => {
     };
 
     dossierRepository = {
-      create: jest.fn(),
+      create: jest.fn((data) => ({ ...data })),
       save: jest.fn(),
     };
 
@@ -65,16 +66,7 @@ describe('ImportsService', () => {
 
     dataSource = {
       transaction: jest.fn().mockImplementation((cb) => {
-        const mockManager = {
-          find: jest.fn().mockResolvedValue([]),
-          findOne: jest.fn().mockResolvedValue(null),
-          create: jest.fn((entityClass, data) => data || {}),
-          update: jest.fn().mockResolvedValue({ affected: 1 }),
-          save: jest
-            .fn()
-            .mockImplementation((entityClass, data) => Promise.resolve(data)),
-        };
-        return cb(mockManager);
+        return cb(createMockEntityManager());
       }),
     };
 
@@ -492,10 +484,7 @@ describe('ImportsService', () => {
         },
       ]);
 
-      const transactionManager = {
-        findOne: jest.fn().mockResolvedValue(null),
-        save: jest.fn().mockImplementation((_entity, data) => data),
-      };
+      const transactionManager = createMockEntityManager();
       dataSource.transaction.mockImplementationOnce((callback: any) =>
         callback(transactionManager),
       );
@@ -544,10 +533,14 @@ describe('ImportsService', () => {
       ]);
       dossierRepository.create.mockImplementation((data) => data);
 
-      const transactionManager = {
-        update: jest.fn(),
-        save: jest.fn().mockImplementation((_entity, data) => data),
-      };
+      const transactionManager = createMockEntityManager({
+        findOne: jest.fn().mockResolvedValue({
+          id: 'customer-1',
+          organizationId: 'org-id',
+          displayName: 'Shared Customer',
+          phone: null,
+        }),
+      });
       dataSource.transaction.mockImplementationOnce((callback: any) =>
         callback(transactionManager),
       );
@@ -641,7 +634,7 @@ describe('ImportsService', () => {
       ]);
       dossierRepository.create.mockImplementation((data) => data);
 
-      const transactionManager = {
+      const transactionManager = createMockEntityManager({
         find: jest.fn().mockResolvedValue([
           {
             id: 'existing-customer',
@@ -650,10 +643,7 @@ describe('ImportsService', () => {
             email: 'customer@example.com',
           },
         ]),
-        create: jest.fn(),
-        save: jest.fn().mockImplementation((_entity, data) => data),
-        update: jest.fn(),
-      };
+      });
       dataSource.transaction.mockImplementationOnce((callback: any) =>
         callback(transactionManager),
       );
@@ -710,7 +700,7 @@ describe('ImportsService', () => {
       ]);
       dossierRepository.create.mockImplementation((data) => data);
 
-      const transactionManager = {
+      const transactionManager = createMockEntityManager({
         find: jest
           .fn()
           .mockResolvedValueOnce([
@@ -733,10 +723,7 @@ describe('ImportsService', () => {
               dateOfBirth: null,
             },
           ]),
-        create: jest.fn(),
-        save: jest.fn().mockImplementation((_entity, data) => data),
-        update: jest.fn().mockResolvedValue({ affected: 1 }),
-      };
+      });
       dataSource.transaction.mockImplementationOnce((callback: any) =>
         callback(transactionManager),
       );

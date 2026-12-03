@@ -340,11 +340,7 @@ export class DossierAccessPolicyService {
       let salesAlias = options?.salesUserAlias;
       let operatorAlias = options?.operatorUserAlias;
 
-      if (
-        (!salesAlias || !operatorAlias) &&
-        typeof (queryBuilder as unknown as { leftJoin?: unknown }).leftJoin ===
-          'function'
-      ) {
+      if (!salesAlias || !operatorAlias) {
         salesAlias = salesAlias || `${dossierAlias}PolicySalesUser`;
         operatorAlias = operatorAlias || `${dossierAlias}PolicyOperatorUser`;
         queryBuilder
@@ -360,15 +356,9 @@ export class DossierAccessPolicyService {
           );
       }
 
-      if (salesAlias && operatorAlias) {
-        visibilityClauses.push(
-          `(${salesAlias}.departmentId = :departmentId OR ${operatorAlias}.departmentId = :departmentId)`,
-        );
-      } else {
-        visibilityClauses.push(
-          `(EXISTS (SELECT 1 FROM users u_team WHERE (u_team.id = ${dossierAlias}.salesUserId OR u_team.id = ${dossierAlias}.operatorUserId) AND u_team.organization_id = ${dossierAlias}.organizationId AND u_team.department_id = :departmentId))`,
-        );
-      }
+      visibilityClauses.push(
+        `(${salesAlias}.departmentId = :departmentId OR ${operatorAlias}.departmentId = :departmentId)`,
+      );
       visibilityParams.departmentId = user.departmentId;
     }
 

@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
-import { Payment } from './entities/payment.entity';
+import { Payment } from '../dossiers/entities/payment.entity';
 import { Dossier } from '../dossiers/entities/dossier.entity';
 import { EstimateCostLine } from '../estimates/entities/estimate-cost-line.entity';
 import { EstimateRevenueLine } from '../estimates/entities/estimate-revenue-line.entity';
@@ -28,8 +28,6 @@ export class PaymentsService {
   constructor(
     @InjectRepository(Payment)
     private readonly paymentRepository: Repository<Payment>,
-    @InjectRepository(Dossier)
-    private readonly dossierRepository: Repository<Dossier>,
     @InjectRepository(EstimateCostLine)
     private readonly costLineRepository: Repository<EstimateCostLine>,
     @InjectRepository(EstimateRevenueLine)

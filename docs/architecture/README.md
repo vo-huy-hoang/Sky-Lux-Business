@@ -23,7 +23,7 @@ flowchart TD
     CF --> N[Nginx trên VPS<br/>Reverse Proxy]
 
     N -->|/| FE[Next.js Frontend]
-    N -->|/api/ & /ws/| BE[NestJS Backend<br/>REST API + WS Gateway]
+    N -->|/api/| BE[NestJS Backend<br/>REST API + SSE]
 
     BE --> PG[(PostgreSQL)]
     BE --> R[(Redis<br/>Cache / PubSub / Queue)]
@@ -49,10 +49,10 @@ VPS
 Nginx :443
    ├── /      → Next.js :3000
    ├── /api/  → NestJS REST :3001
-   └── /ws/   → NestJS WebSocket Gateway :3001 (Socket.io)
+   └── /api/(notifications|conversations)/stream → NestJS SSE :3001
 ```
 
-PostgreSQL và Redis chỉ nằm trong private Docker network ở production, không expose trực tiếp ra Internet. Redis đóng vai trò làm Cache, BullMQ queue và Redis Pub/Sub Adapter cho WebSocket khi scale nhiều backend replica.
+PostgreSQL và Redis chỉ nằm trong private Docker network ở production, không expose trực tiếp ra Internet. Redis đóng vai trò làm Cache, BullMQ queue và Redis Pub/Sub cho SSE chat (`skylux:chat:events:*`) khi scale nhiều backend replica.
 
 ---
 

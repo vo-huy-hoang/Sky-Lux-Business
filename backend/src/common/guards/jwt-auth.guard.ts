@@ -25,6 +25,7 @@ import {
   AuthSessionStore,
   UserAuthMeta,
 } from '../../modules/auth/auth-session.store';
+import { TenantContext } from '../tenant/tenant-context';
 
 export type { UserAuthMeta };
 
@@ -105,6 +106,12 @@ export class JwtAuthGuard implements CanActivate {
         });
       }
       request.user = payload;
+      TenantContext.setContext({
+        organizationId: payload.organizationId,
+        userId: payload.id,
+        roles: payload.roles,
+        isSystem: payload.isSystem,
+      });
       return true;
     } catch (err) {
       if (

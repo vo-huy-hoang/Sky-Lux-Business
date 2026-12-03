@@ -93,6 +93,8 @@ export const queryKeys = {
     list: (filters?: Record<string, any>) => [...queryKeys.customers.lists(), filters || {}] as const,
     details: () => [...queryKeys.customers.all, 'detail'] as const,
     detail: (id?: string) => [...queryKeys.customers.details(), id || ''] as const,
+    dossiers: (id?: string, params?: Record<string, any>) =>
+      [...queryKeys.customers.detail(id), 'dossiers', params || {}] as const,
     activities: (id?: string, params?: Record<string, any>) =>
       [...queryKeys.customers.detail(id), 'activities', params || {}] as const,
     summary: () => [...queryKeys.customers.all, 'summary'] as const,
@@ -112,8 +114,13 @@ export const queryKeys = {
   // 9. KPIS & PERFORMANCE
   kpis: {
     all: ['kpis'] as const,
+    me: (params?: Record<string, any>) => [...queryKeys.kpis.all, 'me', params || {}] as const,
+    list: (params?: Record<string, any>) => [...queryKeys.kpis.all, 'list', params || {}] as const,
+    allList: (params?: Record<string, any>) => [...queryKeys.kpis.all, 'list', params || {}] as const,
+    sales: (params?: Record<string, any>) => [...queryKeys.kpis.all, 'sales', params || {}] as const,
+    assignees: () => [...queryKeys.kpis.all, 'assignees'] as const,
     summary: (params?: Record<string, any>) => [...queryKeys.kpis.all, 'summary', params || {}] as const,
-    myResults: (params?: Record<string, any>) => [...queryKeys.kpis.all, 'my-results', params || {}] as const,
+    myResults: (params?: Record<string, any>) => [...queryKeys.kpis.all, 'me', params || {}] as const,
   },
 
   // 10. REVENUE & REPORTS
@@ -188,6 +195,9 @@ export const queryKeys = {
   imports: {
     all: ['imports'] as const,
     sessions: (params?: Record<string, any>) => [...queryKeys.imports.all, 'sessions', params || {}] as const,
+    session: (sessionId?: string) => [...queryKeys.imports.all, 'session', sessionId || ''] as const,
+    preview: (sessionId?: string, params?: Record<string, any>) =>
+      [...queryKeys.imports.all, 'preview', sessionId || '', params || {}] as const,
     errors: (sessionId?: string) => [...queryKeys.imports.all, 'errors', sessionId || ''] as const,
   },
 

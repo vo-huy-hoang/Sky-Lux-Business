@@ -1,3 +1,5 @@
+import { PaginatedResponse } from './api';
+
 export type UserStatus = 'ACTIVE' | 'INACTIVE' | 'LOCKED';
 
 export interface UserDepartment {
@@ -68,12 +70,4 @@ export interface UpdateUserInput {
   status?: UserStatus;
 }
 
-export interface PaginatedUsersResponse {
-  data: UserItem[];
-  meta: {
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages: number;
-  };
-}
+export type PaginatedUsersResponse = PaginatedResponse<UserItem>;

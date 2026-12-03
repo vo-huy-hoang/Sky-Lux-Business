@@ -32,7 +32,7 @@ export function DossierWorkflowTimeline({
                   <Text strong className="text-xs">
                     {actionMeta.label}
                   </Text>
-                  <span className="text-[11px] text-[var(--ceo-text-muted)]">
+                  <span className="text-[11px] text-[var(--color-text-muted)]">
                     {dateTime(item.createdAt)}
                   </span>
                 </div>

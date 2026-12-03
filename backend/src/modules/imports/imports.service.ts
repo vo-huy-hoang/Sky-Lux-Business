@@ -160,11 +160,9 @@ export class ImportsService {
       throw new BadRequestException('Vui lòng tải lên một tệp tin Excel');
     }
 
-    const validated =
-      this.storageService &&
-      typeof this.storageService.validateUpload === 'function'
-        ? this.storageService.validateUpload(file, 'import')
-        : validateUploadFile(file, 'import');
+    const validated = this.storageService
+      ? this.storageService.validateUpload(file, 'import')
+      : validateUploadFile(file, 'import');
 
     // Check optional template validity if provided
     let template: ImportTemplate | null = null;
@@ -644,9 +642,11 @@ const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
           createdBy: importingUserId,
         };
 
-        const dossier = this.dossierRepository.create(dossierData) || dossierData;
-        const savedDossier =
-          (await transactionalEntityManager.save(Dossier, dossier)) || dossier;
+        const dossier = this.dossierRepository.create(dossierData);
+        const savedDossier = await transactionalEntityManager.save(
+          Dossier,
+          dossier,
+        );
 
         let estimate: Estimate | undefined;
         if (importFormat === CUSTOMER_BUDGET_FORMAT) {
@@ -906,23 +906,21 @@ const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
         // Backfill missing contact fields only for reused existing customers without overwriting non-empty values.
         // Newly created customers already have their contact fields set at creation.
         if (resolvedCustomerId && !isNewlyCreatedCustomer && (phone || email || dateOfBirth)) {
-          const canLookupCustomer =
-            typeof transactionalEntityManager.findOne === 'function';
-          if (!reusedCustomer && canLookupCustomer) {
+          if (!reusedCustomer) {
             reusedCustomer = await transactionalEntityManager.findOne(Customer, {
               where: { id: resolvedCustomerId, organizationId },
             });
           }
 
-          if (reusedCustomer || !canLookupCustomer) {
+          if (reusedCustomer) {
             const updateCustomerData: Record<string, any> = {};
-            if (phone && (!reusedCustomer || !String(reusedCustomer.phone || '').trim())) {
+            if (phone && !String(reusedCustomer.phone || '').trim()) {
               updateCustomerData.phone = phone;
             }
-            if (email && (!reusedCustomer || !String(reusedCustomer.email || '').trim())) {
+            if (email && !String(reusedCustomer.email || '').trim()) {
               updateCustomerData.email = email;
             }
-            if (dateOfBirth && (!reusedCustomer || !reusedCustomer.dateOfBirth)) {
+            if (dateOfBirth && !reusedCustomer.dateOfBirth) {
               updateCustomerData.dateOfBirth = dateOfBirth;
             }
 
@@ -936,7 +934,7 @@ const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
           }
         }
 
-        if (this.dossierWorkflowService && savedDossier) {
+        if (this.dossierWorkflowService) {
           const initResult =
             await this.dossierWorkflowService.initializeImportedDossierInTx(
               transactionalEntityManager,
@@ -969,10 +967,9 @@ const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
           ),
         );
 
-        const finalDossierId = savedDossier?.id || 'dossier-id';
+        const finalDossierId = savedDossier.id;
         const finalCode =
-          savedDossier?.code ||
-          generateImportedDossierCode(dossierFields.name);
+          savedDossier.code || generateImportedDossierCode(dossierFields.name);
 
         createdDossiers.push({
           dossierId: finalDossierId,

@@ -541,7 +541,9 @@ describe('Phase 56: Comprehensive Bugfix & Architecture Regression Suite', () =>
 
         render(
           <QueryClientProvider client={testClient}>
-            <DossierHeader dossier={completedDossier} isCeoAdmin={true} hasPayments={false} />
+            <AntdApp>
+              <DossierHeader dossier={completedDossier} isCeoAdmin={true} hasPayments={false} />
+            </AntdApp>
           </QueryClientProvider>,
         );
 
@@ -603,7 +605,9 @@ describe('Phase 56: Comprehensive Bugfix & Architecture Regression Suite', () =>
 
         render(
           <QueryClientProvider client={testClient}>
-            <DossierHeader dossier={colleagueDossier} hasPayments={false} />
+            <AntdApp>
+              <DossierHeader dossier={colleagueDossier} hasPayments={false} />
+            </AntdApp>
           </QueryClientProvider>,
         );
 

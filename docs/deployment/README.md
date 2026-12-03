@@ -381,7 +381,7 @@ location / {
 }
 ```
 
-Trong aaPanel, bảo đảm `/api/` đi tới backend và `/` đi tới frontend; bật WebSocket/SSE support nếu panel có tùy chọn đó. Nếu aaPanel đã sinh `location /` mặc định, sửa location mặc định thành frontend thay vì tạo block trùng. Kiểm tra cấu hình Nginx trong panel trước khi reload.
+Trong aaPanel, bảo đảm `/api/` đi tới backend và `/` đi tới frontend; giữ nguyên block SSE `location ~ ^/api/(notifications/stream|conversations/stream)$` (tắt `proxy_buffering`/`proxy_cache`) trước `location /api/`. Nếu aaPanel đã sinh `location /` mặc định, sửa location mặc định thành frontend thay vì tạo block trùng. Kiểm tra cấu hình Nginx trong panel trước khi reload.
 
 Chỉ có một `location /` trong cấu hình website. Nếu aaPanel đã sinh location này, sửa block hiện có để chuyển tiếp tới frontend thay vì thêm block trùng. `proxy_pass` của backend không có URI phía sau host, nên giữ nguyên tiền tố `/api` và `/uploads`. Không dùng alias tới thư mục static của cấu hình Docker Nginx cũ. Kiểm tra cấu hình bằng chức năng kiểm tra cấu hình Nginx trong aaPanel trước khi reload.
 

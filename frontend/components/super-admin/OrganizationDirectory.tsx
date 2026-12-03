@@ -9,14 +9,12 @@ import type { ColumnsType } from 'antd/es/table';
 import { organizationsService } from '@/services/organizations.service';
 import type { OrganizationItem } from '@/types/organization';
 import { queryKeys } from '@/lib/query-keys';
+import { compactDate as formatDate } from '@/lib/formatters';
 import styles from './organizations.module.css';
 
 const { Title, Text } = Typography;
 
-function formatDate(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('vi-VN');
-}
+
 
 export function OrganizationDirectory() {
   const router = useRouter();

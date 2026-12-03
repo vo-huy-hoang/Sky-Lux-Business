@@ -22,6 +22,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
 import { CustomerAccessPolicyService } from './customer-access-policy.service';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
+import { createMockSelectQueryBuilder } from '../../common/testing/typeorm-test-adapters';
 
 describe('CustomersService', () => {
   let service: CustomersService;
@@ -38,20 +39,7 @@ describe('CustomersService', () => {
     contacts: [],
   } as unknown as Customer;
 
-  const mockQueryBuilder = {
-    leftJoinAndSelect: jest.fn().mockReturnThis(),
-    where: jest.fn().mockReturnThis(),
-    andWhere: jest.fn().mockReturnThis(),
-    orderBy: jest.fn().mockReturnThis(),
-    skip: jest.fn().mockReturnThis(),
-    take: jest.fn().mockReturnThis(),
-    select: jest.fn().mockReturnThis(),
-    addSelect: jest.fn().mockReturnThis(),
-    groupBy: jest.fn().mockReturnThis(),
-    getManyAndCount: jest.fn(),
-    getRawMany: jest.fn().mockResolvedValue([]),
-    getOne: jest.fn().mockResolvedValue(null),
-  };
+  const mockQueryBuilder = createMockSelectQueryBuilder();
 
   const mockCustomerRepository = {
     createQueryBuilder: jest.fn(() => mockQueryBuilder),
@@ -168,7 +156,6 @@ describe('CustomersService', () => {
       expect(result.data[0]).toEqual(
         expect.objectContaining({
           id: 'cust-1',
-          customerIds: ['cust-1'],
           dossierCount: 5,
         }),
       );

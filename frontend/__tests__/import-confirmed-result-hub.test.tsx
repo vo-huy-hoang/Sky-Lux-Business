@@ -1,15 +1,13 @@
 import '@testing-library/jest-dom';
 import React from 'react';
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { ImportConfirmedResult } from '@/app/(main)/imports/components/ImportConfirmedResult';
 import { ConfirmImportResponse, ImportSession } from '@/types/import';
-
-const mockSubmit = jest.fn();
-jest.mock('@/services/workflow.service', () => ({
-  workflowService: {
-    submit: (...args: any[]) => mockSubmit(...args),
-  },
-}));
+import {
+  createFakeHttpTransport,
+  FakeHttpTransport,
+  renderWithProviders,
+} from './test-utils';
 
 const mockPush = jest.fn();
 jest.mock('next/navigation', () => ({
@@ -20,9 +18,11 @@ jest.mock('next/navigation', () => ({
 
 describe('Ticket 02: ImportConfirmedResult Actionable Success Hub', () => {
   const mockOnResetSession = jest.fn();
+  let transport: FakeHttpTransport;
 
   beforeEach(() => {
     jest.clearAllMocks();
+    transport = createFakeHttpTransport();
     Object.assign(navigator, {
       clipboard: {
         writeText: jest.fn().mockImplementation(() => Promise.resolve()),
@@ -46,14 +46,14 @@ describe('Ticket 02: ImportConfirmedResult Actionable Success Hub', () => {
       ],
     };
 
-    render(
+    renderWithProviders(
       <ImportConfirmedResult
         confirmedResult={singleTourResult}
         onResetSession={mockOnResetSession}
       />,
+      { transport },
     );
 
-    // 1. Verify header and tour code
     expect(
       screen.getByText('Nhập dữ liệu dự toán thành công!'),
     ).toBeInTheDocument();
@@ -62,21 +62,17 @@ describe('Ticket 02: ImportConfirmedResult Actionable Success Hub', () => {
       screen.getByText('Khách hàng: Công ty Cổ phần Alpha'),
     ).toBeInTheDocument();
 
-    // 2. Financial metrics
     expect(screen.getByText('150.000.000 ₫')).toBeInTheDocument();
     expect(screen.getByText('110.000.000 ₫')).toBeInTheDocument();
 
-    // 3. Primary deep link CTA
     const primaryCta = screen.getByText(
       /Vào xem & gửi duyệt Tour ngay: DOS-2026-TOUR01/,
     );
     expect(primaryCta).toBeInTheDocument();
 
-    // 4. Clicking primary CTA triggers router.push directly to tour detail
     fireEvent.click(primaryCta);
     expect(mockPush).toHaveBeenCalledWith('/dossiers/dossier-abc-123');
 
-    // 5. Test copy tour code button
     const copyButton = screen.getByLabelText('Sao chép mã tour');
     await act(async () => {
       fireEvent.click(copyButton);
@@ -102,11 +98,12 @@ describe('Ticket 02: ImportConfirmedResult Actionable Success Hub', () => {
       ],
     };
 
-    render(
+    renderWithProviders(
       <ImportConfirmedResult
         confirmedResult={tourWithWarning}
         onResetSession={mockOnResetSession}
       />,
+      { transport },
     );
 
     expect(
@@ -141,24 +138,22 @@ describe('Ticket 02: ImportConfirmedResult Actionable Success Hub', () => {
       ],
     };
 
-    render(
+    renderWithProviders(
       <ImportConfirmedResult
         confirmedResult={multiTourResult}
         onResetSession={mockOnResetSession}
       />,
+      { transport },
     );
 
-    // Multi-tour title
     expect(
       screen.getByText(/Nhập dữ liệu thành công \(2 tour đã tạo\)/),
     ).toBeInTheDocument();
 
-    // Table rows
     expect(screen.getByText('DOS-2026-MULTI-01')).toBeInTheDocument();
     expect(screen.getByText('DOS-2026-MULTI-02')).toBeInTheDocument();
     expect(screen.getByText('Trùng lặp hồ sơ')).toBeInTheDocument();
 
-    // Click link for first tour
     const viewButtons = screen.getAllByText('Vào xem Tour');
     expect(viewButtons).toHaveLength(2);
 
@@ -183,11 +178,12 @@ describe('Ticket 02: ImportConfirmedResult Actionable Success Hub', () => {
       updatedAt: new Date().toISOString(),
     };
 
-    render(
+    renderWithProviders(
       <ImportConfirmedResult
         session={legacySession}
         onResetSession={mockOnResetSession}
       />,
+      { transport },
     );
 
     expect(screen.getByText('Nhập dữ liệu thành công')).toBeInTheDocument();
@@ -205,7 +201,9 @@ describe('Ticket 02: ImportConfirmedResult Actionable Success Hub', () => {
   });
 
   it('submits a newly created single DRAFT dossier directly via "Gửi điều hành duyệt" and shows submitted tag', async () => {
-    mockSubmit.mockResolvedValue({ data: { id: 'dossier-abc-123', status: 'SUBMITTED' } });
+    transport.on('POST', '/dossiers/dossier-abc-123/submit', () => ({
+      data: { id: 'dossier-abc-123', status: 'SUBMITTED' },
+    }));
     const singleTourResult: ConfirmImportResponse = {
       message: 'Import hoàn tất',
       importedRowsCount: 15,
@@ -221,14 +219,17 @@ describe('Ticket 02: ImportConfirmedResult Actionable Success Hub', () => {
       ],
     };
 
-    render(
+    renderWithProviders(
       <ImportConfirmedResult
         confirmedResult={singleTourResult}
         onResetSession={mockOnResetSession}
       />,
+      { transport },
     );
 
-    const submitBtn = screen.getByRole('button', { name: /Gửi điều hành duyệt/i });
+    const submitBtn = screen.getByRole('button', {
+      name: /Gửi điều hành duyệt/i,
+    });
     expect(submitBtn).toBeInTheDocument();
 
     await act(async () => {
@@ -236,13 +237,19 @@ describe('Ticket 02: ImportConfirmedResult Actionable Success Hub', () => {
     });
 
     await waitFor(() => {
-      expect(mockSubmit).toHaveBeenCalledWith('dossier-abc-123');
+      expect(transport.post).toHaveBeenCalledWith(
+        '/dossiers/dossier-abc-123/submit',
+        {},
+        undefined,
+      );
       expect(screen.getByText('Đã gửi điều hành duyệt')).toBeInTheDocument();
     });
   });
 
   it('supports per-row "Gửi điều hành duyệt" in multi-tour table when created in DRAFT', async () => {
-    mockSubmit.mockResolvedValue({ data: { id: 'tour-1', status: 'SUBMITTED' } });
+    transport.on('POST', '/dossiers/tour-1/submit', () => ({
+      data: { id: 'tour-1', status: 'SUBMITTED' },
+    }));
     const multiTourResult: ConfirmImportResponse = {
       message: 'Import hoàn tất',
       importedRowsCount: 25,
@@ -266,14 +273,17 @@ describe('Ticket 02: ImportConfirmedResult Actionable Success Hub', () => {
       ],
     };
 
-    render(
+    renderWithProviders(
       <ImportConfirmedResult
         confirmedResult={multiTourResult}
         onResetSession={mockOnResetSession}
       />,
+      { transport },
     );
 
-    const submitButtons = screen.getAllByRole('button', { name: /Gửi điều hành duyệt/i });
+    const submitButtons = screen.getAllByRole('button', {
+      name: /Gửi điều hành duyệt/i,
+    });
     expect(submitButtons).toHaveLength(2);
 
     await act(async () => {
@@ -281,9 +291,15 @@ describe('Ticket 02: ImportConfirmedResult Actionable Success Hub', () => {
     });
 
     await waitFor(() => {
-      expect(mockSubmit).toHaveBeenCalledWith('tour-1');
+      expect(transport.post).toHaveBeenCalledWith(
+        '/dossiers/tour-1/submit',
+        {},
+        undefined,
+      );
       expect(screen.getByText('Đã gửi điều hành duyệt')).toBeInTheDocument();
-      expect(screen.getAllByRole('button', { name: /Gửi điều hành duyệt/i })).toHaveLength(1);
+      expect(
+        screen.getAllByRole('button', { name: /Gửi điều hành duyệt/i }),
+      ).toHaveLength(1);
     });
   });
 
@@ -304,11 +320,12 @@ describe('Ticket 02: ImportConfirmedResult Actionable Success Hub', () => {
       ],
     };
 
-    render(
+    renderWithProviders(
       <ImportConfirmedResult
         confirmedResult={submittedResult}
         onResetSession={mockOnResetSession}
       />,
+      { transport },
     );
 
     expect(

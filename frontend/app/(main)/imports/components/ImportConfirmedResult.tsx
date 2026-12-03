@@ -9,7 +9,6 @@ import {
   Button,
   Card,
   Col,
-  message as staticMessage,
   Result,
   Row,
   Space,
@@ -52,11 +51,7 @@ export function ImportConfirmedResult({
 }: ImportConfirmedResultProps) {
   const router = useRouter();
   const queryClient = useContext(QueryClientContext);
-  const { message: appMessage } = App.useApp();
-  const messageApi =
-    appMessage && typeof appMessage.success === 'function'
-      ? appMessage
-      : staticMessage;
+  const { message: messageApi } = App.useApp();
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [submittingIds, setSubmittingIds] = useState<Record<string, boolean>>({});
   const [submittedIds, setSubmittedIds] = useState<Record<string, boolean>>({});

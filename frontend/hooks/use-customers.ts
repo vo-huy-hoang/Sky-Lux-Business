@@ -18,16 +18,8 @@ export function useCustomersList(params?: QueryCustomerParams) {
   });
 
   const raw = query.data;
-  const legacy = raw as (typeof raw & {
-    items?: CustomerItem[];
-    total?: number;
-  }) | undefined;
-  const customers: CustomerItem[] = Array.isArray(raw)
-    ? raw
-    : raw?.data || legacy?.items || [];
-  const total: number = Array.isArray(raw)
-    ? raw.length
-    : raw?.meta?.total ?? legacy?.total ?? customers.length;
+  const customers: CustomerItem[] = Array.isArray(raw) ? raw : (raw?.data ?? []);
+  const total: number = Array.isArray(raw) ? raw.length : (raw?.meta?.total ?? 0);
 
   return {
     ...query,
