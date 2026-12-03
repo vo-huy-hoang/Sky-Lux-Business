@@ -16,7 +16,6 @@ import {
   Space,
   Tag,
   Typography,
-  message as staticMessage,
 } from 'antd';
 import {
   ArrowRightOutlined,
@@ -54,15 +53,7 @@ export function ExecutiveApprovalModal({
   onClose,
   onSuccess,
 }: ExecutiveApprovalModalProps) {
-  let appMessage: any = staticMessage;
-  try {
-    const app = App.useApp();
-    if (app && app.message) {
-      appMessage = app.message;
-    }
-  } catch {
-    // Fallback to staticMessage in tests
-  }
+  const { message: appMessage } = App.useApp();
   const queryClient = useQueryClient();
 
   const [note, setNote] = useState('');

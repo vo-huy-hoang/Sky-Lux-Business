@@ -1,242 +1,122 @@
-import { apiClient } from '@/lib/api-client';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { dossiersService } from '@/services/dossiers.service';
+import {
+  useArchivedDossiersList,
+  useCreateDossierComment,
+  useDeleteDossier,
+  useDossierDetail,
+  useDossiersList,
+  usePurgeDossier,
+  useRestoreDossier,
+  useUpdateDossierMetadata,
+} from '@/hooks/dossiers';
+import { queryKeys } from '@/lib/query-keys';
+import {
+  createHookWrapper,
+  FakeHttpTransport,
+  installFakeHttpTransport,
+} from './test-utils';
 
-jest.mock('@/lib/api-client', () => ({
-  apiClient: {
-    get: jest.fn(),
-    post: jest.fn(),
-    patch: jest.fn(),
-    delete: jest.fn(),
-  },
-}));
-
-describe('DossiersService (Frontend)', () => {
+describe('DossiersService & Hooks (HttpTransport Seam Integration)', () => {
   const dossierId = 'dossier-uuid-123';
-  const commentId = 'comment-uuid-456';
+  let transport: FakeHttpTransport;
+  let restoreTransport: () => void;
 
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
+  const mockDossier = {
+    id: dossierId,
+    code: 'HS001',
+    name: 'VIP Tour',
+    status: 'DRAFT',
+  };
 
   const mockCommentItem = {
-    id: commentId,
+    id: 'comment-uuid-456',
     organizationId: 'org-uuid',
     dossierId,
     userId: 'user-uuid',
     content: 'Trao đổi về lịch trình đón khách',
     createdAt: '2026-08-30T00:00:00.000Z',
     updatedAt: '2026-08-30T00:00:00.000Z',
-    user: {
-      id: 'user-uuid',
-      fullName: 'Nguyen Van Sales',
-      email: 'sales@example.com',
-    },
   };
 
-  it('API-COMMENT-001: getDossierComments calls GET /dossiers/:id/comments without params', async () => {
-    const mockComments = {
-      data: [mockCommentItem],
-      meta: { page: 1, pageSize: 50, total: 1, totalPages: 1 },
-    };
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockComments);
-
-    const result = await dossiersService.getDossierComments(dossierId);
-
-    expect(apiClient.get).toHaveBeenCalledWith(
-      `/dossiers/${dossierId}/comments`,
-      { params: undefined },
-    );
-    expect(result).toEqual(mockComments);
+  beforeEach(() => {
+    const installed = installFakeHttpTransport();
+    transport = installed.transport;
+    restoreTransport = installed.restore;
   });
 
-  it('API-COMMENT-001: getDossierComments calls GET /dossiers/:id/comments with params', async () => {
-    const mockComments = {
-      data: [mockCommentItem],
-      meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
-    };
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockComments);
-
-    const params = { page: 1, pageSize: 20, search: 'lịch trình' };
-    const result = await dossiersService.getDossierComments(dossierId, params);
-
-    expect(apiClient.get).toHaveBeenCalledWith(
-      `/dossiers/${dossierId}/comments`,
-      { params },
-    );
-    expect(result).toEqual(mockComments);
+  afterEach(() => {
+    restoreTransport();
   });
 
-  it('API-COMMENT-002: createDossierComment calls POST /dossiers/:id/comments with payload', async () => {
-    (apiClient.post as jest.Mock).mockResolvedValueOnce(mockCommentItem);
+  it('normalizes legacy { items, total, page, limit } dossier responses via HttpTransport.getPaginated', async () => {
+    transport.on('GET', '/dossiers', () => ({
+      items: [mockDossier],
+      total: 42,
+      page: 2,
+      limit: 10,
+    }));
 
-    const payload = {
-      content: 'Trao đổi về lịch trình đón khách',
-      parentId: 'parent-comment-uuid',
-    };
-
-    const result = await dossiersService.createDossierComment(
-      dossierId,
-      payload,
-    );
-
-    expect(apiClient.post).toHaveBeenCalledWith(
-      `/dossiers/${dossierId}/comments`,
-      payload,
-    );
-    expect(result).toEqual(mockCommentItem);
-  });
-
-  it('API-DOSSIER-001: getDossiers calls GET /dossiers with params', async () => {
-    const mockList = {
-      data: [],
-      meta: {
-        page: 1,
-        pageSize: 10,
-        total: 0,
-        totalPages: 0,
-      },
-    };
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockList);
-
-    const params = { page: 1, limit: 10, search: 'Tour VIP' };
-    const result = await dossiersService.getDossiers(params);
-
-    expect(apiClient.get).toHaveBeenCalledWith('/dossiers', { params });
-    expect(result).toEqual(mockList);
-  });
-
-  it('API-DOSSIER-001: getDossiers serializes statuses array as comma-separated query param alongside schedule window filters', async () => {
-    const mockList = {
-      data: [],
-      meta: { page: 1, pageSize: 100, total: 0, totalPages: 1 },
-    };
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockList);
-
-    await dossiersService.getDossiers({
+    const result = await dossiersService.getDossiers({
       statuses: ['COMPLETED', 'LOCKED'],
       scheduleFrom: '2026-12-01',
       scheduleTo: '2026-12-31',
-      page: 1,
-      limit: 100,
+      page: 2,
+      limit: 10,
     });
 
-    expect(apiClient.get).toHaveBeenCalledWith('/dossiers', {
+    expect(transport.get).toHaveBeenCalledWith('/dossiers', {
       params: {
         statuses: 'COMPLETED,LOCKED',
         scheduleFrom: '2026-12-01',
         scheduleTo: '2026-12-31',
-        page: 1,
-        limit: 100,
+        page: 2,
+        limit: 10,
       },
       signal: undefined,
     });
-  });
-
-  it('API-DOSSIER-002: getDossier calls GET /dossiers/:id', async () => {
-    const mockDossier = { id: dossierId, code: 'HS001', name: 'Tour' };
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockDossier);
-
-    const result = await dossiersService.getDossier(dossierId);
-
-    expect(apiClient.get).toHaveBeenCalledWith(`/dossiers/${dossierId}`);
-    expect(result).toEqual(mockDossier);
-  });
-
-  it('API-DOSSIER-003: updateDossier calls PATCH /dossiers/:id with payload', async () => {
-    const mockUpdated = { id: dossierId, name: 'Updated Tour' };
-    (apiClient.patch as jest.Mock).mockResolvedValueOnce(mockUpdated);
-
-    const updatePayload = { name: 'Updated Tour' };
-    const result = await dossiersService.updateDossier(dossierId, updatePayload);
-
-    expect(apiClient.patch).toHaveBeenCalledWith(
-      `/dossiers/${dossierId}`,
-      updatePayload,
-    );
-    expect(result).toEqual(mockUpdated);
-  });
-
-  it('API-DOSSIER-005: deleteDossier calls DELETE /dossiers/:id without reason', async () => {
-    (apiClient.delete as jest.Mock).mockResolvedValueOnce(undefined);
-
-    await dossiersService.deleteDossier(dossierId);
-
-    expect(apiClient.delete).toHaveBeenCalledWith(
-      `/dossiers/${dossierId}`,
-      { params: undefined },
-    );
-  });
-
-  it('API-DOSSIER-005: deleteDossier calls DELETE /dossiers/:id with reason query param', async () => {
-    (apiClient.delete as jest.Mock).mockResolvedValueOnce(undefined);
-
-    await dossiersService.deleteDossier(dossierId, 'Xóa thử nghiệm');
-
-    expect(apiClient.delete).toHaveBeenCalledWith(
-      `/dossiers/${dossierId}`,
-      { params: { reason: 'Xóa thử nghiệm' } },
-    );
-  });
-
-  it('API-DOSSIER-ARCHIVED: getArchivedDossiers calls GET /dossiers/archived with params', async () => {
-    const mockArchived = {
-      data: [{ id: dossierId, code: 'TOUR-ARCHIVED-01', deletedAt: '2026-11-01' }],
-      meta: { page: 1, pageSize: 10, total: 1, totalPages: 1 },
-    };
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockArchived);
-
-    const params = { page: 1, limit: 10, search: 'TOUR' };
-    const result = await dossiersService.getArchivedDossiers(params);
-
-    expect(apiClient.get).toHaveBeenCalledWith('/dossiers/archived', {
-      params,
-      signal: undefined,
+    expect(result).toEqual({
+      data: [mockDossier],
+      meta: {
+        page: 2,
+        pageSize: 10,
+        total: 42,
+        totalPages: 5,
+      },
     });
-    expect(result).toEqual(mockArchived);
   });
 
-  it('API-DOSSIER-001: getDossiers preserves server meta.summary metrics', async () => {
-    const mockListWithSummary = {
-      data: [],
+  it('preserves server meta.summary metrics and serializes statuses on archived dossiers', async () => {
+    transport.on('GET', '/dossiers', () => ({
+      data: [mockDossier],
       meta: {
         page: 1,
         pageSize: 10,
         total: 42,
         totalPages: 5,
-        summary: {
-          total: 42,
-          waiting: 15,
-          approved: 20,
-          needsChanges: 7,
-        },
+        summary: { total: 42, waiting: 15, approved: 20, needsChanges: 7 },
       },
-    };
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockListWithSummary);
+    }));
+    transport.on('GET', '/dossiers/archived', () => ({
+      items: [{ ...mockDossier, deletedAt: '2026-11-01T00:00:00.000Z' }],
+      total: 1,
+    }));
 
-    const result = await dossiersService.getDossiers({ page: 1, limit: 10 });
-
-    expect(result.meta.summary).toEqual({
+    const list = await dossiersService.getDossiers({ page: 1, limit: 10 });
+    expect(list.meta.summary).toEqual({
       total: 42,
       waiting: 15,
       approved: 20,
       needsChanges: 7,
     });
-  });
 
-  it('API-DOSSIER-ARCHIVED: getArchivedDossiers serializes statuses array as comma-separated query param', async () => {
-    const mockArchived = {
-      data: [],
-      meta: { page: 1, pageSize: 10, total: 0, totalPages: 0 },
-    };
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockArchived);
-
-    await dossiersService.getArchivedDossiers({
+    const archived = await dossiersService.getArchivedDossiers({
       statuses: ['DRAFT', 'NEED_CHANGES'],
       page: 1,
       limit: 10,
     });
 
-    expect(apiClient.get).toHaveBeenCalledWith('/dossiers/archived', {
+    expect(transport.get).toHaveBeenLastCalledWith('/dossiers/archived', {
       params: {
         statuses: 'DRAFT,NEED_CHANGES',
         page: 1,
@@ -244,29 +124,152 @@ describe('DossiersService (Frontend)', () => {
       },
       signal: undefined,
     });
+    expect(archived.data).toHaveLength(1);
+    expect(archived.meta.total).toBe(1);
   });
 
-  it('API-DOSSIER-RESTORE: restoreDossier calls POST /dossiers/:id/restore', async () => {
-    const mockRestored = { id: dossierId, code: 'TOUR-RESTORED-01' };
-    (apiClient.post as jest.Mock).mockResolvedValueOnce(mockRestored);
+  it('forwards AbortSignal and optional delete reason across dossier mutations', async () => {
+    const controller = new AbortController();
+    transport.on('DELETE', `/dossiers/${dossierId}`, () => undefined);
+    transport.on('POST', `/dossiers/${dossierId}/restore`, () => mockDossier);
+    transport.on('DELETE', `/dossiers/${dossierId}/purge`, () => undefined);
 
-    const result = await dossiersService.restoreDossier(dossierId);
+    await dossiersService.deleteDossier(dossierId, 'Xóa thử nghiệm', {
+      signal: controller.signal,
+    });
+    expect(transport.delete).toHaveBeenCalledWith(`/dossiers/${dossierId}`, {
+      params: { reason: 'Xóa thử nghiệm' },
+      signal: controller.signal,
+    });
 
-    expect(apiClient.post).toHaveBeenCalledWith(
+    await dossiersService.deleteDossier(dossierId);
+    expect(transport.delete).toHaveBeenLastCalledWith(
+      `/dossiers/${dossierId}`,
+      { params: undefined, signal: undefined },
+    );
+
+    const restored = await dossiersService.restoreDossier(dossierId, {
+      signal: controller.signal,
+    });
+    expect(restored).toEqual(mockDossier);
+    expect(transport.post).toHaveBeenCalledWith(
       `/dossiers/${dossierId}/restore`,
       {},
-      { signal: undefined },
+      { signal: controller.signal },
     );
-    expect(result).toEqual(mockRestored);
+
+    await dossiersService.purgeDossier(dossierId, {
+      signal: controller.signal,
+    });
+    expect(transport.delete).toHaveBeenLastCalledWith(
+      `/dossiers/${dossierId}/purge`,
+      { signal: controller.signal },
+    );
   });
 
-  it('API-DOSSIER-PURGE: purgeDossier calls DELETE /dossiers/:id/purge', async () => {
-    (apiClient.delete as jest.Mock).mockResolvedValueOnce(undefined);
+  it('integrates dossier query and mutation hooks through TestProviders with cache invalidation', async () => {
+    const { Wrapper, queryClient } = createHookWrapper({ transport });
+    const invalidateSpy = jest.spyOn(queryClient, 'invalidateQueries');
+    const removeSpy = jest.spyOn(queryClient, 'removeQueries');
 
-    await dossiersService.purgeDossier(dossierId);
+    transport
+      .on('GET', '/dossiers', () => ({ items: [mockDossier], total: 1 }))
+      .on('GET', '/dossiers/archived', () => ({ items: [], total: 0 }))
+      .on('GET', `/dossiers/${dossierId}`, () => mockDossier)
+      .on('PATCH', `/dossiers/${dossierId}`, ({ data }) => ({
+        ...mockDossier,
+        ...(data as Record<string, unknown>),
+      }))
+      .on('POST', `/dossiers/${dossierId}/comments`, () => mockCommentItem)
+      .on('POST', `/dossiers/${dossierId}/restore`, () => mockDossier)
+      .on('DELETE', `/dossiers/${dossierId}`, () => undefined)
+      .on('DELETE', `/dossiers/${dossierId}/purge`, () => undefined);
 
-    expect(apiClient.delete).toHaveBeenCalledWith(`/dossiers/${dossierId}/purge`, {
-      signal: undefined,
+    const { result: listHook } = renderHook(
+      () => useDossiersList({ statuses: ['DRAFT'] }),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => expect(listHook.current.isSuccess).toBe(true));
+    expect(listHook.current.data?.data).toEqual([mockDossier]);
+
+    const { result: archivedHook } = renderHook(
+      () => useArchivedDossiersList({ page: 1, limit: 10 }),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => expect(archivedHook.current.isSuccess).toBe(true));
+    expect(archivedHook.current.data?.meta.total).toBe(0);
+
+    const { result: detailHook } = renderHook(
+      () => useDossierDetail(dossierId),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => expect(detailHook.current.isSuccess).toBe(true));
+    expect(detailHook.current.data?.code).toBe('HS001');
+
+    const { result: updateHook } = renderHook(
+      () => useUpdateDossierMetadata(),
+      { wrapper: Wrapper },
+    );
+    await act(async () => {
+      await updateHook.current.mutateAsync({
+        id: dossierId,
+        data: { name: 'Updated Tour' },
+      });
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: queryKeys.dossiers.detail(dossierId),
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: queryKeys.dossiers.all,
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: queryKeys.dashboards.all,
+    });
+
+    const { result: commentHook } = renderHook(() => useCreateDossierComment(), {
+      wrapper: Wrapper,
+    });
+    await act(async () => {
+      await commentHook.current.mutateAsync({
+        dossierId,
+        payload: { content: 'Trao đổi về lịch trình đón khách' },
+      });
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: queryKeys.dossiers.comments(dossierId),
+    });
+
+    const { result: deleteHook } = renderHook(() => useDeleteDossier(), {
+      wrapper: Wrapper,
+    });
+    await act(async () => {
+      await deleteHook.current.mutateAsync({
+        id: dossierId,
+        reason: 'Xóa nháp',
+      });
+    });
+    expect(removeSpy).toHaveBeenCalledWith({
+      queryKey: queryKeys.dossiers.detail(dossierId),
+    });
+
+    const { result: restoreHook } = renderHook(() => useRestoreDossier(), {
+      wrapper: Wrapper,
+    });
+    await act(async () => {
+      await restoreHook.current.mutateAsync(dossierId);
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: queryKeys.dossiers.detail(dossierId),
+    });
+
+    const { result: purgeHook } = renderHook(() => usePurgeDossier(), {
+      wrapper: Wrapper,
+    });
+    await act(async () => {
+      await purgeHook.current.mutateAsync(dossierId);
+    });
+    expect(removeSpy).toHaveBeenCalledWith({
+      queryKey: queryKeys.dossiers.detail(dossierId),
     });
   });
 });

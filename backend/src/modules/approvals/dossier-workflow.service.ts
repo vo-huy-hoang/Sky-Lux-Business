@@ -921,18 +921,8 @@ export class DossierWorkflowService {
   private async findSubmissionFallbackRecipients(
     actor: CurrentUserPayload,
   ): Promise<string[]> {
-    const userRepository = this.dataSource?.getRepository?.(User);
-    if (
-      !userRepository ||
-      typeof userRepository.createQueryBuilder !== 'function'
-    ) {
-      return [];
-    }
-
+    const userRepository = this.dataSource.getRepository(User);
     const qb = userRepository.createQueryBuilder('user');
-    if (!qb || typeof qb.innerJoin !== 'function') {
-      return [];
-    }
 
     const users = await qb
       .innerJoin('user.roles', 'role')

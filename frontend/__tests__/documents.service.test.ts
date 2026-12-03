@@ -1,21 +1,27 @@
-import { apiClient } from '@/lib/api-client';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { documentsService } from '@/services/documents.service';
+import {
+  documentKeys,
+  useCreateDocumentVersion,
+  useDeleteDocument,
+  useDocumentDetail,
+  useDocumentDownloadUrl,
+  useDocumentVersions,
+  useDossierDocuments,
+  useUploadDossierDocument,
+} from '@/hooks/documents';
+import { queryKeys } from '@/lib/query-keys';
+import {
+  createHookWrapper,
+  FakeHttpTransport,
+  installFakeHttpTransport,
+} from './test-utils';
 
-jest.mock('@/lib/api-client', () => ({
-  apiClient: {
-    get: jest.fn(),
-    post: jest.fn(),
-    delete: jest.fn(),
-  },
-}));
-
-describe('DocumentsService (Frontend)', () => {
+describe('DocumentsService & Hooks (HttpTransport Seam Integration)', () => {
   const dossierId = 'dossier-uuid-123';
   const docId = 'doc-uuid-456';
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
+  let transport: FakeHttpTransport;
+  let restoreTransport: () => void;
 
   const mockDocItem = {
     id: docId,
@@ -29,99 +35,25 @@ describe('DocumentsService (Frontend)', () => {
     updatedAt: '2026-08-30T00:00:00.000Z',
   };
 
-  it('API-DOCUMENT-001: getDossierDocuments calls GET /dossiers/:id/documents', async () => {
-    const mockResponse = {
-      data: [mockDocItem],
-      meta: {
-        page: 1,
-        pageSize: 20,
+  beforeEach(() => {
+    const installed = installFakeHttpTransport();
+    transport = installed.transport;
+    restoreTransport = installed.restore;
+  });
+
+  afterEach(() => {
+    restoreTransport();
+  });
+
+  it('normalizes legacy document and version list shapes via HttpTransport.getPaginated', async () => {
+    transport
+      .on('GET', `/dossiers/${dossierId}/documents`, () => ({
+        items: [mockDocItem],
         total: 1,
-        totalPages: 1,
-      },
-    };
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockResponse);
-
-    const params = { page: 1, limit: 10, search: 'hop-dong' };
-    const result = await documentsService.getDossierDocuments(dossierId, params);
-
-    expect(apiClient.get).toHaveBeenCalledWith(
-      `/dossiers/${dossierId}/documents`,
-      { params },
-    );
-    expect(result).toEqual(mockResponse);
-  });
-
-  it('API-DOCUMENT-002: uploadDossierDocument calls POST /dossiers/:id/documents with FormData', async () => {
-    (apiClient.post as jest.Mock).mockResolvedValueOnce(mockDocItem);
-
-    const file = new File(['dummy content'], 'hop-dong-tour.pdf', {
-      type: 'application/pdf',
-    });
-    const payload = {
-      file,
-      documentTypeId: 'type-uuid-1',
-      estimateId: 'est-uuid-1',
-      changeNote: 'Ký kết hợp đồng',
-    };
-
-    const result = await documentsService.uploadDossierDocument(
-      dossierId,
-      payload,
-    );
-
-    expect(apiClient.post).toHaveBeenCalledWith(
-      `/dossiers/${dossierId}/documents`,
-      expect.any(FormData),
-      {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      },
-    );
-    expect(result).toEqual(mockDocItem);
-  });
-
-  it('API-DOCUMENT-003: getDocument calls GET /documents/:id', async () => {
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockDocItem);
-
-    const result = await documentsService.getDocument(docId);
-
-    expect(apiClient.get).toHaveBeenCalledWith(`/documents/${docId}`);
-    expect(result).toEqual(mockDocItem);
-  });
-
-  it('API-DOCUMENT-004: deleteDocument calls DELETE /documents/:id', async () => {
-    const mockDeleteResult = { deleted: true };
-    (apiClient.delete as jest.Mock).mockResolvedValueOnce(mockDeleteResult);
-
-    const result = await documentsService.deleteDocument(docId);
-
-    expect(apiClient.delete).toHaveBeenCalledWith(`/documents/${docId}`);
-    expect(result).toEqual(mockDeleteResult);
-  });
-
-  it('API-DOCUMENT-005: getDownloadUrl calls GET /documents/:id/download-url', async () => {
-    const mockDownloadResponse = {
-      downloadUrl: 'https://res.cloudinary.com/example/raw/upload/file.pdf',
-      originalName: 'hop-dong-tour.pdf',
-      mimeType: 'application/pdf',
-      fileSize: 102400,
-      versionNo: 1,
-      expiresIn: 3600,
-    };
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockDownloadResponse);
-
-    const params = { versionNo: 1, expiresIn: 1800 };
-    const result = await documentsService.getDownloadUrl(docId, params);
-
-    expect(apiClient.get).toHaveBeenCalledWith(
-      `/documents/${docId}/download-url`,
-      { params },
-    );
-    expect(result).toEqual(mockDownloadResponse);
-  });
-
-  it('API-DOCVER-001: getDocumentVersions calls GET /documents/:id/versions', async () => {
-    const mockVersions = {
-      data: [
+        page: 1,
+        limit: 10,
+      }))
+      .on('GET', `/documents/${docId}/versions`, () => [
         {
           id: 'ver-1',
           organizationId: 'org-uuid',
@@ -131,43 +63,171 @@ describe('DocumentsService (Frontend)', () => {
           createdAt: '2026-08-30T00:00:00.000Z',
           updatedAt: '2026-08-30T00:00:00.000Z',
         },
-      ],
-      meta: {
-        page: 1,
-        pageSize: 20,
-        total: 1,
-        totalPages: 1,
-      },
-    };
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockVersions);
+      ]);
 
-    const result = await documentsService.getDocumentVersions(docId);
+    const docs = await documentsService.getDossierDocuments(dossierId, {
+      page: 1,
+      limit: 10,
+      search: 'hop-dong',
+    });
+    expect(docs).toEqual({
+      data: [mockDocItem],
+      meta: { page: 1, pageSize: 10, total: 1, totalPages: 1 },
+    });
 
-    expect(apiClient.get).toHaveBeenCalledWith(`/documents/${docId}/versions`);
-    expect(result).toEqual(mockVersions);
+    const versions = await documentsService.getDocumentVersions(docId);
+    expect(versions.data).toHaveLength(1);
+    expect(versions.meta.total).toBe(1);
   });
 
-  it('API-DOCVER-002: createDocumentVersion calls POST /documents/:id/versions with FormData', async () => {
-    const mockUpdatedDoc = { ...mockDocItem, versionNo: 2 };
-    (apiClient.post as jest.Mock).mockResolvedValueOnce(mockUpdatedDoc);
+  it('builds FormData with exact fields for uploadDossierDocument and createDocumentVersion', async () => {
+    transport
+      .on('POST', `/dossiers/${dossierId}/documents`, () => mockDocItem)
+      .on('POST', `/documents/${docId}/versions`, () => ({
+        ...mockDocItem,
+        versionNo: 2,
+      }));
 
-    const file = new File(['new content'], 'hop-dong-v2.pdf', {
+    const file = new File(['dummy content'], 'hop-dong-tour.pdf', {
       type: 'application/pdf',
     });
-    const payload = {
+
+    await documentsService.uploadDossierDocument(dossierId, {
       file,
-      changeNote: 'Cập nhật phụ lục tour',
-    };
+      documentTypeId: 'type-uuid-1',
+      estimateId: 'est-uuid-1',
+      changeNote: 'Ký kết hợp đồng',
+    });
 
-    const result = await documentsService.createDocumentVersion(docId, payload);
-
-    expect(apiClient.post).toHaveBeenCalledWith(
-      `/documents/${docId}/versions`,
-      expect.any(FormData),
-      {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      },
+    const uploadCall = transport.calls.find(
+      (c) => c.method === 'POST' && c.url === `/dossiers/${dossierId}/documents`,
     );
-    expect(result).toEqual(mockUpdatedDoc);
+    expect(uploadCall?.options).toEqual({
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    const uploadForm = uploadCall?.data as FormData;
+    expect(uploadForm).toBeInstanceOf(FormData);
+    expect(uploadForm.get('file')).toBe(file);
+    expect(uploadForm.get('documentTypeId')).toBe('type-uuid-1');
+    expect(uploadForm.get('estimateId')).toBe('est-uuid-1');
+    expect(uploadForm.get('changeNote')).toBe('Ký kết hợp đồng');
+
+    const v2File = new File(['new content'], 'hop-dong-v2.pdf', {
+      type: 'application/pdf',
+    });
+    const updated = await documentsService.createDocumentVersion(docId, {
+      file: v2File,
+      changeNote: 'Cập nhật phụ lục tour',
+    });
+    expect(updated.versionNo).toBe(2);
+
+    const versionCall = transport.calls.find(
+      (c) => c.method === 'POST' && c.url === `/documents/${docId}/versions`,
+    );
+    const versionForm = versionCall?.data as FormData;
+    expect(versionForm.get('file')).toBe(v2File);
+    expect(versionForm.get('changeNote')).toBe('Cập nhật phụ lục tour');
+    expect(versionForm.get('documentTypeId')).toBeNull();
+  });
+
+  it('integrates document hooks with TestProviders and invalidates dossier + document cache keys', async () => {
+    const { Wrapper, queryClient } = createHookWrapper({ transport });
+    const invalidateSpy = jest.spyOn(queryClient, 'invalidateQueries');
+
+    transport
+      .on('GET', `/dossiers/${dossierId}/documents`, () => ({
+        data: [mockDocItem],
+        meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+      }))
+      .on('GET', `/documents/${docId}`, () => mockDocItem)
+      .on('GET', `/documents/${docId}/download-url`, () => ({
+        downloadUrl: 'https://cdn.example.com/file.pdf',
+        originalName: 'hop-dong-tour.pdf',
+        mimeType: 'application/pdf',
+        fileSize: 102400,
+        versionNo: 1,
+        expiresIn: 3600,
+      }))
+      .on('GET', `/documents/${docId}/versions`, () => ({
+        data: [{ id: 'ver-1', versionNo: 1 }],
+        meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+      }))
+      .on('POST', `/dossiers/${dossierId}/documents`, () => mockDocItem)
+      .on('POST', `/documents/${docId}/versions`, () => ({
+        ...mockDocItem,
+        versionNo: 2,
+      }))
+      .on('DELETE', `/documents/${docId}`, () => ({ deleted: true }));
+
+    const { result: listHook } = renderHook(
+      () => useDossierDocuments(dossierId, { page: 1, limit: 10 }),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => expect(listHook.current.isSuccess).toBe(true));
+    expect(listHook.current.data?.data).toEqual([mockDocItem]);
+
+    const { result: detailHook } = renderHook(() => useDocumentDetail(docId), {
+      wrapper: Wrapper,
+    });
+    await waitFor(() => expect(detailHook.current.isSuccess).toBe(true));
+
+    const { result: urlHook } = renderHook(
+      () => useDocumentDownloadUrl(docId, { versionNo: 1 }),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => expect(urlHook.current.isSuccess).toBe(true));
+    expect(urlHook.current.data?.downloadUrl).toBe(
+      'https://cdn.example.com/file.pdf',
+    );
+
+    const { result: versionsHook } = renderHook(
+      () => useDocumentVersions(docId),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => expect(versionsHook.current.isSuccess).toBe(true));
+    expect(versionsHook.current.data?.data).toHaveLength(1);
+
+    const file = new File(['test'], 'hop-dong.pdf', { type: 'application/pdf' });
+    const { result: uploadHook } = renderHook(
+      () => useUploadDossierDocument(),
+      { wrapper: Wrapper },
+    );
+    await act(async () => {
+      await uploadHook.current.mutateAsync({
+        dossierId,
+        payload: { file, changeNote: 'Initial upload' },
+      });
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: documentKeys.dossierList(dossierId),
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: queryKeys.dossiers.detail(dossierId),
+    });
+
+    const { result: versionHook } = renderHook(
+      () => useCreateDocumentVersion(),
+      { wrapper: Wrapper },
+    );
+    await act(async () => {
+      await versionHook.current.mutateAsync({
+        id: docId,
+        dossierId,
+        payload: { file, changeNote: 'V2' },
+      });
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: documentKeys.versions(docId),
+    });
+
+    const { result: deleteHook } = renderHook(() => useDeleteDocument(), {
+      wrapper: Wrapper,
+    });
+    await act(async () => {
+      await deleteHook.current.mutateAsync({ id: docId, dossierId });
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: documentKeys.all,
+    });
   });
 });

@@ -207,32 +207,23 @@ export class DossiersService {
     queryDto: QueryDossierDto,
   ): Promise<DossierSummaryMetrics | undefined> {
     const summaryQb = this.dossierRepository.createQueryBuilder('dossier');
-    if (
-      typeof (summaryQb as any).select !== 'function' ||
-      typeof (summaryQb as any).addSelect !== 'function' ||
-      typeof (summaryQb as any).getRawOne !== 'function'
-    ) {
-      return undefined;
-    }
 
-    if (typeof (summaryQb as any).leftJoin === 'function') {
-      summaryQb
-        .leftJoin(
-          'dossier.customer',
-          'customer',
-          'customer.organizationId = dossier.organizationId',
-        )
-        .leftJoin(
-          'dossier.salesUser',
-          'salesUser',
-          'salesUser.organizationId = dossier.organizationId',
-        )
-        .leftJoin(
-          'dossier.operatorUser',
-          'operatorUser',
-          'operatorUser.organizationId = dossier.organizationId',
-        );
-    }
+    summaryQb
+      .leftJoin(
+        'dossier.customer',
+        'customer',
+        'customer.organizationId = dossier.organizationId',
+      )
+      .leftJoin(
+        'dossier.salesUser',
+        'salesUser',
+        'salesUser.organizationId = dossier.organizationId',
+      )
+      .leftJoin(
+        'dossier.operatorUser',
+        'operatorUser',
+        'operatorUser.organizationId = dossier.organizationId',
+      );
 
     summaryQb
       .select('COUNT(dossier.id)', 'total')

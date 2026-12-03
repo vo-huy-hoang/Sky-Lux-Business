@@ -13,7 +13,6 @@ import { DocumentVersion } from './entities/document-version.entity';
 import { Dossier } from '../dossiers/entities/dossier.entity';
 import { Estimate } from '../estimates/entities/estimate.entity';
 import { StorageService } from '../../shared/storage/storage.service';
-import { validateUploadFile } from '../../shared/storage/file-validation.util';
 import { RedisService } from '../../common/redis/redis.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
 import { sanitizeFileName } from '../../common/utils/filename.util';
@@ -408,10 +407,7 @@ export class DocumentsService {
     dirPrefix: string,
     verSuffix = '',
   ) {
-    const validated =
-      typeof this.storageService.validateUpload === 'function'
-        ? this.storageService.validateUpload(file, 'document')
-        : validateUploadFile(file, 'document');
+    const validated = this.storageService.validateUpload(file, 'document');
     const key = `${dirPrefix}/${crypto.randomUUID()}${verSuffix}${validated.extension}`;
     const hash = crypto.createHash('md5').update(file.buffer).digest('hex');
     const bytes = file.size || file.buffer.length;

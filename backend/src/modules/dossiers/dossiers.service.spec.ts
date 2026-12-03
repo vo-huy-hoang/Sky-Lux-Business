@@ -32,6 +32,7 @@ import { DossierAccessPolicyService } from './dossier-access-policy.service';
 import { QueryArchivedDossierDto } from './dto/query-archived-dossier.dto';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import { createMockSelectQueryBuilder } from '../../common/testing/typeorm-test-adapters';
 
 describe('DossiersService', () => {
   let service: DossiersService;
@@ -55,19 +56,7 @@ describe('DossiersService', () => {
     status: DossierStatus.DRAFT,
   } as unknown as Dossier;
 
-  const mockQueryBuilder = {
-    setLock: jest.fn().mockReturnThis(),
-    leftJoinAndSelect: jest.fn().mockReturnThis(),
-    where: jest.fn().mockReturnThis(),
-    andWhere: jest.fn().mockReturnThis(),
-    orderBy: jest.fn().mockReturnThis(),
-    skip: jest.fn().mockReturnThis(),
-    take: jest.fn().mockReturnThis(),
-    withDeleted: jest.fn().mockReturnThis(),
-    getOne: jest.fn(),
-    getManyAndCount: jest.fn(),
-    getMany: jest.fn(),
-  };
+  const mockQueryBuilder = createMockSelectQueryBuilder();
 
   const mockDossierRepository = {
     createQueryBuilder: jest.fn(() => mockQueryBuilder),
@@ -289,23 +278,17 @@ describe('DossiersService', () => {
     });
 
     it('should return scoped meta.summary respecting visibility scope, filters, and non-deleted dossiers', async () => {
-      const summaryQb = {
-        leftJoin: jest.fn().mockReturnThis(),
-        select: jest.fn().mockReturnThis(),
-        addSelect: jest.fn().mockReturnThis(),
-        where: jest.fn().mockReturnThis(),
-        andWhere: jest.fn().mockReturnThis(),
+      const summaryQb = createMockSelectQueryBuilder({
         getRawOne: jest.fn().mockResolvedValue({
           total: '18',
           waiting: '9',
           approved: '6',
           needsChanges: '3',
         }),
-      };
-      const listQb = {
-        ...mockQueryBuilder,
-      };
-      listQb.getManyAndCount.mockResolvedValue([[mockDossier], 18]);
+      });
+      const listQb = createMockSelectQueryBuilder({
+        getManyAndCount: jest.fn().mockResolvedValue([[mockDossier], 18]),
+      });
 
       (repository.createQueryBuilder as jest.Mock)
         .mockReturnValueOnce(listQb)

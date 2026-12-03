@@ -1,22 +1,23 @@
-import { apiClient } from '@/lib/api-client';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { notificationsService } from '@/services/notifications.service';
-import { NotificationItem, NotificationQuery } from '@/types/notification';
+import {
+  useMarkAllNotificationsReadMutation,
+  useMarkNotificationReadMutation,
+  useNotificationsQuery,
+  useUnreadNotificationsCountQuery,
+} from '@/hooks/useNotificationsRealtime';
+import { queryKeys } from '@/lib/query-keys';
+import { NotificationItem } from '@/types/notification';
+import {
+  createHookWrapper,
+  FakeHttpTransport,
+  installFakeHttpTransport,
+} from './test-utils';
 
-jest.mock('@/lib/api-client', () => ({
-  apiClient: {
-    get: jest.fn(),
-    post: jest.fn(),
-    patch: jest.fn(),
-    delete: jest.fn(),
-  },
-}));
-
-describe('NotificationsService (Frontend)', () => {
+describe('NotificationsService & Hooks (HttpTransport Seam Integration)', () => {
   const notifId = 'notif-uuid-123';
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
+  let transport: FakeHttpTransport;
+  let restoreTransport: () => void;
 
   const mockNotifItem: NotificationItem = {
     id: notifId,
@@ -32,101 +33,119 @@ describe('NotificationsService (Frontend)', () => {
     updatedAt: '2026-09-04T10:00:00.000Z',
   };
 
-  it('API-NOTIF-001: getNotifications calls GET /notifications without params', async () => {
-    const mockResponse = {
-      data: [mockNotifItem],
-      meta: {
-        page: 1,
-        pageSize: 20,
+  beforeEach(() => {
+    const installed = installFakeHttpTransport();
+    transport = installed.transport;
+    restoreTransport = installed.restore;
+  });
+
+  afterEach(() => {
+    restoreTransport();
+  });
+
+  it('normalizes legacy { items, total } notifications list and forwards AbortSignal', async () => {
+    const controller = new AbortController();
+    transport
+      .on('GET', '/notifications', () => ({
+        items: [mockNotifItem],
         total: 1,
-        totalPages: 1,
-      },
-    };
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockResponse);
-
-    const result = await notificationsService.getNotifications();
-
-    expect(apiClient.get).toHaveBeenCalledWith('/notifications', {
-      params: undefined,
-      signal: undefined,
-    });
-    expect(result).toEqual(mockResponse);
-  });
-
-  it('API-NOTIF-001: getNotifications calls GET /notifications with query params', async () => {
-    const mockResponse = {
-      data: [mockNotifItem],
-      meta: {
         page: 1,
-        pageSize: 10,
-        total: 1,
-        totalPages: 1,
-      },
-    };
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockResponse);
+        limit: 10,
+      }))
+      .on('GET', '/notifications/unread-count', () => ({ unreadCount: 5 }))
+      .on('GET', `/notifications/${notifId}`, () => mockNotifItem)
+      .on('DELETE', `/notifications/${notifId}`, () => undefined);
 
-    const params: NotificationQuery = {
-      page: 1,
-      limit: 10,
-      isRead: false,
-    };
-    const result = await notificationsService.getNotifications(params);
-
-    expect(apiClient.get).toHaveBeenCalledWith('/notifications', {
-      params,
-      signal: undefined,
+    const list = await notificationsService.getNotifications(
+      { page: 1, limit: 10, isRead: false },
+      { signal: controller.signal },
+    );
+    expect(list).toEqual({
+      data: [mockNotifItem],
+      meta: { page: 1, pageSize: 10, total: 1, totalPages: 1 },
     });
-    expect(result).toEqual(mockResponse);
-  });
-
-  it('API-NOTIF-002: getUnreadCount calls GET /notifications/unread-count', async () => {
-    const mockCountResponse = { unreadCount: 5 };
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockCountResponse);
-
-    const result = await notificationsService.getUnreadCount();
-
-    expect(apiClient.get).toHaveBeenCalledWith('/notifications/unread-count', {
-      signal: undefined,
+    expect(transport.get).toHaveBeenCalledWith('/notifications', {
+      params: { page: 1, limit: 10, isRead: false },
+      signal: controller.signal,
     });
-    expect(result).toEqual(mockCountResponse);
-  });
 
-  it('API-NOTIF-003: getNotification calls GET /notifications/:id', async () => {
-    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockNotifItem);
-
-    const result = await notificationsService.getNotification(notifId);
-
-    expect(apiClient.get).toHaveBeenCalledWith(`/notifications/${notifId}`, {
-      signal: undefined,
+    const unread = await notificationsService.getUnreadCount({
+      signal: controller.signal,
     });
-    expect(result).toEqual(mockNotifItem);
-  });
+    expect(unread).toEqual({ unreadCount: 5 });
 
-  it('API-NOTIF-004: markAsRead calls PATCH /notifications/:id/read', async () => {
-    const readItem = { ...mockNotifItem, isRead: true };
-    (apiClient.patch as jest.Mock).mockResolvedValueOnce(readItem);
-
-    const result = await notificationsService.markAsRead(notifId);
-
-    expect(apiClient.patch).toHaveBeenCalledWith(`/notifications/${notifId}/read`);
-    expect(result).toEqual(readItem);
-  });
-
-  it('API-NOTIF-005: markAllAsRead calls PATCH /notifications/read-all', async () => {
-    const mockUpdateResponse = { updatedCount: 3 };
-    (apiClient.patch as jest.Mock).mockResolvedValueOnce(mockUpdateResponse);
-
-    const result = await notificationsService.markAllAsRead();
-
-    expect(apiClient.patch).toHaveBeenCalledWith('/notifications/read-all');
-    expect(result).toEqual(mockUpdateResponse);
-  });
-
-  it('API-NOTIF-006: deleteNotification calls DELETE /notifications/:id', async () => {
-    (apiClient.delete as jest.Mock).mockResolvedValueOnce(undefined);
+    const single = await notificationsService.getNotification(notifId, {
+      signal: controller.signal,
+    });
+    expect(single).toEqual(mockNotifItem);
 
     await notificationsService.deleteNotification(notifId);
+    expect(transport.delete).toHaveBeenCalledWith(
+      `/notifications/${notifId}`,
+      undefined,
+    );
+  });
 
-    expect(apiClient.delete).toHaveBeenCalledWith(`/notifications/${notifId}`);
+  it('integrates notification queries and read mutations via TestProviders and invalidates TanStack Query cache', async () => {
+    const { Wrapper, queryClient } = createHookWrapper({ transport });
+    const invalidateSpy = jest.spyOn(queryClient, 'invalidateQueries');
+
+    transport
+      .on('GET', '/notifications', () => ({
+        data: [mockNotifItem],
+        meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+      }))
+      .on('GET', '/notifications/unread-count', () => ({ unreadCount: 4 }))
+      .on('PATCH', `/notifications/${notifId}/read`, () => ({
+        ...mockNotifItem,
+        isRead: true,
+      }))
+      .on('PATCH', '/notifications/read-all', () => ({ updatedCount: 4 }));
+
+    const { result: listHook } = renderHook(
+      () => useNotificationsQuery({ limit: 20 }),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => expect(listHook.current.isSuccess).toBe(true));
+    expect(listHook.current.data?.data).toEqual([mockNotifItem]);
+
+    const { result: countHook } = renderHook(
+      () => useUnreadNotificationsCountQuery(),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => expect(countHook.current.isSuccess).toBe(true));
+    expect(countHook.current.data).toEqual({ unreadCount: 4 });
+
+    const { result: markOneHook } = renderHook(
+      () => useMarkNotificationReadMutation(),
+      { wrapper: Wrapper },
+    );
+    await act(async () => {
+      await markOneHook.current.mutateAsync(notifId);
+    });
+    expect(transport.patch).toHaveBeenCalledWith(
+      `/notifications/${notifId}/read`,
+      undefined,
+      undefined,
+    );
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: queryKeys.notifications.all,
+    });
+
+    const { result: markAllHook } = renderHook(
+      () => useMarkAllNotificationsReadMutation(),
+      { wrapper: Wrapper },
+    );
+    await act(async () => {
+      await markAllHook.current.mutateAsync();
+    });
+    expect(transport.patch).toHaveBeenCalledWith(
+      '/notifications/read-all',
+      undefined,
+      undefined,
+    );
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: queryKeys.notifications.all,
+    });
   });
 });

@@ -8,6 +8,35 @@ import { ImportRow, ImportSession } from '@/types/import';
 import { queryKeys } from '@/lib/query-keys';
 import { useImportWizardStore } from '@/lib/stores/import-wizard-store';
 
+export interface UpdateImportRowStagingVariables {
+  sessionId: string;
+  rowId: string;
+  rawData: Record<string, unknown>;
+  successMessage?: string;
+  errorMessage?: string;
+}
+
+export function useImportStagingMutation() {
+  const { message } = App.useApp();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ sessionId, rowId, rawData }: UpdateImportRowStagingVariables) =>
+      importsService.updateRowStaging(sessionId, rowId, { rawData }),
+    onSuccess: async (_data, variables) => {
+      if (variables.successMessage) {
+        message?.success?.(variables.successMessage);
+      }
+      await queryClient.invalidateQueries({ queryKey: queryKeys.imports.all });
+    },
+    onError: (err: any, variables) => {
+      if (variables.errorMessage) {
+        message?.error?.(err?.message || variables.errorMessage);
+      }
+    },
+  });
+}
+
 export function useImportFlow() {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
@@ -229,6 +258,23 @@ export function useImportFlow() {
     });
   };
 
+  const updateRowStagingMutation = useImportStagingMutation();
+
+  const updateRowStaging = async (
+    rowId: string,
+    rawData: Record<string, unknown>,
+    options?: { successMessage?: string; errorMessage?: string },
+  ) => {
+    if (!currentSessionId) return undefined;
+    return updateRowStagingMutation.mutateAsync({
+      sessionId: currentSessionId,
+      rowId,
+      rawData,
+      successMessage: options?.successMessage,
+      errorMessage: options?.errorMessage,
+    });
+  };
+
   const canConfirm =
     session?.status !== 'CONFIRMED' &&
     (session?.errorRows || 0) === 0 &&
@@ -254,6 +300,8 @@ export function useImportFlow() {
     uploadMutation,
     validateMutation,
     confirmMutation,
+    updateRowStaging,
+    isUpdatingRowStaging: updateRowStagingMutation.isPending,
     confirmedResult,
     editingRow,
     setEditingRow,

@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom';
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { App as AntApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 jest.mock('@rc-component/util/lib/getScrollBarSize', () => ({
@@ -134,7 +135,9 @@ describe('Ticket 03: Dossier Recycle Bin Tab, Scoped Display & Restore/Purge Act
   const renderComponent = () => {
     return render(
       <QueryClientProvider client={queryClient}>
-        <DossiersPage />
+        <AntApp>
+          <DossiersPage />
+        </AntApp>
       </QueryClientProvider>,
     );
   };
@@ -335,7 +338,9 @@ describe('Ticket 05: Server-backed Dossiers KPIs & Archived Tab Gating', () => {
 
     render(
       <QueryClientProvider client={queryClient}>
-        <DossiersPage />
+        <AntApp>
+          <DossiersPage />
+        </AntApp>
       </QueryClientProvider>,
     );
 
@@ -367,7 +372,9 @@ describe('Ticket 05: Server-backed Dossiers KPIs & Archived Tab Gating', () => {
 
     render(
       <QueryClientProvider client={queryClient}>
-        <DossiersPage />
+        <AntApp>
+          <DossiersPage />
+        </AntApp>
       </QueryClientProvider>,
     );
 

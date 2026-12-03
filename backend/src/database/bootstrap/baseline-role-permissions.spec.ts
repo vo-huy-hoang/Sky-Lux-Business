@@ -3,6 +3,7 @@ import {
   syncBaselinePermissionsForRole,
 } from './baseline-role-permissions';
 import { PERMISSION_CATALOG } from './permissions.catalog';
+import { createMockEntityManager, createMockRepository } from '../../common/testing/typeorm-test-adapters';
 
 describe('Baseline Role Permissions Catalog Integrity', () => {
   const catalogCodes = new Set(PERMISSION_CATALOG.map((p) => p.code));
@@ -45,17 +46,40 @@ describe('Baseline Role Permissions Catalog Integrity', () => {
     }
   });
 
-  it('should gracefully handle incomplete manager/repos without throwing', async () => {
-    const incompleteManager = {
-      getRepository: jest.fn().mockReturnValue({}),
-    } as any;
+  it('does not query repositories when role has no baseline permissions', async () => {
+    const manager = createMockEntityManager();
 
-    await expect(
-      syncBaselinePermissionsForRole(incompleteManager, {
-        id: 'r-1',
-        code: 'SALES',
+    await syncBaselinePermissionsForRole(manager, {
+      id: 'r-custom',
+      code: 'CUSTOM_ROLE',
+    });
+
+    expect(manager.getRepository).not.toHaveBeenCalled();
+  });
+
+  it('skips saving when all baseline permissions are already assigned to the role', async () => {
+    const permRepo = createMockRepository({
+      find: jest.fn().mockResolvedValue([
+        { id: 'p-1', code: 'dashboard.sales' },
+      ]),
+    });
+    const rolePermRepo = createMockRepository({
+      find: jest.fn().mockResolvedValue([{ permissionId: 'p-1' }]),
+    });
+    const manager = createMockEntityManager({
+      getRepository: jest.fn((entity) => {
+        if (entity.name === 'Permission') return permRepo;
+        if (entity.name === 'RolePermission') return rolePermRepo;
+        return createMockRepository();
       }),
-    ).resolves.not.toThrow();
+    });
+
+    await syncBaselinePermissionsForRole(manager, {
+      id: 'r-1',
+      code: 'SALES',
+    });
+
+    expect(rolePermRepo.save).not.toHaveBeenCalled();
   });
 
   it('should sync missing baseline permissions when repos are fully mocked', async () => {

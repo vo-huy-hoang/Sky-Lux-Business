@@ -14,6 +14,7 @@ import { RedisService } from '../../common/redis/redis.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { DataSource } from 'typeorm';
+import { createMockStorageService } from '../../common/testing/typeorm-test-adapters';
 
 describe('Documents Module (Integration)', () => {
   let controller: DocumentsController;
@@ -64,11 +65,7 @@ describe('Documents Module (Integration)', () => {
     findOne: jest.fn(),
   };
 
-  const mockStorageService = {
-    uploadFile: jest.fn(),
-    getSignedDownloadUrl: jest.fn(),
-    deleteFile: jest.fn(),
-  };
+  const mockStorageService = createMockStorageService();
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({

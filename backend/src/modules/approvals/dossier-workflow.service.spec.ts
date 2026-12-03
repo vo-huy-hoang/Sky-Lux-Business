@@ -15,6 +15,7 @@ import { Estimate } from '../estimates/entities/estimate.entity';
 import { ApprovalRequest } from './entities/approval-request.entity';
 import { DossierWorkflowService } from './dossier-workflow.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
+import { createMockRepository } from '../../common/testing/typeorm-test-adapters';
 
 describe('DossierWorkflowService', () => {
   const user = {
@@ -88,7 +89,7 @@ describe('DossierWorkflowService', () => {
     } as unknown as EntityManager;
     const dataSource = {
       transaction: jest.fn((callback) => callback(manager)),
-      getRepository: jest.fn(),
+      getRepository: jest.fn(() => createMockRepository()),
     } as unknown as DataSource;
     const notificationsService = {
       notify: jest.fn().mockResolvedValue({}),

@@ -1,7 +1,8 @@
 import '@testing-library/jest-dom';
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
+import { TestProviders } from './test-utils';
 
 jest.mock('@rc-component/util/lib/getScrollBarSize', () => ({
   __esModule: true,
@@ -117,9 +118,9 @@ describe('Ticket 02: Dossiers Table Action Group & Deletion', () => {
 
   const renderComponent = () => {
     return render(
-      <QueryClientProvider client={queryClient}>
+      <TestProviders queryClient={queryClient}>
         <DossiersPage />
-      </QueryClientProvider>,
+      </TestProviders>,
     );
   };
 

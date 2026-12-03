@@ -9,6 +9,7 @@ import { Role } from '../roles/entities/role.entity';
 import { RolePermission } from '../permissions/entities/role-permission.entity';
 import { UpdateOrganizationDto } from './dto/update-organization.dto';
 import { CreateOrganizationDto } from './dto/create-organization.dto';
+import { createMockRepository } from '../../common/testing/typeorm-test-adapters';
 
 describe('OrganizationsService', () => {
   let service: OrganizationsService;
@@ -55,7 +56,7 @@ describe('OrganizationsService', () => {
       if (entity === Role) return mockRoleRepository;
       if (entity === RolePermission) return mockRolePermissionRepository;
       if (entity === OrganizationSetting) return mockSettingRepository;
-      return {};
+      return createMockRepository();
     }),
   };
 

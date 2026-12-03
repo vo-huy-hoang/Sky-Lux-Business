@@ -19,7 +19,10 @@ import {
   ArrowRightOutlined,
 } from '@ant-design/icons';
 import { useUIStore } from '@/lib/stores/ui-store';
-import { AppNotification, mapBackendToAppNotification } from '@/lib/stores/notification-store';
+import {
+  AppNotification,
+  mapBackendToAppNotification,
+} from '@/lib/notification-mapper';
 import {
   useNotificationsQuery,
   useUnreadNotificationsCountQuery,

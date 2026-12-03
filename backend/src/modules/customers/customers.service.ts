@@ -159,12 +159,6 @@ export class CustomersService {
     | undefined
   > {
     const summaryQb = this.customerRepository.createQueryBuilder('customer');
-    if (
-      typeof (summaryQb as any).select !== 'function' ||
-      typeof (summaryQb as any).getRawOne !== 'function'
-    ) {
-      return undefined;
-    }
 
     summaryQb
       .select('COUNT(customer.id)', 'total')

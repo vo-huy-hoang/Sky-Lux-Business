@@ -19,6 +19,7 @@ import { DossierWorkflowService } from '../approvals/dossier-workflow.service';
 import { DocumentsService } from '../documents/documents.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { DossierAccessPolicyService } from './dossier-access-policy.service';
+import { createMockSelectQueryBuilder } from '../../common/testing/typeorm-test-adapters';
 
 describe('Dossiers Module (Integration)', () => {
   let controller: DossiersController;
@@ -67,12 +68,7 @@ describe('Dossiers Module (Integration)', () => {
     status: DossierStatus.DRAFT,
   } as unknown as Dossier;
 
-  const mockDossierQueryBuilder = {
-    setLock: jest.fn().mockReturnThis(),
-    where: jest.fn().mockReturnThis(),
-    andWhere: jest.fn().mockReturnThis(),
-    getOne: jest.fn(),
-  };
+  const mockDossierQueryBuilder = createMockSelectQueryBuilder();
 
   const mockDossierRepository = {
     createQueryBuilder: jest.fn(() => mockDossierQueryBuilder),

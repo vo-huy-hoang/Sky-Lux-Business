@@ -17,6 +17,10 @@ import { QueryDocumentDto } from './dto/query-document.dto';
 import { CreateDocumentDto } from './dto/create-document.dto';
 import { DownloadUrlQueryDto } from './dto/download-url-query.dto';
 import { CreateDocumentVersionDto } from './dto/create-document-version.dto';
+import {
+  createMockSelectQueryBuilder,
+  createMockStorageService,
+} from '../../common/testing/typeorm-test-adapters';
 
 describe('DocumentsService', () => {
   let service: DocumentsService;
@@ -69,15 +73,7 @@ describe('DocumentsService', () => {
     dossier: mockDossier,
   } as unknown as Document;
 
-  const mockQueryBuilder = {
-    leftJoinAndSelect: jest.fn().mockReturnThis(),
-    where: jest.fn().mockReturnThis(),
-    andWhere: jest.fn().mockReturnThis(),
-    orderBy: jest.fn().mockReturnThis(),
-    skip: jest.fn().mockReturnThis(),
-    take: jest.fn().mockReturnThis(),
-    getManyAndCount: jest.fn(),
-  };
+  const mockQueryBuilder = createMockSelectQueryBuilder();
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -124,11 +120,7 @@ describe('DocumentsService', () => {
         },
         {
           provide: StorageService,
-          useValue: {
-            uploadFile: jest.fn(),
-            getSignedDownloadUrl: jest.fn(),
-            deleteFile: jest.fn(),
-          },
+          useValue: createMockStorageService(),
         },
         {
           provide: RedisService,
