@@ -11,7 +11,11 @@ import {
 } from "@ant-design/icons";
 import { ImportSession, PaginatedImportErrorsResponse, PaginatedImportRowsResponse } from "@/types/import";
 import { themeTokens } from "@/lib/theme/tokens.config";
-import { useImportValidation } from "../hooks/useImportValidation";
+import {
+  collectImportRowWarnings,
+  getDuplicateWarningCount,
+  useImportValidation,
+} from "../hooks/useImportValidation";
 
 export interface ImportErrorSidebarProps {
   session?: ImportSession;
@@ -32,16 +36,15 @@ const CHECKLIST_ITEMS = [
 export function ImportErrorSidebar({ session, previewData, errorsData }: ImportErrorSidebarProps) {
   const { validCount, errorCount, warningCount, totalCount } = useImportValidation(previewData);
   const importErrorRowCount = session?.errorRows ?? 0;
-  const duplicateWarningCount =
-    session?.summary?.warningRows ??
-    previewData?.data?.filter(
-      (r) =>
-        r.warnings?.some((w) => w.type === "DUPLICATE_ACTIVE_DOSSIER") ||
-        (r.normalizedData?.warnings as any[])?.some(
-          (w: any) => w.type === "DUPLICATE_ACTIVE_DOSSIER",
-        ),
-    ).length ??
-    0;
+  const missingScheduleWarningCount = collectImportRowWarnings(
+    previewData?.data,
+    "MISSING_SCHEDULE_DATE",
+  ).length;
+
+  const duplicateWarningCount = getDuplicateWarningCount(
+    session,
+    previewData?.data,
+  );
 
   return (
     <div className="space-y-4">
@@ -149,6 +152,18 @@ export function ImportErrorSidebar({ session, previewData, errorsData }: ImportE
               {totalCount}
             </span>
           </div>
+
+          {missingScheduleWarningCount > 0 && (
+            <div className="p-3 rounded-xl bg-[var(--color-warning-soft)] border border-[var(--color-warning)]/40 text-xs text-[var(--color-text)] space-y-1">
+              <div className="font-bold flex items-center gap-1.5 text-[var(--color-text)]">
+                <WarningFilled className="text-[var(--color-warning)]" />
+                <span>Chưa có ngày lịch trình ({missingScheduleWarningCount} hồ sơ)</span>
+              </div>
+              <div className="text-[11px] text-[var(--color-text-muted)] leading-relaxed">
+                Bạn vẫn có thể xác nhận import, hoặc bấm &ldquo;Chỉnh sửa thông tin&rdquo; để nhập Ngày bắt đầu / Ngày kết thúc ngay.
+              </div>
+            </div>
+          )}
 
           {duplicateWarningCount > 0 && (
             <div className="p-3 rounded-xl bg-amber-50/90 border border-amber-300 text-xs text-amber-950 space-y-1">

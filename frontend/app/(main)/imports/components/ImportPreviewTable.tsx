@@ -18,8 +18,11 @@ import { queryKeys } from "@/lib/query-keys";
 import { importsService } from "@/services/imports.service";
 import {
   calculateImportSummary,
+  collectImportRowWarnings,
+  getDuplicateWarningCount,
   useImportValidation,
 } from "../hooks/useImportValidation";
+import { formatScheduleDateDisplay } from "@/lib/schedule-date-utils";
 import {
   parseVatRate,
   reconcileEstimateValuation,
@@ -127,24 +130,22 @@ export function ImportPreviewTable({
     });
   }, [allCosts, vatOverrides]);
 
-  const duplicateWarnings = useMemo(() => {
-    const list: Array<{ rowNumber?: number; warning: any; rowId?: string }> = [];
-    if (_previewData?.data) {
-      _previewData.data.forEach((r) => {
-        const rowWarns = r.warnings || r.normalizedData?.warnings || [];
-        rowWarns.forEach((w: any) => {
-          if (w.type === "DUPLICATE_ACTIVE_DOSSIER") {
-            list.push({ rowNumber: r.rowNumber, warning: w, rowId: r.id });
-          }
-        });
-      });
-    }
-    return list;
-  }, [_previewData]);
+  const duplicateWarnings = useMemo(
+    () => collectImportRowWarnings(_previewData?.data, "DUPLICATE_ACTIVE_DOSSIER"),
+    [_previewData?.data],
+  );
 
-  const duplicateWarningCount =
-    session?.summary?.warningRows ?? duplicateWarnings.length;
+  const missingScheduleWarnings = useMemo(
+    () => collectImportRowWarnings(_previewData?.data, "MISSING_SCHEDULE_DATE"),
+    [_previewData?.data],
+  );
+
+  const duplicateWarningCount = getDuplicateWarningCount(
+    session,
+    _previewData?.data,
+  );
   const primaryDuplicateWarning = duplicateWarnings[0]?.warning;
+  const hasMissingScheduleWarning = missingScheduleWarnings.length > 0;
 
   const summary = useMemo(() => {
     return calculateImportSummary(allRevenues, costsWithOverrides);
@@ -490,6 +491,22 @@ export function ImportPreviewTable({
                 Loại hình: {metadata.marketType || "NỘI ĐỊA"}
               </Tag>
 
+              {hasMissingScheduleWarning && (
+                <Tooltip
+                  title={
+                    missingScheduleWarnings[0]?.warning?.message ||
+                    "Chưa trích xuất được ngày khởi hành / kết thúc từ file. Bấm Chỉnh sửa thông tin để bổ sung hoặc cập nhật sau khi tạo hồ sơ."
+                  }
+                >
+                  <Tag
+                    icon={<WarningOutlined className="text-[var(--color-warning)]" />}
+                    className="font-semibold text-xs m-0 border border-[var(--color-warning)]/40 bg-[var(--color-warning-soft)] text-[var(--color-text)] px-2.5 py-0.5 rounded-full inline-flex items-center gap-1"
+                  >
+                    Chưa có ngày lịch trình
+                  </Tag>
+                </Tooltip>
+              )}
+
               {primaryDuplicateWarning && (
                 <Tooltip
                   title={
@@ -591,8 +608,9 @@ export function ImportPreviewTable({
             <div className="text-[var(--color-text-muted)] font-medium text-[11px] mb-1 uppercase tracking-wider">
               Thời gian khởi hành
             </div>
-            <div className="font-bold text-slate-800">
-              {metadata.startDate || "Chưa rõ"} &rarr; {metadata.endDate || "Chưa rõ"}
+            <div className="font-bold text-[var(--color-text)]">
+              {formatScheduleDateDisplay(metadata.startDate)} &rarr;{" "}
+              {formatScheduleDateDisplay(metadata.endDate)}
             </div>
             <div className="text-[var(--color-text-soft)] mt-0.5 truncate">
               Email: {metadata.email || "-"}

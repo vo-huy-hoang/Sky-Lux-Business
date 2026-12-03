@@ -7,6 +7,8 @@ import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { documentsService } from '@/services/documents.service';
 import { queryKeys } from '@/lib/query-keys';
+import { DossierScheduleInlineEditor } from '@/components/dossiers/detail/components/DossierScheduleInlineEditor';
+import { formatScheduleDateDisplay } from '@/lib/schedule-date-utils';
 
 interface EstimateFileMetadataCardProps {
   dossier: any;
@@ -89,6 +91,14 @@ export const EstimateFileMetadataCard: React.FC<EstimateFileMetadataCardProps> =
     return 'Hệ thống';
   }, [matchedDocument, dossier?.salesUser]);
 
+  const scheduleLabel = useMemo(() => {
+    const start = formatScheduleDateDisplay(dossier?.startDate, '');
+    const end = formatScheduleDateDisplay(dossier?.endDate, '');
+    if (start && end) return `${start} → ${end}`;
+    if (start) return `Từ ${start}`;
+    return 'Chưa có lịch trình';
+  }, [dossier?.startDate, dossier?.endDate]);
+
   return (
     <Card className="rounded-2xl border-slate-100 shadow-sm p-2 bg-white">
       <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
@@ -156,6 +166,17 @@ export const EstimateFileMetadataCard: React.FC<EstimateFileMetadataCardProps> =
               {errorRowCount} dòng
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Inline Tour Schedule Metadata Strip */}
+      <div className="mt-3 pt-3 border-t border-[var(--color-divider)] flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-xs">
+          <span className="text-[var(--color-text-muted)] font-medium">Lịch trình tour:</span>
+          <span className="font-semibold text-[var(--color-text)]">{scheduleLabel}</span>
+        </div>
+        <div className="min-w-[240px]">
+          <DossierScheduleInlineEditor dossier={dossier} compact />
         </div>
       </div>
     </Card>

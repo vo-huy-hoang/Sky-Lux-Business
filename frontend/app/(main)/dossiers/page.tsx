@@ -336,7 +336,8 @@ function DossiersContent() {
         const {
           canDelete: canDeleteThisDossier,
           disableReason,
-          isApprovedOrCompleted,
+          requiresDangerConfirmation,
+          confirmTooltip,
         } = getDossierDeleteEligibility(record, currentUser, {
           hasPermission,
           hasRole,
@@ -352,8 +353,8 @@ function DossiersContent() {
               </Button>
             </Link>
             {canDeleteThisDossier ? (
-              isApprovedOrCompleted ? (
-                <Tooltip title="Xóa hồ sơ đã duyệt/hoàn tất (Cần xác nhận 2 lớp)">
+              requiresDangerConfirmation ? (
+                <Tooltip title={confirmTooltip}>
                   <Button
                     danger
                     icon={<DeleteOutlined />}

@@ -6,7 +6,7 @@ import request from 'supertest';
 import { OrganizationsController } from './organizations.controller';
 import { OrganizationsService } from './organizations.service';
 import { UpdateOrganizationDto } from './dto/update-organization.dto';
-import { UpdateSettingDto } from '../settings/dto/update-setting.dto';
+import { UpdateSettingDto } from './dto/update-setting.dto';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
 

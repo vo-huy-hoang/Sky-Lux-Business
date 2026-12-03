@@ -59,7 +59,18 @@ export interface QueryCustomerParams {
   status?: string;
 }
 
-export type PaginatedCustomersResponse = PaginatedResponse<CustomerItem>;
+export interface CustomerSummaryMetrics {
+  total: number;
+  active: number;
+  business: number;
+  individual: number;
+}
+
+export type PaginatedCustomersResponse = PaginatedResponse<CustomerItem> & {
+  meta: PaginatedResponse<CustomerItem>['meta'] & {
+    summary?: CustomerSummaryMetrics;
+  };
+};
 
 export type CustomerActivityType =
   | 'CALL'

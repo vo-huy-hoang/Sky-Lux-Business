@@ -2,31 +2,30 @@
 
 import React, { useMemo } from 'react';
 import { Empty } from 'antd';
-import { LockOutlined } from '@ant-design/icons';
 import dayjs, { Dayjs } from 'dayjs';
 import { DossierItem } from '@/types/dossier';
 import { resolveSegment } from './calendar-types';
+import {
+  getDossierCustomerDisplayName,
+  projectDaySchedule,
+} from './calendar-projection';
+import { ScheduleStatusBadge } from './ScheduleStatusBadge';
 
 interface CalendarDayGridProps {
   currentDate: Dayjs;
-  lockedDossiers: DossierItem[];
+  dossiers: DossierItem[];
   onOpenDossier: (dossierId: string) => void;
 }
 
 export default function CalendarDayGrid({
   currentDate,
-  lockedDossiers,
+  dossiers,
   onOpenDossier,
 }: CalendarDayGridProps) {
-  const activeToday = useMemo(() => {
-    const currentDayStr = currentDate.format('YYYY-MM-DD');
-    return lockedDossiers.filter((d) => {
-      if (!d.startDate) return false;
-      const s = dayjs(d.startDate).format('YYYY-MM-DD');
-      const e = d.endDate ? dayjs(d.endDate).format('YYYY-MM-DD') : s;
-      return currentDayStr >= s && currentDayStr <= e;
-    });
-  }, [currentDate, lockedDossiers]);
+  const activeToday = useMemo(
+    () => projectDaySchedule(dossiers || [], currentDate),
+    [dossiers, currentDate],
+  );
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-5">
@@ -36,7 +35,7 @@ export default function CalendarDayGrid({
             Lịch trình ngày {currentDate.format('DD/MM/YYYY')}
           </h3>
           <p className="text-xs text-slate-500">
-            Các hồ sơ đang chạy trong ngày hôm nay đã được CEO_ADMIN khóa
+            Danh sách các tour và dịch vụ đang diễn ra trong ngày
           </p>
         </div>
       </div>
@@ -53,10 +52,7 @@ export default function CalendarDayGrid({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {activeToday.map((d) => {
             const seg = resolveSegment(d);
-            const cName =
-              d.customer?.displayName ||
-              (d.customer as any)?.name ||
-              d.name;
+            const cName = getDossierCustomerDisplayName(d);
 
             return (
               <div
@@ -93,11 +89,11 @@ export default function CalendarDayGrid({
                 <div className="mt-3 flex items-center justify-between text-xs text-slate-500 border-t border-slate-200/50 pt-2">
                   <span>
                     {dayjs(d.startDate).format('DD/MM')} -{' '}
-                    {d.endDate ? dayjs(d.endDate).format('DD/MM/YYYY') : ''}
+                    {d.endDate
+                      ? dayjs(d.endDate).format('DD/MM/YYYY')
+                      : dayjs(d.startDate).format('DD/MM/YYYY')}
                   </span>
-                  <span className="font-medium text-emerald-600 flex items-center gap-1">
-                    <LockOutlined /> Đã khóa
-                  </span>
+                  <ScheduleStatusBadge status={d.status} />
                 </div>
               </div>
             );

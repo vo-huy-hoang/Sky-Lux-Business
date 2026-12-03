@@ -123,6 +123,48 @@ export class DossierAccessPolicyService {
     return this.assertCanViewDossierEntity(user, dossier, dossierId);
   }
 
+  /**
+   * Verifies access to an already-locked dossier without adding outer joins to the
+   * `FOR UPDATE` query, hydrating `salesUser`/`operatorUser` only when `dossier.view.team`
+   * requires a department lookup.
+   */
+  async assertCanViewLockedDossier(
+    user: CurrentUserPayload,
+    repository: Repository<Dossier>,
+    dossier: Dossier | null | undefined,
+    dossierId: string,
+  ): Promise<Dossier> {
+    if (this.canViewDossier(user, dossier)) {
+      return dossier!;
+    }
+
+    const needsTeamLookup =
+      Boolean(dossier) &&
+      Boolean(user.departmentId) &&
+      (user.permissions || []).includes('dossier.view.team') &&
+      !this.hasViewAllAccess(user) &&
+      ((Boolean(dossier!.salesUserId) && !dossier!.salesUser) ||
+        (Boolean(dossier!.operatorUserId) && !dossier!.operatorUser));
+
+    let accessSubject: DossierAccessSubject | null | undefined = dossier;
+    if (needsTeamLookup) {
+      const dossierWithUsers = await repository.findOne({
+        where: { id: dossierId, organizationId: user.organizationId },
+        relations: { salesUser: true, operatorUser: true },
+      });
+      if (dossierWithUsers) {
+        accessSubject = {
+          ...dossier!,
+          salesUser: dossier!.salesUser ?? dossierWithUsers.salesUser,
+          operatorUser: dossier!.operatorUser ?? dossierWithUsers.operatorUser,
+        };
+      }
+    }
+
+    this.assertCanViewDossierEntity(user, accessSubject, dossierId);
+    return dossier!;
+  }
+
   assertCanMutate<T extends DossierAccessSubject>(
     user: CurrentUserPayload,
     dossier: T | null | undefined,
@@ -170,7 +212,6 @@ export class DossierAccessPolicyService {
     this.assertCanViewDossierEntity(user, dossier, dossierId);
 
     const roles = user.roles || [];
-    const isSuperAdmin = roles.includes('SUPER_ADMIN');
     const isAdmin = this.isAdmin(user);
     const isOperator = roles.includes('OPERATOR');
     const isOwner =
@@ -178,20 +219,17 @@ export class DossierAccessPolicyService {
       dossier!.operatorUserId === user.id ||
       dossier!.createdBy === user.id;
 
-    if (dossier!.status === DossierStatus.LOCKED) {
-      if (!isSuperAdmin) {
-        throw new BadRequestException(
-          'Không thể xóa hồ sơ khi đang ở trạng thái LOCKED',
-        );
-      }
-    } else if (
+    if (
+      dossier!.status === DossierStatus.LOCKED ||
       dossier!.status === DossierStatus.APPROVED ||
       dossier!.status === DossierStatus.COMPLETED
     ) {
       if (!isAdmin) {
-        throw new BadRequestException(
-          `Không thể xóa hồ sơ khi đang ở trạng thái ${dossier!.status}. Chỉ Ban Giám Đốc (CEO) hoặc Quản trị viên mới có quyền.`,
-        );
+        const message =
+          dossier!.status === DossierStatus.LOCKED
+            ? 'Không thể xóa hồ sơ khi đang ở trạng thái LOCKED. Chỉ Ban Giám Đốc (CEO) hoặc Quản trị viên mới có quyền.'
+            : `Không thể xóa hồ sơ khi đang ở trạng thái ${dossier!.status}. Chỉ Ban Giám Đốc (CEO) hoặc Quản trị viên mới có quyền.`;
+        throw new BadRequestException(message);
       }
     } else if (
       dossier!.status === DossierStatus.SUBMITTED ||

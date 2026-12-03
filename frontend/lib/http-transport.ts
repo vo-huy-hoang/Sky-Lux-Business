@@ -47,6 +47,7 @@ export function normalizePaginatedResponse<T>(raw: any): PaginatedResponse<T> {
     return {
       data: raw.data,
       meta: {
+        ...raw.meta,
         page,
         pageSize,
         total,

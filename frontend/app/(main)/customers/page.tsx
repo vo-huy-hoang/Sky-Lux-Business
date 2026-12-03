@@ -25,7 +25,6 @@ import {
   DeleteOutlined,
   EyeOutlined,
   FolderOpenOutlined,
-  MoreOutlined,
   ReloadOutlined,
   SearchOutlined,
   StarFilled,
@@ -63,6 +62,12 @@ export default function CustomersPage() {
   const isCeoAdmin = useAuthStore((state) => state.isExecutiveAdmin());
   const isOperator = useAuthStore((state) => state.isOperator());
   const isSales = useAuthStore((state) => state.isSales());
+  const hasPermission = useAuthStore((state) => state.hasPermission);
+  const canViewAllCustomers =
+    isCeoAdmin ||
+    isOperator ||
+    hasPermission('customer.view.all') ||
+    hasPermission('customer.manage.all');
   const canDeleteCustomer = !isSales && (isCeoAdmin || isOperator);
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
@@ -94,11 +99,18 @@ export default function CustomersPage() {
       ),
   });
 
-  const { data: summaryData, isLoading: isLoadingSummary } = useQuery({
+  const serverSummary = data?.meta?.summary;
+
+  const { data: summaryData, isLoading: isLoadingSummaryFallback } = useQuery({
     queryKey: queryKeys.customers.summary(),
     queryFn: ({ signal }) =>
       customersService.getCustomers({ page: 1, limit: 100 }, { signal }),
+    enabled: Boolean(data) && !serverSummary,
   });
+
+  const isLoadingSummary =
+    isLoading ||
+    (Boolean(data) && !serverSummary && isLoadingSummaryFallback);
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => customersService.deleteCustomer(id),
@@ -117,14 +129,17 @@ export default function CustomersPage() {
   };
 
   const summary = useMemo(() => {
-    const items = summaryData?.data || [];
+    if (serverSummary) {
+      return serverSummary;
+    }
+    const items = summaryData?.data || data?.data || [];
     return {
-      total: summaryData?.meta?.total || 0,
+      total: summaryData?.meta?.total ?? data?.meta?.total ?? 0,
       active: items.filter((item) => item.status === 'ACTIVE').length,
       business: items.filter((item) => item.customerType === 'BUSINESS').length,
       individual: items.filter((item) => item.customerType === 'INDIVIDUAL').length,
     };
-  }, [summaryData]);
+  }, [serverSummary, summaryData, data]);
 
   const columns = [
     {
@@ -270,7 +285,6 @@ export default function CustomersPage() {
               />
             </Popconfirm>
           )}
-          <Button icon={<MoreOutlined />} size="small" aria-label="Mở thêm thao tác" />
         </Space>
       ),
     },
@@ -282,7 +296,9 @@ export default function CustomersPage() {
       value: summary.total,
       icon: <TeamOutlined />,
       bubble: 'bg-[var(--color-primary-soft)] text-[var(--color-primary-600)]',
-      hint: 'Khách hàng toàn hệ thống',
+      hint: canViewAllCustomers
+        ? 'Khách hàng toàn hệ thống'
+        : 'Khách hàng bạn phụ trách / đã import',
     },
     {
       label: 'Đang chăm sóc',
@@ -296,14 +312,22 @@ export default function CustomersPage() {
       value: summary.business,
       icon: <TeamOutlined />,
       bubble: 'bg-[var(--color-info-soft)] text-[var(--color-info)]',
-      hint: 'Theo trang dữ liệu tải',
+      hint: serverSummary
+        ? canViewAllCustomers
+          ? 'Toàn doanh nghiệp'
+          : 'Trong danh sách của bạn'
+        : 'Theo trang dữ liệu tải',
     },
     {
       label: 'Cá nhân',
       value: summary.individual,
       icon: <FolderOpenOutlined />,
       bubble: 'bg-[var(--color-primary-soft)] text-[var(--color-primary-600)]',
-      hint: 'Theo trang dữ liệu tải',
+      hint: serverSummary
+        ? canViewAllCustomers
+          ? 'Toàn doanh nghiệp'
+          : 'Trong danh sách của bạn'
+        : 'Theo trang dữ liệu tải',
     },
   ];
 
@@ -404,7 +428,17 @@ export default function CustomersPage() {
           rowKey="id"
           loading={isLoading}
           className="skylux-table"
-          locale={{ emptyText: <Empty description="Chưa có khách hàng nào trong hệ thống" /> }}
+          locale={{
+            emptyText: (
+              <Empty
+                description={
+                  canViewAllCustomers
+                    ? 'Chưa có khách hàng nào trong hệ thống'
+                    : 'Bạn chưa phụ trách hoặc import khách hàng nào'
+                }
+              />
+            ),
+          }}
           scroll={{ x: 1240 }}
           pagination={{
             current: page,

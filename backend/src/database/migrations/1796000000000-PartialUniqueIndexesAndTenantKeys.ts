@@ -1,9 +1,9 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class PartialUniqueIndexesAndTenantKeys1795000000000
+export class PartialUniqueIndexesAndTenantKeys1796000000000
   implements MigrationInterface
 {
-  name = 'PartialUniqueIndexesAndTenantKeys1795000000000';
+  name = 'PartialUniqueIndexesAndTenantKeys1796000000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     // -------------------------------------------------------------------------

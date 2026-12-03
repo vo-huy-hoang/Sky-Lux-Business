@@ -9,6 +9,7 @@ import { Dossier } from '../dossiers/entities/dossier.entity';
 import { User } from '../users/entities/user.entity';
 import { AuditLogsModule } from '../audit-logs/audit-logs.module';
 import { CustomerActivitiesService } from './customer-activities.service';
+import { CustomerAccessPolicyService } from './customer-access-policy.service';
 import { FinancialsModule } from '../financials/financials.module';
 import { DossierAccessModule } from '../dossiers/dossier-access.module';
 
@@ -26,7 +27,12 @@ import { DossierAccessModule } from '../dossiers/dossier-access.module';
     DossierAccessModule,
   ],
   controllers: [CustomersController],
-  providers: [CustomersService, CustomerActivitiesService],
-  exports: [CustomersService, CustomerActivitiesService, TypeOrmModule],
+  providers: [CustomersService, CustomerActivitiesService, CustomerAccessPolicyService],
+  exports: [
+    CustomersService,
+    CustomerActivitiesService,
+    CustomerAccessPolicyService,
+    TypeOrmModule,
+  ],
 })
 export class CustomersModule {}

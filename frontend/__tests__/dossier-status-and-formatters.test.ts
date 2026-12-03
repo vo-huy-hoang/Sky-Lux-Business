@@ -179,15 +179,25 @@ describe('Ticket 04: Canonical Dossier Metadata, Formatters & Shared Policies', 
         expect(res.disableReason).toContain('đã phát sinh phiếu thu tiền');
       });
 
-      it('blocks delete for locked dossiers if not Platform Super Admin', () => {
+      it('blocks delete for locked dossiers if not Executive Admin (CEO_ADMIN / SUPER_ADMIN)', () => {
         const lockedDossier = { ...validDossier, status: 'LOCKED' };
+        const operatorRes = getDossierDeleteEligibility(lockedDossier, {
+          id: 'op-1',
+          roles: ['OPERATOR'],
+          permissions: ['dossier.delete'],
+        });
+        expect(operatorRes.canDelete).toBe(false);
+        expect(operatorRes.disableReason).toContain(
+          'Hồ sơ đã khóa, chỉ Ban Giám Đốc hoặc Quản trị viên cấp cao mới có thể xóa',
+        );
+
         const ceoAdminRes = getDossierDeleteEligibility(lockedDossier, {
           id: 'ceo-1',
           roles: ['CEO_ADMIN'],
           permissions: ['dossier.delete'],
         });
-        expect(ceoAdminRes.canDelete).toBe(false);
-        expect(ceoAdminRes.disableReason).toContain('chỉ Quản trị viên cấp cao');
+        expect(ceoAdminRes.canDelete).toBe(true);
+        expect(ceoAdminRes.requiresDangerConfirmation).toBe(true);
 
         const superAdminRes = getDossierDeleteEligibility(lockedDossier, {
           id: 'super-1',
@@ -195,6 +205,7 @@ describe('Ticket 04: Canonical Dossier Metadata, Formatters & Shared Policies', 
           permissions: ['dossier.delete'],
         });
         expect(superAdminRes.canDelete).toBe(true);
+        expect(superAdminRes.requiresDangerConfirmation).toBe(true);
       });
 
       it('blocks delete for approved/completed dossiers if not Executive Admin', () => {

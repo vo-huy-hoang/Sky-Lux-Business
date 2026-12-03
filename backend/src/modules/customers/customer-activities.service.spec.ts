@@ -4,8 +4,11 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { CustomerActivitiesService } from './customer-activities.service';
 import { CustomerActivity } from './entities/customer-activity.entity';
 import { Customer } from './entities/customer.entity';
+import { Dossier } from '../dossiers/entities/dossier.entity';
+import { CustomerAccessPolicyService } from './customer-access-policy.service';
 import { CustomerActivityType } from '../../common/enums';
 import { QueryCustomerActivityDto } from './dto/query-customer-activity.dto';
+import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 
 describe('CustomerActivitiesService', () => {
   let service: CustomerActivitiesService;
@@ -25,11 +28,21 @@ describe('CustomerActivitiesService', () => {
     createQueryBuilder: jest.fn(() => mockQueryBuilder),
   };
   const customerRepository = { findOne: jest.fn() };
+  const dossierQb = {
+    select: jest.fn().mockReturnThis(),
+    where: jest.fn().mockReturnThis(),
+    andWhere: jest.fn().mockReturnThis(),
+    getOne: jest.fn().mockResolvedValue(null),
+  };
+  const dossierRepository = {
+    createQueryBuilder: jest.fn(() => dossierQb),
+  };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         CustomerActivitiesService,
+        CustomerAccessPolicyService,
         {
           provide: getRepositoryToken(CustomerActivity),
           useValue: activityRepository,
@@ -37,6 +50,10 @@ describe('CustomerActivitiesService', () => {
         {
           provide: getRepositoryToken(Customer),
           useValue: customerRepository,
+        },
+        {
+          provide: getRepositoryToken(Dossier),
+          useValue: dossierRepository,
         },
       ],
     }).compile();
@@ -148,5 +165,47 @@ describe('CustomerActivitiesService', () => {
     ).rejects.toThrow(BadRequestException);
 
     expect(activityRepository.createQueryBuilder).not.toHaveBeenCalled();
+  });
+
+  it('throws 404 anti-IDOR when SALES_A requests activities of SALES_B-only customer, while allowing owner and OPERATOR', async () => {
+    const salesA = {
+      id: 'sales-a',
+      organizationId: 'organization-id',
+      roles: ['SALES'],
+      permissions: ['customer.manage'],
+    } as CurrentUserPayload;
+
+    const operator = {
+      id: 'op-1',
+      organizationId: 'organization-id',
+      roles: ['OPERATOR'],
+      permissions: ['customer.manage'],
+    } as CurrentUserPayload;
+
+    customerRepository.findOne.mockResolvedValue({
+      id: 'cust-b',
+      organizationId: 'organization-id',
+      assignedSalesId: 'sales-b',
+    });
+    dossierQb.getOne.mockResolvedValue(null);
+
+    await expect(
+      service.findByCustomer(
+        'organization-id',
+        'cust-b',
+        { page: 1, limit: 20 },
+        salesA,
+      ),
+    ).rejects.toThrow(NotFoundException);
+    expect(activityRepository.createQueryBuilder).not.toHaveBeenCalled();
+
+    mockQueryBuilder.getManyAndCount.mockResolvedValue([[], 0]);
+    const opResult = await service.findByCustomer(
+      'organization-id',
+      'cust-b',
+      { page: 1, limit: 20 },
+      operator,
+    );
+    expect(opResult.meta.total).toBe(0);
   });
 });

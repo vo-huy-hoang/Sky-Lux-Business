@@ -55,10 +55,15 @@ export const CustomerDetailDrawer: React.FC<CustomerDetailDrawerProps> = ({
 
   // 1. Fetch chi tiết khách hàng (API-CUSTOMER-002)
 
-  const { data: customer, isLoading: isLoadingCustomer } = useQuery<CustomerItem>({
+  const {
+    data: customer,
+    isLoading: isLoadingCustomer,
+    isError: isCustomerError,
+  } = useQuery<CustomerItem>({
     queryKey: queryKeys.customers.detail(customerId || undefined),
     queryFn: ({ signal }) => customersService.getCustomer(customerId!, { signal }),
     enabled: !!customerId && visible,
+    retry: false,
   });
 
   // 2. Fetch danh sách hồ sơ liên quan (API-CONTACT-005)
@@ -76,7 +81,7 @@ export const CustomerDetailDrawer: React.FC<CustomerDetailDrawerProps> = ({
         },
         { signal },
       ),
-    enabled: !!customerId && visible,
+    enabled: !!customerId && visible && Boolean(customer) && !isCustomerError,
   });
 
   // 3. Mutation xóa liên hệ (API-CONTACT-004)
@@ -249,147 +254,154 @@ export const CustomerDetailDrawer: React.FC<CustomerDetailDrawerProps> = ({
       onClose={onClose}
       loading={isLoadingCustomer}
     >
-      <Tabs
-        defaultActiveKey="info"
-        items={[
-          {
-            key: 'info',
-            label: (
-              <span>
-                <UserOutlined /> Thông tin chung
-              </span>
-            ),
-            children: customer ? (
-              <Descriptions bordered column={2} size="small">
-                <Descriptions.Item label="Mã khách hàng">
-                  <Text strong>{customer.code}</Text>
-                </Descriptions.Item>
-                <Descriptions.Item label="Loại khách hàng">
-                  <Tag
-                    color={
-                      customer.customerType === 'BUSINESS' ? 'geekblue' : 'purple'
-                    }
-                  >
-                    {customer.customerType === 'BUSINESS'
-                      ? 'Doanh nghiệp'
-                      : 'Cá nhân'}
-                  </Tag>
-                </Descriptions.Item>
-                <Descriptions.Item label="Tên khách hàng" span={2}>
-                  {customer.displayName}
-                </Descriptions.Item>
-                <Descriptions.Item label="Mã số thuế">
-                  {customer.taxCode || '-'}
-                </Descriptions.Item>
-                <Descriptions.Item label="Trạng thái">
-                  <Tag
-                    color={customer.status === 'ACTIVE' ? 'success' : 'default'}
-                  >
-                    {customer.status}
-                  </Tag>
-                </Descriptions.Item>
-                <Descriptions.Item label="Số điện thoại">
-                  {customer.phone || '-'}
-                </Descriptions.Item>
-                <Descriptions.Item label="Email">
-                  {customer.email || '-'}
-                </Descriptions.Item>
-                <Descriptions.Item label="Ngày sinh nhật">
-                  {customer.dateOfBirth
-                    ? new Date(customer.dateOfBirth).toLocaleDateString('vi-VN')
-                    : '-'}
-                </Descriptions.Item>
-                <Descriptions.Item label="Địa chỉ">
-                  {customer.address || '-'}
-                </Descriptions.Item>
-                <Descriptions.Item label="Sales phụ trách" span={2}>
-                  {customer.assignedSales?.fullName ? (
-                    <Space>
-                      <UserOutlined />
-                      <span>{customer.assignedSales.fullName}</span>
-                      <Text type="secondary">
-                        ({customer.assignedSales.email})
-                      </Text>
-                    </Space>
-                  ) : (
-                    '-'
-                  )}
-                </Descriptions.Item>
-                <Descriptions.Item label="Ngày tạo">
-                  {new Date(customer.createdAt).toLocaleString('vi-VN')}
-                </Descriptions.Item>
-                <Descriptions.Item label="Cập nhật lần cuối">
-                  {new Date(customer.updatedAt).toLocaleString('vi-VN')}
-                </Descriptions.Item>
-              </Descriptions>
-            ) : (
-              <Empty description="Không có thông tin" />
-            ),
-          },
-          {
-            key: 'contacts',
-            label: (
-              <span>
-                <ContactsOutlined /> Người liên hệ (
-                {customer?.contacts?.length || 0})
-              </span>
-            ),
-            children: (
-              <Card
-                size="small"
-                title="Danh sách người liên hệ"
-                extra={
-                  <Button
-                    type="primary"
+      {isCustomerError || !customer ? (
+        <div className="py-12 text-center">
+          <Empty description="Không tìm thấy khách hàng hoặc bạn không có quyền truy cập" />
+          <Button type="primary" className="mt-4" onClick={onClose}>
+            Đóng
+          </Button>
+        </div>
+      ) : (
+        <Tabs
+          defaultActiveKey="info"
+          items={[
+            {
+              key: 'info',
+              label: (
+                <span>
+                  <UserOutlined /> Thông tin chung
+                </span>
+              ),
+              children: (
+                <Descriptions bordered column={2} size="small">
+                  <Descriptions.Item label="Mã khách hàng">
+                    <Text strong>{customer.code}</Text>
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Loại khách hàng">
+                    <Tag
+                      color={
+                        customer.customerType === 'BUSINESS' ? 'geekblue' : 'purple'
+                      }
+                    >
+                      {customer.customerType === 'BUSINESS'
+                        ? 'Doanh nghiệp'
+                        : 'Cá nhân'}
+                    </Tag>
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Tên khách hàng" span={2}>
+                    {customer.displayName}
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Mã số thuế">
+                    {customer.taxCode || '-'}
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Trạng thái">
+                    <Tag
+                      color={customer.status === 'ACTIVE' ? 'success' : 'default'}
+                    >
+                      {customer.status}
+                    </Tag>
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Số điện thoại">
+                    {customer.phone || '-'}
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Email">
+                    {customer.email || '-'}
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Ngày sinh nhật">
+                    {customer.dateOfBirth
+                      ? new Date(customer.dateOfBirth).toLocaleDateString('vi-VN')
+                      : '-'}
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Địa chỉ">
+                    {customer.address || '-'}
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Sales phụ trách" span={2}>
+                    {customer.assignedSales?.fullName ? (
+                      <Space>
+                        <UserOutlined />
+                        <span>{customer.assignedSales.fullName}</span>
+                        <Text type="secondary">
+                          ({customer.assignedSales.email})
+                        </Text>
+                      </Space>
+                    ) : (
+                      '-'
+                    )}
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Ngày tạo">
+                    {new Date(customer.createdAt).toLocaleString('vi-VN')}
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Cập nhật lần cuối">
+                    {new Date(customer.updatedAt).toLocaleString('vi-VN')}
+                  </Descriptions.Item>
+                </Descriptions>
+              ),
+            },
+            {
+              key: 'contacts',
+              label: (
+                <span>
+                  <ContactsOutlined /> Người liên hệ (
+                  {customer?.contacts?.length || 0})
+                </span>
+              ),
+              children: (
+                <Card
+                  size="small"
+                  title="Danh sách người liên hệ"
+                  extra={
+                    <Button
+                      type="primary"
+                      size="small"
+                      icon={<PlusOutlined />}
+                      onClick={handleOpenCreateContact}
+                    >
+                      Thêm liên hệ
+                    </Button>
+                  }
+                >
+                  <Table
+                    dataSource={customer?.contacts || []}
+                    columns={contactColumns}
+                    rowKey="id"
+                    pagination={false}
                     size="small"
-                    icon={<PlusOutlined />}
-                    onClick={handleOpenCreateContact}
-                  >
-                    Thêm liên hệ
-                  </Button>
-                }
-              >
-                <Table
-                  dataSource={customer?.contacts || []}
-                  columns={contactColumns}
-                  rowKey="id"
-                  pagination={false}
-                  size="small"
-                />
-              </Card>
-            ),
-          },
-          {
-            key: 'dossiers',
-            label: (
-              <span>
-                <FileTextOutlined /> Lịch sử hồ sơ tour (
-                {dossiersData?.meta?.total || 0})
-              </span>
-            ),
-            children: (
-              <Card size="small" title="Danh sách hồ sơ tour liên quan (API-CONTACT-005)">
-                <Table
-                  dataSource={dossiersData?.data || []}
-                  columns={dossierColumns}
-                  rowKey="id"
-                  loading={isLoadingDossiers}
-                  size="small"
-                  pagination={{
-                    current: dossierPage,
-                    pageSize: 10,
-                    total: dossiersData?.meta?.total || 0,
-                    onChange: (page) => setDossierPage(page),
-                  }}
-                />
-              </Card>
-            ),
-          },
-        ]}
-      />
+                  />
+                </Card>
+              ),
+            },
+            {
+              key: 'dossiers',
+              label: (
+                <span>
+                  <FileTextOutlined /> Lịch sử hồ sơ tour (
+                  {dossiersData?.meta?.total || 0})
+                </span>
+              ),
+              children: (
+                <Card size="small" title="Danh sách hồ sơ tour liên quan (API-CONTACT-005)">
+                  <Table
+                    dataSource={dossiersData?.data || []}
+                    columns={dossierColumns}
+                    rowKey="id"
+                    loading={isLoadingDossiers}
+                    size="small"
+                    pagination={{
+                      current: dossierPage,
+                      pageSize: 10,
+                      total: dossiersData?.meta?.total || 0,
+                      onChange: (page) => setDossierPage(page),
+                    }}
+                  />
+                </Card>
+              ),
+            },
+          ]}
+        />
+      )}
 
       {/* Modal Thêm / Sửa người liên hệ */}
-      {customerId && (
+      {customerId && customer && !isCustomerError && (
         <ContactModal
           visible={contactModalVisible}
           customerId={customerId}

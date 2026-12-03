@@ -68,7 +68,18 @@ export class DossiersService {
     user: CurrentUserPayload,
     queryDto: QueryDossierDto,
   ): Promise<PaginatedResponse<Dossier>> {
-    const { page, limit, search, status, priority, salesUserId } = queryDto;
+    const {
+      page,
+      limit,
+      search,
+      status,
+      statuses,
+      scheduleFrom,
+      scheduleTo,
+      unscheduledOnly,
+      priority,
+      salesUserId,
+    } = queryDto;
     const organizationId = user.organizationId;
 
     const queryBuilder = this.dossierRepository
@@ -96,8 +107,29 @@ export class DossiersService {
       operatorUserAlias: 'operatorUser',
     });
 
-    if (status) {
+    if (statuses && statuses.length > 0) {
+      queryBuilder.andWhere('dossier.status IN (:...statuses)', { statuses });
+    } else if (status) {
       queryBuilder.andWhere('dossier.status = :status', { status });
+    }
+
+    if (unscheduledOnly) {
+      queryBuilder.andWhere('dossier.startDate IS NULL');
+    } else if (scheduleFrom && scheduleTo) {
+      queryBuilder.andWhere(
+        'dossier.startDate IS NOT NULL AND dossier.startDate <= :scheduleTo AND COALESCE(dossier.endDate, dossier.startDate) >= :scheduleFrom',
+        { scheduleFrom, scheduleTo },
+      );
+    } else if (scheduleFrom) {
+      queryBuilder.andWhere(
+        'dossier.startDate IS NOT NULL AND COALESCE(dossier.endDate, dossier.startDate) >= :scheduleFrom',
+        { scheduleFrom },
+      );
+    } else if (scheduleTo) {
+      queryBuilder.andWhere(
+        'dossier.startDate IS NOT NULL AND dossier.startDate <= :scheduleTo',
+        { scheduleTo },
+      );
     }
 
     if (priority) {
@@ -126,14 +158,7 @@ export class DossiersService {
     const [items, total] = await queryBuilder.getManyAndCount();
     const totalPages = Math.ceil(total / limit);
 
-    items.forEach((dossier) => {
-      dossier.salesUser = toPublicUser(
-        dossier.salesUser,
-      ) as typeof dossier.salesUser;
-      dossier.operatorUser = toPublicUser(
-        dossier.operatorUser,
-      ) as typeof dossier.operatorUser;
-    });
+    await this.hydrateListMetadata(organizationId, items);
 
     return {
       data: items,
@@ -215,14 +240,7 @@ export class DossiersService {
     const [items, total] = await queryBuilder.getManyAndCount();
     const totalPages = Math.ceil(total / limit);
 
-    items.forEach((dossier) => {
-      dossier.salesUser = toPublicUser(
-        dossier.salesUser,
-      ) as typeof dossier.salesUser;
-      dossier.operatorUser = toPublicUser(
-        dossier.operatorUser,
-      ) as typeof dossier.operatorUser;
-    });
+    await this.hydrateListMetadata(organizationId, items);
 
     const dossierIds = items.map((d) => d.id);
     const auditMap = new Map<string, AuditLog>();
@@ -465,6 +483,8 @@ export class DossiersService {
         const prevStatus = dossier.status;
         const prevSalesUserId = dossier.salesUserId;
         const prevOperatorUserId = dossier.operatorUserId;
+        const prevStartDate = dossier.startDate;
+        const prevEndDate = dossier.endDate;
 
         if (code && code !== dossier.code) {
           const existingCode = await txDossierRepo.findOne({
@@ -500,8 +520,45 @@ export class DossiersService {
         );
 
         Object.assign(dossier, updateData);
+
+        const normalizedStart = dossier.startDate
+          ? String(dossier.startDate).slice(0, 10)
+          : undefined;
+        const normalizedEnd = dossier.endDate
+          ? String(dossier.endDate).slice(0, 10)
+          : undefined;
+
         if (
-          !dossier.revenueRecognitionDate &&
+          normalizedStart &&
+          normalizedEnd &&
+          normalizedEnd < normalizedStart
+        ) {
+          throw new BadRequestException(
+            'Ngày kết thúc không thể trước Ngày khởi hành',
+          );
+        }
+
+        const scheduleUpdated =
+          updateData.startDate !== undefined || updateData.endDate !== undefined;
+        const prevStartOnly = prevStartDate
+          ? String(prevStartDate).slice(0, 10)
+          : undefined;
+        const prevEndOnly = prevEndDate
+          ? String(prevEndDate).slice(0, 10)
+          : undefined;
+        const currentRecogOnly = dossier.revenueRecognitionDate
+          ? String(dossier.revenueRecognitionDate).slice(0, 10)
+          : undefined;
+
+        const recognitionWasDefaulted =
+          !currentRecogOnly ||
+          (scheduleUpdated &&
+            (currentRecogOnly === prevEndOnly ||
+              currentRecogOnly === prevStartOnly));
+
+        if (
+          updateData.revenueRecognitionDate === undefined &&
+          recognitionWasDefaulted &&
           (dossier.endDate || dossier.startDate)
         ) {
           dossier.revenueRecognitionDate =
@@ -612,9 +669,7 @@ export class DossiersService {
       const payments = await manager.find(Payment, {
         where: { dossierId: id, organizationId: user.organizationId },
       });
-      const hasRealPayment = payments.some(
-        (p) => p.status !== PaymentStatus.CANCELLED && Number(p.amount) > 0,
-      );
+      const hasRealPayment = payments.some((p) => this.isActiveRealPayment(p));
       if (hasRealPayment) {
         throw new ConflictException(
           'Không thể xóa hồ sơ đã phát sinh phiếu thu tiền thực tế. Vui lòng hủy các phiếu thu liên quan trước.',
@@ -742,9 +797,7 @@ export class DossiersService {
     const payments = await this.dataSource.getRepository(Payment).find({
       where: { dossierId: id, organizationId: user.organizationId },
     });
-    const hasRealPayment = payments.some(
-      (p) => p.status !== PaymentStatus.CANCELLED && Number(p.amount) > 0,
-    );
+    const hasRealPayment = payments.some((p) => this.isActiveRealPayment(p));
     if (hasRealPayment) {
       throw new ConflictException(
         'Không thể xóa vĩnh viễn hồ sơ đã phát sinh phiếu thu tiền thực tế.',
@@ -966,6 +1019,49 @@ export class DossiersService {
     return {
       data: result,
     };
+  }
+
+  private isActiveRealPayment(
+    payment: Pick<Payment, 'status' | 'amount'>,
+  ): boolean {
+    return payment.status !== PaymentStatus.CANCELLED && Number(payment.amount) > 0;
+  }
+
+  private async hydrateListMetadata(
+    organizationId: string,
+    items: Dossier[],
+  ): Promise<void> {
+    const dossierIds = items.map((dossier) => dossier.id).filter(Boolean);
+    const paidDossierIds = new Set<string>();
+
+    if (dossierIds.length > 0) {
+      try {
+        const payments = await this.dataSource.getRepository(Payment).find({
+          where: { organizationId, dossierId: In(dossierIds) },
+          select: { dossierId: true, status: true, amount: true },
+        });
+        for (const payment of payments || []) {
+          if (this.isActiveRealPayment(payment)) {
+            paidDossierIds.add(payment.dossierId);
+          }
+        }
+      } catch (err) {
+        this.logger.warn(
+          `Không thể kiểm tra trạng thái phiếu thu cho danh sách hồ sơ: ${(err as Error)?.message}`,
+        );
+      }
+    }
+
+    items.forEach((dossier) => {
+      dossier.salesUser = toPublicUser(
+        dossier.salesUser,
+      ) as typeof dossier.salesUser;
+      dossier.operatorUser = toPublicUser(
+        dossier.operatorUser,
+      ) as typeof dossier.operatorUser;
+      (dossier as Dossier & { hasPayments?: boolean }).hasPayments =
+        paidDossierIds.has(dossier.id);
+    });
   }
 
   private mapComment(comment: Comment) {

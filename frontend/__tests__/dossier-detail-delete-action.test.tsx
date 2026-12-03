@@ -245,4 +245,100 @@ describe('Ticket 03: Dossier Header Delete Action & Danger Modal Integration', (
       expect(mockPush).toHaveBeenCalledWith('/dossiers');
     });
   });
+
+  it('5. CEO_ADMIN được phép xóa hồ sơ LOCKED (chưa phát sinh phiếu thu) qua Danger Modal xác nhận 2 lớp', async () => {
+    useAuthStore.setState({
+      user: {
+        id: 'ceo-user-id',
+        email: 'ceo@optrip.vn',
+        fullName: 'Nguyễn Viết Trãi',
+        roles: ['CEO_ADMIN'],
+        permissions: ['dossier.delete', 'dossier.view'],
+      } as any,
+    });
+
+    const mockDossier = {
+      id: 'dossier-locked-1',
+      code: '712525-B-PRODUCTIONS',
+      status: 'LOCKED',
+      salesUserId: 'sales-1',
+    };
+
+    (dossiersService.deleteDossier as jest.Mock).mockResolvedValueOnce({
+      success: true,
+      data: { id: 'dossier-locked-1', isDeleted: true },
+    });
+
+    renderWithQuery(
+      <DossierHeader dossier={mockDossier} isCeoAdmin={true} hasPayments={false} />
+    );
+
+    const deleteBtn = screen.getByRole('button', {
+      name: /Xóa hồ sơ 712525-B-PRODUCTIONS/i,
+    });
+    expect(deleteBtn).toBeEnabled();
+
+    fireEvent.click(deleteBtn);
+
+    expect(screen.getByText('Xác nhận xóa hồ sơ nguy cơ cao')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Đây là hồ sơ đã bị khóa/i)
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Nhập lại mã hồ sơ để xác nhận/i), {
+      target: { value: '712525-B-PRODUCTIONS' },
+    });
+    fireEvent.change(screen.getByLabelText(/Lý do xóa hồ sơ/i), {
+      target: { value: 'Xóa hồ sơ khóa sai dữ liệu chưa phát sinh thu' },
+    });
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Xác nhận xóa vĩnh viễn/i })
+    );
+
+    await waitFor(() => {
+      expect(dossiersService.deleteDossier).toHaveBeenCalledWith(
+        'dossier-locked-1',
+        'Xóa hồ sơ khóa sai dữ liệu chưa phát sinh thu'
+      );
+      expect(mockPush).toHaveBeenCalledWith('/dossiers');
+    });
+  });
+
+  it('6. Chế độ Drawer cũng mở Danger Modal với hồ sơ LOCKED cho CEO_ADMIN', async () => {
+    useAuthStore.setState({
+      user: {
+        id: 'ceo-user-id',
+        email: 'ceo@optrip.vn',
+        fullName: 'Nguyễn Viết Trãi',
+        roles: ['CEO_ADMIN'],
+        permissions: ['*'],
+      } as any,
+    });
+
+    const mockDossier = {
+      id: 'dossier-locked-drawer',
+      code: '712525-DRAWER-LOCKED',
+      status: 'LOCKED',
+      salesUserId: 'sales-1',
+    };
+
+    renderWithQuery(
+      <DossierHeader
+        dossier={mockDossier}
+        isDrawer={true}
+        isCeoAdmin={true}
+        hasPayments={false}
+      />
+    );
+
+    const deleteBtn = screen.getByRole('button', {
+      name: /Xóa hồ sơ 712525-DRAWER-LOCKED/i,
+    });
+    expect(deleteBtn).toBeEnabled();
+    fireEvent.click(deleteBtn);
+
+    expect(screen.getByText('Xác nhận xóa hồ sơ nguy cơ cao')).toBeInTheDocument();
+    expect(screen.getByText(/Đây là hồ sơ đã bị khóa/i)).toBeInTheDocument();
+  });
 });

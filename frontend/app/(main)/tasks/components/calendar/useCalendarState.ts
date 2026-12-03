@@ -6,37 +6,99 @@ import { useQuery } from '@tanstack/react-query';
 import dayjs, { Dayjs } from 'dayjs';
 import { dossiersService } from '@/services/dossiers.service';
 import { queryKeys } from '@/lib/query-keys';
-import { DossierItem } from '@/types/dossier';
+import { DossierItem, QueryDossierParams } from '@/types/dossier';
+import { CalendarViewMode, WeekRow } from './calendar-types';
 import {
-  CalendarViewMode,
-  CalendarDay,
-  WeekRow,
-  WeekEventSpan,
-  resolveSegment,
-} from './calendar-types';
+  buildMonthWeeksMatrix,
+  getCalendarVisibleRange,
+  projectCalendarSchedule,
+} from './calendar-projection';
+
+const SCHEDULE_STATUSES = ['COMPLETED', 'LOCKED'];
+const PAGE_LIMIT = 100;
+const MAX_PAGINATION_PAGES = 20;
+
+async function fetchAllMatchingDossiers(
+  baseParams: QueryDossierParams,
+  signal?: AbortSignal,
+): Promise<DossierItem[]> {
+  const firstPage = await dossiersService.getDossiers(
+    { ...baseParams, page: 1, limit: PAGE_LIMIT },
+    { signal },
+  );
+  const collected = [...(firstPage.data || [])];
+  const totalPages = Math.min(
+    firstPage.meta?.totalPages || 1,
+    MAX_PAGINATION_PAGES,
+  );
+
+  for (let page = 2; page <= totalPages; page++) {
+    const nextPage = await dossiersService.getDossiers(
+      { ...baseParams, page, limit: PAGE_LIMIT },
+      { signal },
+    );
+    if (nextPage.data?.length) {
+      collected.push(...nextPage.data);
+    }
+  }
+
+  return collected;
+}
 
 export function useCalendarState() {
   const router = useRouter();
   const [currentDate, setCurrentDate] = useState<Dayjs>(() => dayjs());
   const [viewMode, setViewMode] = useState<CalendarViewMode>('MONTH');
 
-  // Lấy danh sách hồ sơ ĐÃ ĐƯỢC KHOÁ BỞI CEO_ADMIN từ API (status === 'LOCKED')
+  const visibleRange = useMemo(
+    () => getCalendarVisibleRange(currentDate, viewMode),
+    [currentDate, viewMode],
+  );
+
+  const scheduleQueryParams: QueryDossierParams = useMemo(
+    () => ({
+      statuses: SCHEDULE_STATUSES,
+      scheduleFrom: visibleRange.scheduleFrom,
+      scheduleTo: visibleRange.scheduleTo,
+    }),
+    [visibleRange],
+  );
+
+  const unscheduledQueryParams: QueryDossierParams = useMemo(
+    () => ({
+      statuses: SCHEDULE_STATUSES,
+      unscheduledOnly: true,
+    }),
+    [],
+  );
+
+  // Fetch all COMPLETED + LOCKED dossiers overlapping the active calendar window
   const {
-    data: dossiersResponse,
+    data: scheduledDossiersData,
     isLoading,
     isError,
     refetch,
   } = useQuery({
-    queryKey: queryKeys.dossiers.list({ status: 'LOCKED', limit: 100 }),
-    queryFn: ({ signal }) =>
-      dossiersService.getDossiers({ status: 'LOCKED', limit: 100 }, { signal }),
+    queryKey: queryKeys.dossiers.list(scheduleQueryParams),
+    queryFn: ({ signal }) => fetchAllMatchingDossiers(scheduleQueryParams, signal),
   });
 
-  const lockedDossiers: DossierItem[] = useMemo(() => {
-    return dossiersResponse?.data || [];
-  }, [dossiersResponse]);
+  // Fetch COMPLETED + LOCKED dossiers missing startDate so executives can spot and fix them
+  const {
+    data: unscheduledDossiersData,
+    isLoading: isUnscheduledLoading,
+    refetch: refetchUnscheduled,
+  } = useQuery({
+    queryKey: queryKeys.dossiers.list(unscheduledQueryParams),
+    queryFn: ({ signal }) =>
+      fetchAllMatchingDossiers(unscheduledQueryParams, signal),
+  });
 
-  // Điều hướng ngày/tháng
+  const scheduleDossiers: DossierItem[] = useMemo(
+    () => scheduledDossiersData || [],
+    [scheduledDossiersData],
+  );
+
   const handlePrev = () => {
     if (viewMode === 'MONTH') {
       setCurrentDate((prev) => prev.subtract(1, 'month'));
@@ -65,7 +127,6 @@ export function useCalendarState() {
     router.push(`/dossiers/${dossierId}`);
   };
 
-  // Tiêu đề tháng năm hiển thị ở giữa header
   const headerTitle = useMemo(() => {
     if (viewMode === 'MONTH') {
       return currentDate.format('MMMM YYYY');
@@ -78,147 +139,27 @@ export function useCalendarState() {
     return currentDate.format('DD MMMM YYYY');
   }, [currentDate, viewMode]);
 
-  // Tính ma trận tuần cho chế độ xem Tháng (Month view)
-  const weeksMatrix: WeekRow[] = useMemo(() => {
-    const startOfMonth = currentDate.startOf('month');
-    const endOfMonth = currentDate.endOf('month');
+  const weeksMatrix: WeekRow[] = useMemo(
+    () => buildMonthWeeksMatrix(currentDate),
+    [currentDate],
+  );
 
-    // Thứ 2 là ngày bắt đầu tuần: dayjs .day(): 0 là CN, 1 là T2, ...
-    const startDayOfWeek = (startOfMonth.day() + 6) % 7;
-    const calendarStart = startOfMonth.subtract(startDayOfWeek, 'day');
+  const { weekEventsMap, unscheduledDossiers: inlineUnscheduled } = useMemo(
+    () => projectCalendarSchedule(scheduleDossiers, weeksMatrix),
+    [weeksMatrix, scheduleDossiers],
+  );
 
-    const endDayOfWeek = (endOfMonth.day() + 6) % 7;
-    const calendarEnd = endOfMonth.add(6 - endDayOfWeek, 'day');
+  const unscheduledDossiers = useMemo(() => {
+    const merged = new Map<string, DossierItem>();
+    (unscheduledDossiersData || []).forEach((d) => merged.set(d.id, d));
+    inlineUnscheduled.forEach((d) => merged.set(d.id, d));
+    return Array.from(merged.values());
+  }, [unscheduledDossiersData, inlineUnscheduled]);
 
-    const totalDays = calendarEnd.diff(calendarStart, 'day') + 1;
-    const weeks: WeekRow[] = [];
-
-    const today = dayjs().format('YYYY-MM-DD');
-
-    for (let w = 0; w < totalDays / 7; w++) {
-      const days: CalendarDay[] = [];
-      const weekStart = calendarStart.add(w * 7, 'day');
-      const weekEnd = weekStart.add(6, 'day');
-
-      for (let d = 0; d < 7; d++) {
-        const date = weekStart.add(d, 'day');
-        days.push({
-          date,
-          isCurrentMonth: date.month() === currentDate.month(),
-          isToday: date.format('YYYY-MM-DD') === today,
-          dayNumber: date.date(),
-        });
-      }
-
-      weeks.push({
-        days,
-        startOfWeek: weekStart.startOf('day'),
-        endOfWeek: weekEnd.endOf('day'),
-      });
-    }
-
-    return weeks;
-  }, [currentDate]);
-
-  // Tính toán sự kiện ngang đa ngày (multi-day spanning bars) cho từng tuần
-  const weekEventsMap = useMemo(() => {
-    const map = new Map<number, { events: WeekEventSpan[]; maxLanes: number }>();
-
-    weeksMatrix.forEach((week, weekIndex) => {
-      const weekStartStr = week.startOfWeek.format('YYYY-MM-DD');
-      const weekEndStr = week.endOfWeek.format('YYYY-MM-DD');
-
-      const activeInWeek = lockedDossiers.filter((d) => {
-        if (!d.startDate) return false;
-        const startStr = dayjs(d.startDate).format('YYYY-MM-DD');
-        const endStr = d.endDate
-          ? dayjs(d.endDate).format('YYYY-MM-DD')
-          : startStr;
-        return startStr <= weekEndStr && endStr >= weekStartStr;
-      });
-
-      activeInWeek.sort((a, b) => {
-        const diffStart = dayjs(a.startDate).valueOf() - dayjs(b.startDate).valueOf();
-        if (diffStart !== 0) return diffStart;
-        const durA = dayjs(a.endDate || a.startDate).diff(dayjs(a.startDate), 'day');
-        const durB = dayjs(b.endDate || b.startDate).diff(dayjs(b.startDate), 'day');
-        return durB - durA;
-      });
-
-      const lanesOccupied: boolean[][] = [];
-      const weekSpans: WeekEventSpan[] = [];
-
-      activeInWeek.forEach((dossier) => {
-        const seg = resolveSegment(dossier);
-        const eventStart = dayjs(dossier.startDate!);
-        const eventEnd = dossier.endDate ? dayjs(dossier.endDate) : eventStart;
-
-        let startIndex = 0;
-        let isStartOfEvent = true;
-        if (eventStart.isBefore(week.startOfWeek)) {
-          startIndex = 0;
-          isStartOfEvent = false;
-        } else {
-          startIndex = (eventStart.day() + 6) % 7;
-        }
-
-        let endIndex = 6;
-        let isEndOfEvent = true;
-        if (eventEnd.isAfter(week.endOfWeek)) {
-          endIndex = 6;
-          isEndOfEvent = false;
-        } else {
-          endIndex = (eventEnd.day() + 6) % 7;
-        }
-
-        let assignedLane = 0;
-        while (true) {
-          if (!lanesOccupied[assignedLane]) {
-            lanesOccupied[assignedLane] = [false, false, false, false, false, false, false];
-          }
-          let conflict = false;
-          for (let col = startIndex; col <= endIndex; col++) {
-            if (lanesOccupied[assignedLane][col]) {
-              conflict = true;
-              break;
-            }
-          }
-          if (!conflict) {
-            for (let col = startIndex; col <= endIndex; col++) {
-              lanesOccupied[assignedLane][col] = true;
-            }
-            break;
-          }
-          assignedLane++;
-        }
-
-        const customerName =
-          dossier.customer?.displayName ||
-          (dossier.customer as any)?.name ||
-          dossier.name ||
-          'Khách hàng';
-
-        weekSpans.push({
-          dossier,
-          segment: seg,
-          customerName,
-          startIndex,
-          endIndex,
-          span: endIndex - startIndex + 1,
-          isStartOfEvent,
-          isEndOfEvent,
-          lane: assignedLane,
-        });
-      });
-
-      map.set(weekIndex, {
-        events: weekSpans,
-        maxLanes: lanesOccupied.length,
-      });
-    });
-
-    return map;
-  }, [weeksMatrix, lockedDossiers]);
+  const handleRefetch = () => {
+    void refetch();
+    void refetchUnscheduled();
+  };
 
   return {
     currentDate,
@@ -226,9 +167,12 @@ export function useCalendarState() {
     viewMode,
     setViewMode,
     isLoading,
+    isUnscheduledLoading,
     isError,
-    refetch,
-    lockedDossiers,
+    refetch: handleRefetch,
+    scheduleDossiers,
+    unscheduledDossiers,
+    visibleRange,
     handlePrev,
     handleNext,
     handleToday,

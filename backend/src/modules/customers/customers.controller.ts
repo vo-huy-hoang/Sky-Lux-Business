@@ -10,6 +10,7 @@ import {
   HttpCode,
   HttpStatus,
   ParseUUIDPipe,
+  ForbiddenException,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -35,12 +36,32 @@ import { QueryCustomerActivityDto } from './dto/query-customer-activity.dto';
 @ApiTags('Customers')
 @ApiBearerAuth('JWT-auth')
 @Controller('customers')
-@RequirePermissions('customer.manage')
 export class CustomersController {
   constructor(
     private readonly customersService: CustomersService,
     private readonly customerActivitiesService: CustomerActivitiesService,
   ) {}
+
+  private checkReadPermission(user: CurrentUserPayload) {
+    const roles = user.roles || [];
+    const permissions = user.permissions || [];
+    const canRead =
+      roles.includes('SUPER_ADMIN') ||
+      roles.includes('CEO_ADMIN') ||
+      roles.includes('DIRECTOR') ||
+      roles.includes('ADMIN') ||
+      permissions.includes('*') ||
+      permissions.includes('customer.manage') ||
+      permissions.includes('customer.manage.all') ||
+      permissions.includes('customer.view') ||
+      permissions.includes('customer.view.all');
+
+    if (!canRead) {
+      throw new ForbiddenException(
+        'Access denied: Yêu cầu quyền xem hoặc quản lý khách hàng (customer.manage hoặc customer.view.all)',
+      );
+    }
+  }
 
   @Get()
   @ApiOperation({
@@ -48,11 +69,12 @@ export class CustomersController {
       'Lấy danh sách khách hàng phân trang và tìm kiếm (API-CUSTOMER-001)',
   })
   @ApiResponse({ status: 200, description: 'Lấy danh sách thành công' })
-  findAll(
-    @CurrentUser('organizationId') organizationId: string,
+  async findAll(
+    @CurrentUser() user: CurrentUserPayload,
     @Query() queryDto: QueryCustomerDto,
   ) {
-    return this.customersService.findAll(organizationId, queryDto);
+    this.checkReadPermission(user);
+    return this.customersService.findAll(user.organizationId, queryDto, user);
   }
 
   @Get(':id')
@@ -61,17 +83,16 @@ export class CustomersController {
   })
   @ApiParam({ name: 'id', description: 'Customer UUID' })
   @ApiResponse({ status: 200, description: 'Lấy chi tiết thành công' })
-  findOne(
-    @CurrentUser('organizationId') organizationId: string,
+  async findOne(
+    @CurrentUser() user: CurrentUserPayload,
     @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser('id') actorUserId?: string,
   ) {
-    return actorUserId
-      ? this.customersService.findOne(organizationId, id, actorUserId)
-      : this.customersService.findOne(organizationId, id);
+    this.checkReadPermission(user);
+    return this.customersService.findOne(user.organizationId, id, user);
   }
 
   @Post()
+  @RequirePermissions('customer.manage')
   @ApiOperation({ summary: 'Tạo khách hàng mới (API-CUSTOMER-003)' })
   @ApiResponse({ status: 201, description: 'Tạo thành công' })
   create(
@@ -89,27 +110,26 @@ export class CustomersController {
   }
 
   @Patch(':id')
+  @RequirePermissions('customer.manage')
   @ApiOperation({ summary: 'Cập nhật thông tin khách hàng (API-CUSTOMER-004)' })
   @ApiParam({ name: 'id', description: 'Customer UUID' })
   @ApiResponse({ status: 200, description: 'Cập nhật thành công' })
   update(
-    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser() user: CurrentUserPayload,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() updateCustomerDto: UpdateCustomerDto,
-    @CurrentUser('id') actorUserId?: string,
   ) {
-    return actorUserId
-      ? this.customersService.update(
-          organizationId,
-          id,
-          updateCustomerDto,
-          actorUserId,
-        )
-      : this.customersService.update(organizationId, id, updateCustomerDto);
+    return this.customersService.update(
+      user.organizationId,
+      id,
+      updateCustomerDto,
+      user,
+    );
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @RequirePermissions('customer.manage')
   @Roles('OPERATOR', 'CEO_ADMIN', 'SUPER_ADMIN')
   @ApiOperation({ summary: 'Xóa khách hàng (API-CUSTOMER-005)' })
   @ApiParam({ name: 'id', description: 'Customer UUID' })
@@ -125,32 +145,27 @@ export class CustomersController {
   }
 
   @Post(':id/contacts')
+  @RequirePermissions('customer.manage')
   @ApiOperation({
     summary: 'Tạo liên hệ mới cho khách hàng (API-CONTACT-002)',
   })
   @ApiParam({ name: 'id', description: 'Customer UUID' })
   @ApiResponse({ status: 201, description: 'Tạo liên hệ thành công' })
   createContact(
-    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser() user: CurrentUserPayload,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() createContactDto: CreateContactDto,
-    @CurrentUser('id') actorUserId?: string,
   ) {
-    return actorUserId
-      ? this.customersService.createContact(
-          organizationId,
-          id,
-          createContactDto,
-          actorUserId,
-        )
-      : this.customersService.createContact(
-          organizationId,
-          id,
-          createContactDto,
-        );
+    return this.customersService.createContact(
+      user.organizationId,
+      id,
+      createContactDto,
+      user,
+    );
   }
 
   @Patch(':id/contacts/:contactId')
+  @RequirePermissions('customer.manage')
   @ApiOperation({
     summary: 'Cập nhật thông tin người liên hệ (API-CONTACT-003)',
   })
@@ -158,29 +173,22 @@ export class CustomersController {
   @ApiParam({ name: 'contactId', description: 'Contact UUID' })
   @ApiResponse({ status: 200, description: 'Cập nhật liên hệ thành công' })
   updateContact(
-    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser() user: CurrentUserPayload,
     @Param('id', ParseUUIDPipe) id: string,
     @Param('contactId', ParseUUIDPipe) contactId: string,
     @Body() updateContactDto: UpdateContactDto,
-    @CurrentUser('id') actorUserId?: string,
   ) {
-    return actorUserId
-      ? this.customersService.updateContact(
-          organizationId,
-          id,
-          contactId,
-          updateContactDto,
-          actorUserId,
-        )
-      : this.customersService.updateContact(
-          organizationId,
-          id,
-          contactId,
-          updateContactDto,
-        );
+    return this.customersService.updateContact(
+      user.organizationId,
+      id,
+      contactId,
+      updateContactDto,
+      user,
+    );
   }
 
   @Delete(':id/contacts/:contactId')
+  @RequirePermissions('customer.manage')
   @ApiOperation({
     summary: 'Xóa người liên hệ của khách hàng (API-CONTACT-004)',
   })
@@ -188,19 +196,16 @@ export class CustomersController {
   @ApiParam({ name: 'contactId', description: 'Contact UUID' })
   @ApiResponse({ status: 200, description: 'Xóa liên hệ thành công' })
   removeContact(
-    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser() user: CurrentUserPayload,
     @Param('id', ParseUUIDPipe) id: string,
     @Param('contactId', ParseUUIDPipe) contactId: string,
-    @CurrentUser('id') actorUserId?: string,
   ) {
-    return actorUserId
-      ? this.customersService.removeContact(
-          organizationId,
-          id,
-          contactId,
-          actorUserId,
-        )
-      : this.customersService.removeContact(organizationId, id, contactId);
+    return this.customersService.removeContact(
+      user.organizationId,
+      id,
+      contactId,
+      user,
+    );
   }
 
   @Get(':id/dossiers')
@@ -213,11 +218,12 @@ export class CustomersController {
     status: 200,
     description: 'Lấy danh sách hồ sơ tour thành công',
   })
-  findCustomerDossiers(
+  async findCustomerDossiers(
     @CurrentUser() user: CurrentUserPayload,
     @Param('id', ParseUUIDPipe) id: string,
     @Query() queryDto: QueryDossierDto,
   ) {
+    this.checkReadPermission(user);
     return this.customersService.findCustomerDossiers(
       user.organizationId,
       id,
@@ -235,15 +241,17 @@ export class CustomersController {
     status: 200,
     description: 'Lấy lịch sử hoạt động của khách hàng thành công',
   })
-  findCustomerActivities(
-    @CurrentUser('organizationId') organizationId: string,
+  async findCustomerActivities(
+    @CurrentUser() user: CurrentUserPayload,
     @Param('id', ParseUUIDPipe) id: string,
     @Query() queryDto: QueryCustomerActivityDto,
   ) {
+    this.checkReadPermission(user);
     return this.customerActivitiesService.findByCustomer(
-      organizationId,
+      user.organizationId,
       id,
       queryDto,
+      user,
     );
   }
 }

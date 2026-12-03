@@ -30,6 +30,8 @@ import { AuditAction } from '../audit-logs/audit-event.constants';
 import { AuditLog } from '../audit-logs/entities/audit-log.entity';
 import { DossierAccessPolicyService } from './dossier-access-policy.service';
 import { QueryArchivedDossierDto } from './dto/query-archived-dossier.dto';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 
 describe('DossiersService', () => {
   let service: DossiersService;
@@ -123,6 +125,7 @@ describe('DossiersService', () => {
       id: 'cust-uuid',
       organizationId: 'org-uuid',
     });
+    mockPaymentRepository.find.mockResolvedValue([]);
     mockQueryBuilder.getOne.mockImplementation(async () =>
       mockDossierRepository.findOne(),
     );
@@ -220,6 +223,89 @@ describe('DossiersService', () => {
         expect.stringContaining('salesUser.departmentId'),
         { departmentId: 'department-uuid' },
       );
+    });
+
+    it('should hydrate hasPayments accurately using non-cancelled positive payments', async () => {
+      const paidDossier = { ...mockDossier, id: 'dos-paid' };
+      const cancelledOnlyDossier = { ...mockDossier, id: 'dos-cancelled' };
+      mockQueryBuilder.getManyAndCount.mockResolvedValue([
+        [paidDossier, cancelledOnlyDossier],
+        2,
+      ]);
+      mockPaymentRepository.find.mockResolvedValueOnce([
+        { dossierId: 'dos-paid', amount: 1500000, status: PaymentStatus.PAID },
+        { dossierId: 'dos-cancelled', amount: 2000000, status: PaymentStatus.CANCELLED },
+      ]);
+
+      const result = await service.findAll(mockUserPayload, { page: 1, limit: 20 });
+
+      expect((result.data[0] as any).hasPayments).toBe(true);
+      expect((result.data[1] as any).hasPayments).toBe(false);
+    });
+
+    it('should filter by multiple statuses, schedule window overlap, and unscheduledOnly while keeping org & visibility scope', async () => {
+      mockQueryBuilder.getManyAndCount.mockResolvedValue([[], 0]);
+
+      await service.findAll(mockUserPayload, {
+        page: 1,
+        limit: 100,
+        statuses: [DossierStatus.COMPLETED, DossierStatus.LOCKED],
+        scheduleFrom: '2026-12-01',
+        scheduleTo: '2026-12-31',
+      });
+
+      expect(mockQueryBuilder.where).toHaveBeenCalledWith(
+        'dossier.organizationId = :organizationId',
+        { organizationId: 'org-uuid' },
+      );
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+        'dossier.status IN (:...statuses)',
+        { statuses: [DossierStatus.COMPLETED, DossierStatus.LOCKED] },
+      );
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+        'dossier.startDate IS NOT NULL AND dossier.startDate <= :scheduleTo AND COALESCE(dossier.endDate, dossier.startDate) >= :scheduleFrom',
+        { scheduleFrom: '2026-12-01', scheduleTo: '2026-12-31' },
+      );
+
+      jest.clearAllMocks();
+      mockQueryBuilder.getManyAndCount.mockResolvedValue([[], 0]);
+
+      await service.findAll(mockUserPayload, {
+        page: 1,
+        limit: 50,
+        statuses: [DossierStatus.COMPLETED, DossierStatus.LOCKED],
+        unscheduledOnly: true,
+        scheduleFrom: '2026-12-01',
+        scheduleTo: '2026-12-31',
+      });
+
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+        'dossier.startDate IS NULL',
+      );
+      expect(mockQueryBuilder.andWhere).not.toHaveBeenCalledWith(
+        expect.stringContaining('dossier.startDate <= :scheduleTo'),
+        expect.anything(),
+      );
+    });
+
+    it('should parse comma-separated statuses and boolean strings in QueryDossierDto cleanly', async () => {
+      const dto = plainToInstance(QueryDossierDto, {
+        statuses: 'completed, locked',
+        scheduleFrom: '2026-12-01',
+        scheduleTo: '2027-01-03',
+        unscheduledOnly: 'true',
+      });
+      const errors = await validate(dto);
+      expect(errors).toHaveLength(0);
+      expect(dto.statuses).toEqual([DossierStatus.COMPLETED, DossierStatus.LOCKED]);
+      expect(dto.unscheduledOnly).toBe(true);
+
+      const invalidDto = plainToInstance(QueryDossierDto, {
+        statuses: 'COMPLETED,INVALID_STATUS',
+        scheduleFrom: '02/12/2026',
+      });
+      const invalidErrors = await validate(invalidDto);
+      expect(invalidErrors.length).toBeGreaterThanOrEqual(2);
     });
   });
 
@@ -458,6 +544,99 @@ describe('DossiersService', () => {
         } as UpdateDossierDto),
       ).rejects.toThrow(ConflictException);
     });
+
+    it('sets revenueRecognitionDate automatically when adding schedule dates to an unscheduled COMPLETED dossier', async () => {
+      const completedNoDates = {
+        ...mockDossier,
+        status: DossierStatus.COMPLETED,
+        startDate: null,
+        endDate: null,
+        revenueRecognitionDate: null,
+      } as unknown as Dossier;
+
+      repository.findOne.mockResolvedValue(completedNoDates);
+      mockQueryBuilder.getOne.mockResolvedValueOnce({ ...completedNoDates });
+      repository.save.mockImplementation((entity) =>
+        Promise.resolve(entity as any),
+      );
+
+      const result = await service.update(mockUserPayload, 'dossier-uuid', {
+        startDate: '2026-12-02',
+        endDate: '2026-12-15',
+      });
+
+      expect(result.startDate).toBe('2026-12-02');
+      expect(result.endDate).toBe('2026-12-15');
+      expect(result.revenueRecognitionDate).toBe('2026-12-15');
+    });
+
+    it('syncs revenueRecognitionDate when schedule changes unless a custom override was set', async () => {
+      const dossierWithDefaultRecog = {
+        ...mockDossier,
+        status: DossierStatus.COMPLETED,
+        startDate: '2026-12-01',
+        endDate: '2026-12-05',
+        revenueRecognitionDate: '2026-12-05',
+      } as unknown as Dossier;
+
+      repository.findOne.mockResolvedValue(dossierWithDefaultRecog);
+      mockQueryBuilder.getOne.mockResolvedValueOnce({ ...dossierWithDefaultRecog });
+      repository.save.mockImplementation((entity) =>
+        Promise.resolve(entity as any),
+      );
+
+      const synced = await service.update(mockUserPayload, 'dossier-uuid', {
+        startDate: '2026-12-10',
+        endDate: '2026-12-20',
+      });
+      expect(synced.revenueRecognitionDate).toBe('2026-12-20');
+
+      const dossierWithCustomRecog = {
+        ...mockDossier,
+        status: DossierStatus.COMPLETED,
+        startDate: '2026-12-01',
+        endDate: '2026-12-05',
+        revenueRecognitionDate: '2026-12-31',
+      } as unknown as Dossier;
+
+      repository.findOne.mockResolvedValue(dossierWithCustomRecog);
+      mockQueryBuilder.getOne.mockResolvedValueOnce({ ...dossierWithCustomRecog });
+
+      const preserved = await service.update(mockUserPayload, 'dossier-uuid', {
+        startDate: '2026-12-10',
+        endDate: '2026-12-20',
+      });
+      expect(preserved.revenueRecognitionDate).toBe('2026-12-31');
+    });
+
+    it('rejects schedule update when endDate is earlier than startDate or dossier is LOCKED', async () => {
+      const activeDossier = {
+        ...mockDossier,
+        status: DossierStatus.COMPLETED,
+      } as unknown as Dossier;
+      repository.findOne.mockResolvedValue(activeDossier);
+      mockQueryBuilder.getOne.mockResolvedValueOnce({ ...activeDossier });
+
+      await expect(
+        service.update(mockUserPayload, 'dossier-uuid', {
+          startDate: '2026-12-15',
+          endDate: '2026-12-02',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      const lockedDossier = {
+        ...mockDossier,
+        status: DossierStatus.LOCKED,
+      } as unknown as Dossier;
+      repository.findOne.mockResolvedValue(lockedDossier);
+
+      await expect(
+        service.update(mockUserPayload, 'dossier-uuid', {
+          startDate: '2026-12-02',
+          endDate: '2026-12-15',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
   });
 
   describe('remove', () => {
@@ -634,7 +813,7 @@ describe('DossiersService', () => {
       );
     });
 
-    it('should throw BadRequestException if non-superadmin tries to delete LOCKED dossier', async () => {
+    it('should throw BadRequestException if non-executive user tries to delete LOCKED dossier', async () => {
       repository.findOne.mockResolvedValue({
         ...mockDossier,
         status: DossierStatus.LOCKED,
@@ -643,10 +822,62 @@ describe('DossiersService', () => {
 
       await expect(
         service.remove(
-          { ...mockUserPayload, roles: ['CEO_ADMIN'] },
+          { ...mockUserPayload, roles: ['SALES'] },
           'dossier-uuid',
         ),
       ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.remove(
+          { ...mockUserPayload, roles: ['OPERATOR'] },
+          'dossier-uuid',
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should allow CEO_ADMIN to delete LOCKED dossier when no payments exist', async () => {
+      repository.findOne.mockResolvedValue({
+        ...mockDossier,
+        status: DossierStatus.LOCKED,
+        salesUserId: 'another-user',
+      });
+      const ceoPayload = {
+        ...mockUserPayload,
+        id: 'ceo-user',
+        roles: ['CEO_ADMIN'],
+      };
+
+      await service.remove(ceoPayload, 'dossier-uuid', 'Dọn dẹp hồ sơ khóa chưa phát sinh thu');
+
+      expect(mockEntityManager.softRemove).toHaveBeenCalledWith(
+        Dossier,
+        expect.objectContaining({ id: 'dossier-uuid' }),
+      );
+    });
+
+    it('should block CEO_ADMIN from deleting LOCKED dossier and throw ConflictException if real payments exist', async () => {
+      repository.findOne.mockResolvedValue({
+        ...mockDossier,
+        status: DossierStatus.LOCKED,
+        salesUserId: 'another-user',
+      });
+      mockEntityManager.find.mockResolvedValueOnce([
+        {
+          id: 'pay-locked-1',
+          dossierId: 'dossier-uuid',
+          amount: 2500000,
+          status: PaymentStatus.PAID,
+        },
+      ]);
+
+      await expect(
+        service.remove(
+          { ...mockUserPayload, id: 'ceo-user', roles: ['CEO_ADMIN'] },
+          'dossier-uuid',
+          'Thử xóa hồ sơ khóa đã thu tiền',
+        ),
+      ).rejects.toThrow(ConflictException);
+      expect(mockEntityManager.softRemove).not.toHaveBeenCalled();
     });
 
     it('should allow SUPER_ADMIN to delete LOCKED dossier when no payments exist', async () => {

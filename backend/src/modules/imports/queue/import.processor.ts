@@ -22,6 +22,11 @@ import {
   parseCustomerBudgetWorkbook,
 } from '../customer-budget.parser';
 import {
+  extractDatesFromStagingRecord,
+  normalizeCalendarDate,
+} from '../schedule-date-extractor';
+import { resolveStagingMappingKeys } from '../staging-row-validator';
+import {
   CustomerIdentity,
   CustomerIdentityIndex,
   normalizeCustomerPhone,
@@ -224,19 +229,19 @@ export class ImportProcessor extends WorkerHost {
     let warningRowsCount = 0;
 
     const mapping = session.template?.mappingConfig || {};
-    const codeKey = mapping.codeColumn || 'Mã hồ sơ';
-    const nameKey = mapping.nameColumn || 'Tên hồ sơ';
-    const customerKey = mapping.customerColumn || 'Mã khách hàng';
-    const startDateKey = mapping.startDateColumn || 'Ngày bắt đầu';
-    const endDateKey = mapping.endDateColumn || 'Ngày kết thúc';
-    const routeKey = mapping.routeColumn || 'Tuyến đường';
+    const {
+      codeKey,
+      nameKey,
+      customerKey,
+      startDateKey,
+      endDateKey,
+      routeKey,
+      customerNameKey,
+      phoneKey,
+      emailKey,
+      dobKey,
+    } = resolveStagingMappingKeys(mapping);
     const priorityKey = mapping.priorityColumn || 'Mức độ ưu tiên';
-
-    const customerNameKey = mapping.customerNameColumn || 'Tên khách hàng';
-    const phoneKey = mapping.phoneColumn || 'Số điện thoại';
-    const emailKey = mapping.emailColumn || 'Email';
-    const dobKey =
-      mapping.dobColumn || mapping.birthDateColumn || 'Ngày sinh nhật';
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     const phoneRegex = /^[0-9+\s().-]{8,20}$/;
@@ -273,10 +278,6 @@ export class ImportProcessor extends WorkerHost {
           ? data[dobKey]
           : data['Ngày sinh nhật'] || data['Ngày sinh'] || '',
       ).trim();
-      const identityConflict = isCustomerBudget
-        ? identityIndex.checkConflict(phone, email, customerName)
-        : null;
-      if (identityConflict) errors.push(identityConflict);
       if (!name) {
         errors.push(`${nameKey} không được để trống`);
       }
@@ -296,11 +297,13 @@ export class ImportProcessor extends WorkerHost {
         errors.push(`${phoneKey} không đúng định dạng số điện thoại`);
       }
 
+      const normalizedDob = dob ? normalizeCalendarDate(dob) : undefined;
       if (dob) {
-        const parsedDob = Date.parse(dob);
-        if (isNaN(parsedDob)) {
+        const now = new Date();
+        const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        if (!normalizedDob) {
           errors.push(`${dobKey} không đúng định dạng ngày hợp lệ`);
-        } else if (new Date(dob) > new Date()) {
+        } else if (normalizedDob > todayIso) {
           errors.push(`${dobKey} không thể lớn hơn ngày hiện tại`);
         }
       }
@@ -335,40 +338,155 @@ export class ImportProcessor extends WorkerHost {
       }
 
       const effectiveCustomerName =
-        customer?.displayName ||
         customerName ||
+        customer?.displayName ||
         (customerCode ? `Khách hàng ${customerCode}` : '');
 
-      // Date parsing & logical order validation
-      let validStartDate = false;
-      let validEndDate = false;
-      if (startDate) {
-        if (isNaN(Date.parse(startDate))) {
-          errors.push(`${startDateKey} không đúng định dạng YYYY-MM-DD`);
-        } else {
-          validStartDate = true;
-        }
+      // Date parsing & logical order validation via ScheduleDateExtractor
+      const stagingDates = extractDatesFromStagingRecord({
+        rawStartDate: startDate,
+        rawEndDate: endDate,
+        tourDuration: data.tourDuration,
+      });
+      if (stagingDates.startDateInvalid) {
+        errors.push(
+          `${startDateKey} không đúng định dạng ngày hợp lệ (DD/MM/YYYY hoặc YYYY-MM-DD)`,
+        );
       }
-      if (endDate) {
-        if (isNaN(Date.parse(endDate))) {
-          errors.push(`${endDateKey} không đúng định dạng YYYY-MM-DD`);
-        } else {
-          validEndDate = true;
-        }
+      if (stagingDates.endDateInvalid) {
+        errors.push(
+          `${endDateKey} không đúng định dạng ngày hợp lệ (DD/MM/YYYY hoặc YYYY-MM-DD)`,
+        );
       }
-      if (validStartDate && validEndDate) {
-        if (new Date(startDate) > new Date(endDate)) {
-          errors.push(
-            `${endDateKey} (${endDate}) không thể trước ${startDateKey} (${startDate})`,
-          );
+      if (stagingDates.invalidRangeOrder) {
+        errors.push(
+          `${endDateKey} (${stagingDates.endDate}) không thể trước ${startDateKey} (${stagingDates.startDate})`,
+        );
+      }
+
+      const normalizedStartDate = stagingDates.startDate;
+      const normalizedEndDate = stagingDates.endDate;
+
+      let supplierResolution: Array<{
+        name: string;
+        status: 'EXISTING' | 'NEW_TO_BE_CREATED';
+        id?: string;
+      }> = [];
+
+      if (
+        isCustomerBudget &&
+        data.__costLines &&
+        Array.isArray(data.__costLines)
+      ) {
+        const rawSupplierNames = Array.from(
+          new Set(
+            data.__costLines
+              .map((l: any) => String(l.supplierName || '').trim())
+              .filter(Boolean),
+          ),
+        ) as string[];
+
+        if (rawSupplierNames.length > 0 && this.supplierRepository) {
+          try {
+            const existingSuppliers = await this.supplierRepository.find({
+              where: { organizationId: session.organizationId },
+            });
+            const existingMap = new Map(
+              existingSuppliers.map((s) => [
+                s.name.trim().toLowerCase(),
+                s.id,
+              ]),
+            );
+            supplierResolution = rawSupplierNames.map((supplierName) => {
+              const existingId = existingMap.get(supplierName.toLowerCase());
+              return {
+                name: supplierName,
+                status: existingId ? 'EXISTING' : 'NEW_TO_BE_CREATED',
+                ...(existingId ? { id: existingId } : {}),
+              };
+            });
+          } catch (supErr) {
+            supplierResolution = rawSupplierNames.map((supplierName) => ({
+              name: supplierName,
+              status: 'NEW_TO_BE_CREATED',
+            }));
+          }
+        } else if (rawSupplierNames.length > 0) {
+          supplierResolution = rawSupplierNames.map((supplierName) => ({
+            name: supplierName,
+            status: 'NEW_TO_BE_CREATED',
+          }));
         }
       }
 
+      const baseNormalizedData = {
+        code: sanitizeCellValue(code),
+        name: sanitizeCellValue(name),
+        customerId: customer?.id || undefined,
+        customerStatus,
+        customerCode: customer?.code || customerCode || undefined,
+        customerResolution: {
+          status: customerStatus,
+          ...(customer?.id ? { id: customer.id } : {}),
+          code: customer?.code || customerCode || undefined,
+          name: customer?.displayName || effectiveCustomerName || undefined,
+        },
+        route: sanitizeCellValue(String(data[routeKey] || '').trim()),
+        startDate: normalizedStartDate,
+        endDate: normalizedEndDate,
+        warnings: [] as Array<
+          | {
+              type: 'DUPLICATE_ACTIVE_DOSSIER';
+              existingDossierId: string;
+              existingDossierCode: string;
+              message: string;
+            }
+          | {
+              type: 'MISSING_SCHEDULE_DATE';
+              message: string;
+            }
+        >,
+        hasWarning: false,
+        ...(isCustomerBudget && data.tourDuration
+          ? {
+              tourDuration: sanitizeCellValue(
+                String(data.tourDuration).trim(),
+              ),
+            }
+          : {}),
+        priority: data[priorityKey] || 'MEDIUM',
+        ...(effectiveCustomerName
+          ? { customerName: sanitizeCellValue(effectiveCustomerName) }
+          : {}),
+        ...(phone ? { phone: sanitizeCellValue(phone) } : {}),
+        ...(email ? { email: sanitizeCellValue(email) } : {}),
+        ...(normalizedDob ? { dateOfBirth: normalizedDob } : {}),
+        ...(isCustomerBudget
+          ? {
+              importFormat: CUSTOMER_BUDGET_FORMAT,
+              businessLineCode: data.__businessLineCode,
+              businessLineName: data.__businessLineName,
+              marketTypeCode: data.__marketTypeCode,
+              marketTypeName: data.__marketTypeName,
+              revenueLines: data.__revenueLines,
+              costLines: data.__costLines,
+              sourceSummary: data.__sourceSummary,
+              financialReconciliation: computeFinancialReconciliation(
+                data.__revenueLines || [],
+                data.__costLines || [],
+                data.__sourceSummary,
+              ),
+              reconciliationResolution: data.__reconciliationResolution,
+              supplierResolution,
+            }
+          : {}),
+      };
+
       if (errors.length > 0) {
-        // Save errors
+        // Save errors while preserving parsed preview normalizedData
         errorRowsCount++;
         row.status = 'ERROR';
-        row.normalizedData = null as any;
+        row.normalizedData = baseNormalizedData;
 
         const errorEntities = errors.map((msg) =>
           this.errorRepository.create({
@@ -396,73 +514,6 @@ export class ImportProcessor extends WorkerHost {
         // Save normalized data structure for Dossier & Customer migration (with formula sanitization)
         validRowsCount++;
         row.status = 'VALID';
-
-        let supplierResolution: Array<{
-          name: string;
-          status: 'EXISTING' | 'NEW_TO_BE_CREATED';
-          id?: string;
-        }> = [];
-
-        if (
-          isCustomerBudget &&
-          data.__costLines &&
-          Array.isArray(data.__costLines)
-        ) {
-          const rawSupplierNames = Array.from(
-            new Set(
-              data.__costLines
-                .map((l: any) => String(l.supplierName || '').trim())
-                .filter(Boolean),
-            ),
-          ) as string[];
-
-          if (rawSupplierNames.length > 0 && this.supplierRepository) {
-            try {
-              const existingSuppliers = await this.supplierRepository.find({
-                where: { organizationId: session.organizationId },
-              });
-              const existingMap = new Map(
-                existingSuppliers.map((s) => [
-                  s.name.trim().toLowerCase(),
-                  s.id,
-                ]),
-              );
-              supplierResolution = rawSupplierNames.map((name) => {
-                const existingId = existingMap.get(name.toLowerCase());
-                return {
-                  name,
-                  status: existingId ? 'EXISTING' : 'NEW_TO_BE_CREATED',
-                  ...(existingId ? { id: existingId } : {}),
-                };
-              });
-            } catch (supErr) {
-              supplierResolution = rawSupplierNames.map((name) => ({
-                name,
-                status: 'NEW_TO_BE_CREATED',
-              }));
-            }
-          } else if (rawSupplierNames.length > 0) {
-            supplierResolution = rawSupplierNames.map((name) => ({
-              name,
-              status: 'NEW_TO_BE_CREATED',
-            }));
-          }
-        }
-
-        const parseIsoDate = (dateVal: string): string | undefined => {
-          if (!dateVal) return undefined;
-          const parsed = Date.parse(dateVal);
-          if (!isNaN(parsed)) {
-            return new Date(dateVal).toISOString().slice(0, 10);
-          }
-          if (/^\d{4}-\d{2}-\d{2}/.test(dateVal)) {
-            return dateVal.slice(0, 10);
-          }
-          return undefined;
-        };
-
-        const normalizedStartDate = parseIsoDate(startDate);
-        const normalizedEndDate = parseIsoDate(endDate);
 
         // Check duplicate with active dossiers (deletedAt IS NULL)
         let duplicateWarning: {
@@ -534,63 +585,36 @@ export class ImportProcessor extends WorkerHost {
           }
         }
 
-        const rowWarnings = duplicateWarning ? [duplicateWarning] : [];
+        const rowWarnings: Array<
+          | {
+              type: 'DUPLICATE_ACTIVE_DOSSIER';
+              existingDossierId: string;
+              existingDossierCode: string;
+              message: string;
+            }
+          | {
+              type: 'MISSING_SCHEDULE_DATE';
+              message: string;
+            }
+        > = [];
+        if (duplicateWarning) {
+          rowWarnings.push(duplicateWarning);
+        }
+        if (!normalizedStartDate) {
+          rowWarnings.push({
+            type: 'MISSING_SCHEDULE_DATE',
+            message:
+              'Hồ sơ chưa có ngày khởi hành (Ngày bắt đầu). Bạn vẫn có thể xác nhận import và bổ sung ngày đi sau.',
+          });
+        }
         if (rowWarnings.length > 0) {
           warningRowsCount++;
         }
 
         row.normalizedData = {
-          code: sanitizeCellValue(code),
-          name: sanitizeCellValue(name),
-          customerId: customer?.id || undefined,
-          customerStatus,
-          customerCode: customer?.code || customerCode || undefined,
-          customerResolution: {
-            status: customerStatus,
-            ...(customer?.id ? { id: customer.id } : {}),
-            code: customer?.code || customerCode || undefined,
-            name: effectiveCustomerName || undefined,
-          },
-          route: sanitizeCellValue(String(data[routeKey] || '').trim()),
-          startDate: normalizedStartDate,
-          endDate: normalizedEndDate,
+          ...baseNormalizedData,
           warnings: rowWarnings,
           hasWarning: rowWarnings.length > 0,
-          ...(isCustomerBudget && data.tourDuration
-            ? {
-                tourDuration: sanitizeCellValue(
-                  String(data.tourDuration).trim(),
-                ),
-              }
-            : {}),
-          priority: data[priorityKey] || 'MEDIUM',
-          ...(effectiveCustomerName
-            ? { customerName: sanitizeCellValue(effectiveCustomerName) }
-            : {}),
-          ...(phone ? { phone: sanitizeCellValue(phone) } : {}),
-          ...(email ? { email: sanitizeCellValue(email) } : {}),
-          ...(dob && !isNaN(Date.parse(dob))
-            ? { dateOfBirth: new Date(dob).toISOString().slice(0, 10) }
-            : {}),
-          ...(isCustomerBudget
-            ? {
-                importFormat: CUSTOMER_BUDGET_FORMAT,
-                businessLineCode: data.__businessLineCode,
-                businessLineName: data.__businessLineName,
-                marketTypeCode: data.__marketTypeCode,
-                marketTypeName: data.__marketTypeName,
-                revenueLines: data.__revenueLines,
-                costLines: data.__costLines,
-                sourceSummary: data.__sourceSummary,
-                financialReconciliation: computeFinancialReconciliation(
-                  data.__revenueLines || [],
-                  data.__costLines || [],
-                  data.__sourceSummary,
-                ),
-                reconciliationResolution: data.__reconciliationResolution,
-                supplierResolution,
-              }
-            : {}),
         };
       }
 

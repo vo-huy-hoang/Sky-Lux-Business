@@ -1,0 +1,322 @@
+import { BadRequestException } from '@nestjs/common';
+import { CUSTOMER_BUDGET_FORMAT } from './customer-budget.parser';
+import {
+  extractDatesFromStagingRecord,
+  normalizeCalendarDate,
+} from './schedule-date-extractor';
+
+export interface StagingMappingKeys {
+  codeKey: string;
+  nameKey: string;
+  customerKey: string;
+  startDateKey: string;
+  endDateKey: string;
+  routeKey: string;
+  customerNameKey: string;
+  phoneKey: string;
+  emailKey: string;
+  dobKey: string;
+}
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_REGEX = /^[0-9+\s().-]{8,20}$/;
+
+export function resolveStagingMappingKeys(
+  mappingConfig?: Record<string, any> | null,
+): StagingMappingKeys {
+  const mapping = mappingConfig || {};
+  return {
+    codeKey: mapping.codeColumn || 'Mã hồ sơ',
+    nameKey: mapping.nameColumn || 'Tên hồ sơ',
+    customerKey: mapping.customerColumn || 'Mã khách hàng',
+    startDateKey: mapping.startDateColumn || 'Ngày bắt đầu',
+    endDateKey: mapping.endDateColumn || 'Ngày kết thúc',
+    routeKey: mapping.routeColumn || 'Tuyến đường',
+    customerNameKey: mapping.customerNameColumn || 'Tên khách hàng',
+    phoneKey: mapping.phoneColumn || 'Số điện thoại',
+    emailKey: mapping.emailColumn || 'Email',
+    dobKey:
+      mapping.dobColumn || mapping.birthDateColumn || 'Ngày sinh nhật',
+  };
+}
+
+function readRawField(
+  raw: Record<string, any>,
+  primaryKey: string,
+  ...fallbackKeys: string[]
+): unknown {
+  if (raw[primaryKey] !== undefined) return raw[primaryKey];
+  for (const key of fallbackKeys) {
+    if (raw[key] !== undefined) return raw[key];
+  }
+  return undefined;
+}
+
+export interface SyncStagingRowResult {
+  rawData: Record<string, any>;
+  normalizedData: Record<string, any> | null;
+  status: 'PENDING' | 'VALID' | 'ERROR';
+  errors: string[];
+}
+
+/**
+ * Synchronously normalizes and validates a single staged import row during
+ * interactive edit using optional template `mappingConfig` and `ScheduleDateExtractor`.
+ */
+export function normalizeAndValidateStagingRowSync(params: {
+  incomingRawData?: Record<string, any> | null;
+  existingNormalizedData?: Record<string, any> | null;
+  mappingConfig?: Record<string, any> | null;
+}): SyncStagingRowResult {
+  const keys = resolveStagingMappingKeys(params.mappingConfig);
+  const incomingRawData: Record<string, any> = {
+    ...(params.incomingRawData || {}),
+  };
+  const existingNormalized =
+    params.existingNormalizedData &&
+    typeof params.existingNormalizedData === 'object'
+      ? params.existingNormalizedData
+      : null;
+
+  const rawStartDate = readRawField(
+    incomingRawData,
+    keys.startDateKey,
+    'Ngày bắt đầu',
+    'startDate',
+  );
+  const rawEndDate = readRawField(
+    incomingRawData,
+    keys.endDateKey,
+    'Ngày kết thúc',
+    'endDate',
+  );
+  const rawDob = readRawField(
+    incomingRawData,
+    keys.dobKey,
+    'Ngày sinh nhật',
+    'Ngày sinh',
+    'dateOfBirth',
+  );
+  const tourDuration =
+    readRawField(
+      incomingRawData,
+      'Thời lượng',
+      'Thời gian',
+      '__tourDuration',
+      'tourDuration',
+    ) ?? existingNormalized?.tourDuration;
+
+  const stagingDates = extractDatesFromStagingRecord({
+    rawStartDate,
+    rawEndDate,
+    tourDuration,
+  });
+
+  if (stagingDates.startDateInvalid) {
+    throw new BadRequestException(
+      `${keys.startDateKey} không đúng định dạng ngày hợp lệ (DD/MM/YYYY hoặc YYYY-MM-DD)`,
+    );
+  }
+  if (stagingDates.endDateInvalid) {
+    throw new BadRequestException(
+      `${keys.endDateKey} không đúng định dạng ngày hợp lệ (DD/MM/YYYY hoặc YYYY-MM-DD)`,
+    );
+  }
+  if (stagingDates.invalidRangeOrder) {
+    throw new BadRequestException(
+      `${keys.endDateKey} (${stagingDates.endDate}) không thể trước ${keys.startDateKey} (${stagingDates.startDate})`,
+    );
+  }
+
+  const dobProvided = rawDob !== undefined && String(rawDob).trim() !== '';
+  const normalizedDob = dobProvided ? normalizeCalendarDate(rawDob) : undefined;
+  if (dobProvided && !normalizedDob) {
+    throw new BadRequestException(
+      `${keys.dobKey} không đúng định dạng ngày hợp lệ (DD/MM/YYYY hoặc YYYY-MM-DD)`,
+    );
+  }
+
+  if (stagingDates.startDate) {
+    if (
+      keys.startDateKey in incomingRawData ||
+      'Ngày bắt đầu' in incomingRawData ||
+      'startDate' in incomingRawData
+    ) {
+      incomingRawData[keys.startDateKey] = stagingDates.startDate;
+    }
+    if ('Ngày bắt đầu' in incomingRawData) {
+      incomingRawData['Ngày bắt đầu'] = stagingDates.startDate;
+    }
+    if ('startDate' in incomingRawData) {
+      incomingRawData.startDate = stagingDates.startDate;
+    }
+  }
+  if (stagingDates.endDate) {
+    if (
+      keys.endDateKey in incomingRawData ||
+      'Ngày kết thúc' in incomingRawData ||
+      'endDate' in incomingRawData
+    ) {
+      incomingRawData[keys.endDateKey] = stagingDates.endDate;
+    }
+    if ('Ngày kết thúc' in incomingRawData) {
+      incomingRawData['Ngày kết thúc'] = stagingDates.endDate;
+    }
+    if ('endDate' in incomingRawData) {
+      incomingRawData.endDate = stagingDates.endDate;
+    }
+  }
+  if (normalizedDob) {
+    if (
+      keys.dobKey in incomingRawData ||
+      'Ngày sinh nhật' in incomingRawData ||
+      'Ngày sinh' in incomingRawData ||
+      'dateOfBirth' in incomingRawData
+    ) {
+      incomingRawData[keys.dobKey] = normalizedDob;
+    }
+    if ('Ngày sinh nhật' in incomingRawData) {
+      incomingRawData['Ngày sinh nhật'] = normalizedDob;
+    }
+    if ('Ngày sinh' in incomingRawData) {
+      incomingRawData['Ngày sinh'] = normalizedDob;
+    }
+    if ('dateOfBirth' in incomingRawData) {
+      incomingRawData.dateOfBirth = normalizedDob;
+    }
+  }
+
+  const isCustomerBudget =
+    incomingRawData.__importFormat === CUSTOMER_BUDGET_FORMAT ||
+    existingNormalized?.importFormat === CUSTOMER_BUDGET_FORMAT;
+
+  const hasStructuredFields = Boolean(
+    existingNormalized ||
+      isCustomerBudget ||
+      keys.nameKey in incomingRawData ||
+      'Tên hồ sơ' in incomingRawData ||
+      keys.startDateKey in incomingRawData ||
+      'Ngày bắt đầu' in incomingRawData ||
+      'startDate' in incomingRawData ||
+      keys.endDateKey in incomingRawData ||
+      'Ngày kết thúc' in incomingRawData ||
+      'endDate' in incomingRawData,
+  );
+
+  if (!hasStructuredFields) {
+    return {
+      rawData: incomingRawData,
+      normalizedData: existingNormalized,
+      status: 'PENDING',
+      errors: [],
+    };
+  }
+
+  const currentNormalized: Record<string, any> = {
+    ...(existingNormalized || {}),
+  };
+
+  const nameRaw = readRawField(incomingRawData, keys.nameKey, 'Tên hồ sơ', 'name');
+  const nextName = String(nameRaw ?? currentNormalized.name ?? '').trim();
+
+  const customerNameRaw = readRawField(
+    incomingRawData,
+    keys.customerNameKey,
+    'Tên khách hàng',
+    'customerName',
+  );
+  const nextCustomerName = String(
+    customerNameRaw ?? currentNormalized.customerName ?? '',
+  ).trim();
+
+  const customerCodeRaw = readRawField(
+    incomingRawData,
+    keys.customerKey,
+    'Mã khách hàng',
+    'customerCode',
+  );
+  const nextCustomerCode = String(
+    customerCodeRaw ?? currentNormalized.customerCode ?? '',
+  ).trim();
+
+  const codeRaw = readRawField(incomingRawData, keys.codeKey, 'Mã hồ sơ', 'code');
+  const nextCode = String(codeRaw ?? currentNormalized.code ?? '').trim();
+
+  const phoneRaw = readRawField(
+    incomingRawData,
+    keys.phoneKey,
+    'Số điện thoại',
+    'Số ĐT',
+    'phone',
+  );
+  const nextPhone = String(phoneRaw ?? currentNormalized.phone ?? '').trim();
+
+  const emailRaw = readRawField(incomingRawData, keys.emailKey, 'Email', 'email');
+  const nextEmail = String(emailRaw ?? currentNormalized.email ?? '').trim();
+
+  const routeRaw = readRawField(
+    incomingRawData,
+    keys.routeKey,
+    'Tuyến đường',
+    'route',
+  );
+  const nextRoute = String(routeRaw ?? currentNormalized.route ?? '').trim();
+
+  const syncErrors: string[] = [];
+  if (!nextName) {
+    syncErrors.push(`${keys.nameKey} không được để trống`);
+  }
+  if (isCustomerBudget && !nextCustomerName) {
+    syncErrors.push(`${keys.customerNameKey} không được để trống`);
+  }
+  if (
+    !isCustomerBudget &&
+    keys.customerKey in incomingRawData &&
+    !nextCustomerCode
+  ) {
+    syncErrors.push(`${keys.customerKey} không được để trống`);
+  }
+  if (nextEmail && !EMAIL_REGEX.test(nextEmail)) {
+    syncErrors.push(`${keys.emailKey} không đúng định dạng email`);
+  }
+  if (nextPhone && !PHONE_REGEX.test(nextPhone)) {
+    syncErrors.push(`${keys.phoneKey} không đúng định dạng số điện thoại`);
+  }
+
+  const existingWarnings = Array.isArray(currentNormalized.warnings)
+    ? currentNormalized.warnings.filter(
+        (w: any) => w?.type !== 'MISSING_SCHEDULE_DATE',
+      )
+    : [];
+
+  if (!stagingDates.startDate) {
+    existingWarnings.push({
+      type: 'MISSING_SCHEDULE_DATE',
+      message:
+        'Hồ sơ chưa có ngày khởi hành (Ngày bắt đầu). Bạn vẫn có thể xác nhận import và bổ sung ngày đi sau.',
+    });
+  }
+
+  const normalizedData: Record<string, any> = {
+    ...currentNormalized,
+    ...(nextCode ? { code: nextCode } : {}),
+    name: nextName,
+    ...(nextCustomerCode ? { customerCode: nextCustomerCode } : {}),
+    customerName: nextCustomerName,
+    phone: nextPhone,
+    email: nextEmail,
+    route: nextRoute,
+    startDate: stagingDates.startDate,
+    endDate: stagingDates.endDate,
+    ...(rawDob !== undefined ? { dateOfBirth: normalizedDob } : {}),
+    warnings: existingWarnings,
+    hasWarning: existingWarnings.length > 0,
+  };
+
+  return {
+    rawData: incomingRawData,
+    normalizedData,
+    status: syncErrors.length > 0 ? 'ERROR' : 'VALID',
+    errors: syncErrors,
+  };
+}
