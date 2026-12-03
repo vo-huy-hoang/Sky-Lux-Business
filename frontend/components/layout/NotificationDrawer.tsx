@@ -380,7 +380,7 @@ export function NotificationDrawer() {
                 style={{
                   background: 'var(--color-gold-soft)',
                   color: 'var(--color-gold-strong)',
-                  border: '1px solid var(--color-gold-border)',
+                  border: '1px solid var(--color-warning-border)',
                 }}
               >
                 {unreadCount}

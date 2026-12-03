@@ -10,6 +10,7 @@ import { dossiersService } from '@/services/dossiers.service';
 import { useOperatorSalesSummary, useOperatorMonthlyTrend } from '@/hooks/dashboards';
 import { queryKeys } from '@/lib/query-keys';
 import { formatCurrency } from '@/lib/financial-calculations';
+import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
 import { DossierItem } from '@/types/dossier';
 import { OperatorSalesSummaryItem, OperatorMonthlyTrendItem } from '@/types/dashboard';
 import { themeTokens } from '@/lib/theme/tokens.config';
@@ -22,7 +23,6 @@ const statusTone = [
   themeTokens.semantic.purple.main,
   themeTokens.semantic.danger.main,
 ];
-const statusLabels: Record<string, string> = { DRAFT: 'Mới tiếp nhận', SUBMITTED: 'Đã gửi', IN_REVIEW: 'Đang xử lý', NEED_CHANGES: 'Cần bổ sung', APPROVED: 'Đã duyệt', COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy' };
 
 function money(value?: number) {
   return formatCurrency(value);
@@ -84,7 +84,7 @@ export default function OperatorRevenue() {
   const loading = salesSummaryQuery.isLoading || monthlyTrendQuery.isLoading || dossiersQuery.isLoading;
   const donutKeys = Object.keys(statusCounts);
   const donut = {
-    labels: donutKeys.map((status) => statusLabels[status] || status),
+    labels: donutKeys.map((status) => getDossierStatusMeta(status).label || status),
     datasets: [
       {
         data: donutKeys.map((status) => statusCounts[status]),
@@ -161,7 +161,7 @@ export default function OperatorRevenue() {
             {loading ? <Skeleton active /> : donutKeys.length ? <><Doughnut data={donut} options={{ responsive: true, maintainAspectRatio: false, cutout: '67%', plugins: { legend: { display: false } } }} /><div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"><Text className="text-xs text-(--color-text-muted)">Tổng</Text><strong className="text-[28px] text-(--color-primary-900)">{dossiersQuery.data?.meta?.total || dossiers.length}</strong><Text className="text-xs text-(--color-text-muted)">hồ sơ</Text></div></> : <Empty description="Chưa có dữ liệu" />}
           </div>
           <div className="mt-3 space-y-2">
-            {donutKeys.map((key, index) => <div key={key} className="flex items-center justify-between text-sm"><span className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full" style={{ background: statusTone[index % statusTone.length] }} />{statusLabels[key] || key}</span><strong>{statusCounts[key]}</strong></div>)}
+            {donutKeys.map((key, index) => <div key={key} className="flex items-center justify-between text-sm"><span className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full" style={{ background: statusTone[index % statusTone.length] }} />{getDossierStatusMeta(key).label || key}</span><strong>{statusCounts[key]}</strong></div>)}
           </div>
         </Card>
         <Card className="op-card" title="Hồ sơ theo Sales">

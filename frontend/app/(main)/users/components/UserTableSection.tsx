@@ -2,6 +2,7 @@
 
 import React from 'react';
 import {
+  App,
   Table,
   Button,
   Tag,
@@ -11,7 +12,6 @@ import {
   Avatar,
   Tooltip,
   Popconfirm,
-  message,
 } from 'antd';
 import {
   PlusOutlined,
@@ -49,6 +49,7 @@ export default function UserTableSection({
   isLoading,
   isSuperAdmin = false,
 }: UserTableSectionProps) {
+  const { message } = App.useApp();
   const {
     userSearch,
     setUserSearch,

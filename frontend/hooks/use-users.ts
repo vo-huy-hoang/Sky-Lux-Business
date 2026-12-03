@@ -50,10 +50,11 @@ export function useUserDetail(id?: string | null) {
 /**
  * Deep Hook: Lấy danh sách vai trò cho bộ lọc và gán quyền
  */
-export function useUserRoles(search?: string) {
+export function useUserRoles(search?: string, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: queryKeys.users.roles(search),
     queryFn: ({ signal }) => rbacService.getRoles({ search }, { signal }),
+    enabled: options?.enabled,
   });
 }
 

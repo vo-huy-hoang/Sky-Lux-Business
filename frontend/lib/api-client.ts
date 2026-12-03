@@ -68,6 +68,43 @@ const processQueue = (error: any) => {
   failedQueue = [];
 };
 
+async function readBlobAsText(blob: Blob): Promise<string> {
+  if (typeof blob.text === 'function') {
+    return blob.text();
+  }
+  if (typeof FileReader !== 'undefined') {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob);
+    });
+  }
+  return '';
+}
+
+async function extractErrorData(
+  rawData: unknown,
+): Promise<Record<string, any> | undefined> {
+  if (!rawData) return undefined;
+  if (typeof Blob !== 'undefined' && rawData instanceof Blob) {
+    const contentType = (rawData.type || '').toLowerCase();
+    if (!contentType || contentType.includes('json') || contentType.includes('text')) {
+      try {
+        const text = await readBlobAsText(rawData);
+        const parsed = JSON.parse(text);
+        if (parsed && typeof parsed === 'object') {
+          return parsed as Record<string, any>;
+        }
+      } catch {
+        return undefined;
+      }
+    }
+    return undefined;
+  }
+  return typeof rawData === 'object' ? (rawData as Record<string, any>) : undefined;
+}
+
 apiClient.interceptors.response.use(
   (response) => {
     // Unwrap standard envelope if present: { success, data, ... }
@@ -93,7 +130,7 @@ apiClient.interceptors.response.use(
       _retry?: boolean;
     };
 
-    const errorData = error.response?.data as any;
+    const errorData = await extractErrorData(error.response?.data);
     const shouldRefreshToken =
       error.response?.status === 401
         ? Boolean(originalRequest && !originalRequest._retry)

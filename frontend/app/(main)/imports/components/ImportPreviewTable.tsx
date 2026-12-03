@@ -316,7 +316,7 @@ export function ImportPreviewTable({
       className="skylux-card shadow-xs rounded-xl overflow-hidden border border-[var(--color-border)]"
       styles={{
         header: {
-          borderBottom: "1px solid var(--color-border-secondary)",
+          borderBottom: "1px solid var(--color-divider)",
           padding: "12px 18px",
           background: "var(--color-surface)",
         },

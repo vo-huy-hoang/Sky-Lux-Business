@@ -3,14 +3,13 @@
 import React, { useState, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
+  App,
   Card,
   Table,
   Button,
   Tag,
   Select,
   Dropdown,
-  Popconfirm,
-  message,
   Skeleton,
   Empty,
   Tooltip,
@@ -110,6 +109,7 @@ const defaultActivityPresentation = {
 };
 
 export default function CustomerDetailPage() {
+  const { message, modal } = App.useApp();
   const params = useParams();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -159,7 +159,9 @@ export default function CustomerDetailPage() {
       queryClient.invalidateQueries({ queryKey: queryKeys.customers.all });
     },
     onError: (err: any) => {
-      message.error(err?.response?.data?.message || 'Không thể xóa người liên hệ');
+      message.error(
+        err?.message || err?.response?.data?.message || 'Không thể xóa người liên hệ',
+      );
     },
   });
 
@@ -288,17 +290,20 @@ export default function CustomerDetailPage() {
                 key: 'delete',
                 danger: true,
                 icon: <DeleteOutlined />,
-                label: (
-                  <Popconfirm
-                    title="Xóa người liên hệ"
-                    description="Bạn có chắc chắn muốn xóa người liên hệ này?"
-                    onConfirm={() => record.id && deleteContactMutation.mutate(record.id)}
-                    okText="Xóa"
-                    cancelText="Hủy"
-                  >
-                    <span>Xóa liên hệ</span>
-                  </Popconfirm>
-                ),
+                label: 'Xóa liên hệ',
+                onClick: () => {
+                  modal.confirm({
+                    title: 'Xóa người liên hệ',
+                    content: 'Bạn có chắc chắn muốn xóa người liên hệ này?',
+                    okText: 'Xóa',
+                    cancelText: 'Hủy',
+                    okButtonProps: { danger: true },
+                    onOk: () =>
+                      record.id
+                        ? deleteContactMutation.mutateAsync(record.id)
+                        : Promise.resolve(),
+                  });
+                },
               },
             ],
           }}

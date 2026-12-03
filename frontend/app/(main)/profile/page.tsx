@@ -100,6 +100,11 @@ export default function ProfilePage() {
   const setAuth = useAuthStore((state) => state.setAuth);
   const logout = useAuthStore((state) => state.logout);
   const isOperator = useAuthStore((state) => state.isOperator());
+  const isSuperAdmin = useAuthStore((state) => state.isPlatformSuperAdmin());
+  const canViewMyKpi =
+    useAuthStore((state) => state.hasPermission('kpi.view')) && !isSuperAdmin;
+  const canViewDossiers =
+    useAuthStore((state) => state.canViewDossiers()) && !isSuperAdmin;
 
   const { data: meData, isLoading: isProfileLoading } = useQuery({
     queryKey: queryKeys.users.me(user?.id),
@@ -145,13 +150,13 @@ export default function ProfilePage() {
   const { data: kpiData } = useQuery({
     queryKey: queryKeys.kpis.me({ periodType: 'MONTHLY' }),
     queryFn: ({ signal }) => kpisService.getKpiMe({ periodType: 'MONTHLY' }, { signal }),
-    enabled: !!profile?.id,
+    enabled: !!profile?.id && canViewMyKpi,
   });
 
   const { data: dossierData } = useQuery({
     queryKey: queryKeys.dossiers.list({ page: 1, limit: 4 }),
     queryFn: ({ signal }) => dossiersService.getDossiers({ page: 1, limit: 4 }, { signal }),
-    enabled: !!profile?.id,
+    enabled: !!profile?.id && canViewDossiers,
   });
 
 
