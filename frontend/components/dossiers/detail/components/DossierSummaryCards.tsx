@@ -39,19 +39,19 @@ function SummaryCard({
 }) {
   const color =
     tone === 'gold'
-      ? 'bg-[var(--ceo-gold-soft)] text-[var(--ceo-gold-strong)]'
+      ? 'bg-[var(--color-gold-soft)] text-[var(--color-gold-strong)]'
       : tone === 'blue'
-      ? 'bg-[var(--ceo-info-soft)] text-[var(--ceo-info)]'
-      : 'bg-[var(--ceo-primary-soft)] text-[var(--ceo-primary-600)]';
+      ? 'bg-[var(--color-info-soft)] text-[var(--color-info)]'
+      : 'bg-[var(--color-primary-soft)] text-[var(--color-primary-600)]';
   return (
     <Card className="ceo-card h-full">
       <div className="flex items-start gap-3">
         <span className={`ceo-metric-icon h-10 w-10 shrink-0 ${color}`}>{icon}</span>
         <div className="min-w-0 flex-1">
-          <Text className="text-xs text-[var(--ceo-text-muted)]">{label}</Text>
+          <Text className="text-xs text-[var(--color-text-muted)]">{label}</Text>
           <div className="mt-1 truncate text-sm font-bold">{value}</div>
           {sub && (
-            <div className="mt-1 truncate text-xs text-[var(--ceo-text-muted)]">
+            <div className="mt-1 truncate text-xs text-[var(--color-text-muted)]">
               {sub}
             </div>
           )}

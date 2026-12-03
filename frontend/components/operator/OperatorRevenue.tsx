@@ -3,7 +3,7 @@
 import React, { useMemo } from 'react';
 import { Button, Card, Empty, Skeleton, Table, Tag, Typography } from 'antd';
 import { Bar, Doughnut } from 'react-chartjs-2';
-import { ArcElement, BarElement, CategoryScale, Chart as ChartJS, Legend, LinearScale, Tooltip } from 'chart.js';
+import '@/lib/chart-setup';
 import { DownloadOutlined, FileExcelOutlined, FilePdfOutlined, FolderOpenOutlined, PieChartOutlined, RiseOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { dossiersService } from '@/services/dossiers.service';
@@ -14,7 +14,6 @@ import { DossierItem } from '@/types/dossier';
 import { OperatorSalesSummaryItem, OperatorMonthlyTrendItem } from '@/types/dashboard';
 import { themeTokens } from '@/lib/theme/tokens.config';
 
-ChartJS.register(CategoryScale, LinearScale, BarElement, ArcElement, Tooltip, Legend);
 const { Text } = Typography;
 const statusTone = [
   themeTokens.brand.primary[900],
@@ -35,9 +34,9 @@ function RevenueMetric({ label, value, note, icon, tone }: { label: string; valu
       <div className="flex items-center gap-4">
         <span className={`op-metric-icon op-metric-${tone === 'violet' ? 'blue' : tone}`}>{icon}</span>
         <div className="min-w-0">
-          <Text className="text-sm text-(--op-text-muted)">{label}</Text>
-          <strong className="mt-1 block truncate text-[27px] leading-none text-(--op-primary-900)">{value}</strong>
-          <Text className="mt-2 block text-xs text-(--op-text-muted)">{note}</Text>
+          <Text className="text-sm text-(--color-text-muted)">{label}</Text>
+          <strong className="mt-1 block truncate text-[27px] leading-none text-(--color-primary-900)">{value}</strong>
+          <Text className="mt-2 block text-xs text-(--color-text-muted)">{note}</Text>
         </div>
       </div>
     </Card>
@@ -129,7 +128,7 @@ export default function OperatorRevenue() {
     { title: 'Số hồ sơ', dataIndex: 'totalDossiers', key: 'totalDossiers', align: 'right' as const, render: (value: number) => <strong className="tabular-nums">{value}</strong> },
     { title: 'Doanh thu', dataIndex: 'totalRevenue', key: 'totalRevenue', align: 'right' as const, render: (value: number) => <span className="tabular-nums font-semibold">{money(value)}</span> },
     { title: 'Lợi nhuận', dataIndex: 'totalProfit', key: 'totalProfit', align: 'right' as const, render: (value: number) => <span className="tabular-nums text-emerald-700">{money(value)}</span> },
-    { title: 'Hoàn tất', dataIndex: 'completionRate', key: 'completionRate', align: 'right' as const, render: (value: number) => <Tag className={value >= 70 ? 'op-status-valid' : 'op-status-warning'}>{value}%</Tag> },
+    { title: 'Hoàn tất', dataIndex: 'completionRate', key: 'completionRate', align: 'right' as const, render: (value: number) => <Tag className={value >= 70 ? 'skylux-status-valid' : 'skylux-status-warning'}>{value}%</Tag> },
   ];
 
   return (
@@ -137,7 +136,7 @@ export default function OperatorRevenue() {
       <div className="op-report-toolbar">
         <div>
           <Text strong>Thời gian</Text>
-          <Text className="mt-1 block text-xs text-(--op-text-muted)">Dữ liệu tổng hợp từ hệ thống theo thời gian thực</Text>
+          <Text className="mt-1 block text-xs text-(--color-text-muted)">Dữ liệu tổng hợp từ hệ thống theo thời gian thực</Text>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button icon={<FileExcelOutlined />} disabled title="API xuất Excel chưa sẵn sàng">Xuất Excel</Button>
@@ -159,7 +158,7 @@ export default function OperatorRevenue() {
         </Card>
         <Card className="op-card" title="Tình trạng hồ sơ">
           <div className="relative h-51.5">
-            {loading ? <Skeleton active /> : donutKeys.length ? <><Doughnut data={donut} options={{ responsive: true, maintainAspectRatio: false, cutout: '67%', plugins: { legend: { display: false } } }} /><div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"><Text className="text-xs text-(--op-text-muted)">Tổng</Text><strong className="text-[28px] text-(--op-primary-900)">{dossiersQuery.data?.meta?.total || dossiers.length}</strong><Text className="text-xs text-(--op-text-muted)">hồ sơ</Text></div></> : <Empty description="Chưa có dữ liệu" />}
+            {loading ? <Skeleton active /> : donutKeys.length ? <><Doughnut data={donut} options={{ responsive: true, maintainAspectRatio: false, cutout: '67%', plugins: { legend: { display: false } } }} /><div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"><Text className="text-xs text-(--color-text-muted)">Tổng</Text><strong className="text-[28px] text-(--color-primary-900)">{dossiersQuery.data?.meta?.total || dossiers.length}</strong><Text className="text-xs text-(--color-text-muted)">hồ sơ</Text></div></> : <Empty description="Chưa có dữ liệu" />}
           </div>
           <div className="mt-3 space-y-2">
             {donutKeys.map((key, index) => <div key={key} className="flex items-center justify-between text-sm"><span className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full" style={{ background: statusTone[index % statusTone.length] }} />{statusLabels[key] || key}</span><strong>{statusCounts[key]}</strong></div>)}

@@ -285,3 +285,102 @@ describe('Ticket 03: Dossier Recycle Bin Tab, Scoped Display & Restore/Purge Act
     });
   });
 });
+
+describe('Ticket 05: Server-backed Dossiers KPIs & Archived Tab Gating', () => {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    queryClient.clear();
+    useAuthStore.setState({
+      user: {
+        id: 'user-ceo-1',
+        email: 'ceo@skylux.vn',
+        roles: ['CEO_ADMIN'],
+        permissions: ['dossier.view.all', 'dossier.delete'],
+      } as any,
+    });
+  });
+
+  it('renders KPI cards from server meta.summary instead of slicing current page rows', async () => {
+    (dossiersService.getDossiers as jest.Mock).mockResolvedValueOnce({
+      data: [
+        {
+          id: 'dos-1',
+          code: 'HS-001',
+          name: 'Single Row On Page',
+          status: 'DRAFT',
+          customerName: 'Customer A',
+          updatedAt: '2026-11-15T00:00:00.000Z',
+        },
+      ],
+      meta: {
+        page: 1,
+        pageSize: 10,
+        total: 42,
+        totalPages: 5,
+        summary: {
+          total: 42,
+          waiting: 15,
+          approved: 20,
+          needsChanges: 7,
+        },
+      },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <DossiersPage />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('HS-001')).toBeInTheDocument();
+    });
+
+    expect(screen.getByText('15')).toBeInTheDocument();
+    expect(screen.getByText('20')).toBeInTheDocument();
+    expect(screen.getByText('7')).toBeInTheDocument();
+    expect(screen.getAllByText('42').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('does not fetch archived dossiers on initial Active tab mount, and fetches only when switching to Archived tab', async () => {
+    (dossiersService.getDossiers as jest.Mock).mockResolvedValue({
+      data: [],
+      meta: {
+        page: 1,
+        pageSize: 10,
+        total: 0,
+        totalPages: 0,
+        summary: { total: 0, waiting: 0, approved: 0, needsChanges: 0 },
+      },
+    });
+    (dossiersService.getArchivedDossiers as jest.Mock).mockResolvedValue({
+      data: [],
+      meta: { page: 1, pageSize: 10, total: 0, totalPages: 0 },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <DossiersPage />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(dossiersService.getDossiers).toHaveBeenCalledTimes(1);
+    });
+
+    expect(dossiersService.getArchivedDossiers).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText('Thùng rác / Đã lưu trữ'));
+
+    await waitFor(() => {
+      expect(dossiersService.getArchivedDossiers).toHaveBeenCalledTimes(1);
+    });
+  });
+});

@@ -42,7 +42,7 @@ import { useRouter } from 'next/navigation';
 import { useDebounce } from '@/hooks/use-debounce';
 import { SupplierManagementContent } from '../suppliers/components/SupplierManagementContent';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 function initials(name?: string) {
   if (!name) return 'KH';
@@ -342,14 +342,6 @@ export default function CustomersPage() {
           className="max-w-[420px]"
         />
       )}
-      <div>
-        <Title level={1} className="skylux-page-title">
-          {isCeoAdmin ? 'Khách hàng & nhà cung cấp' : 'Khách hàng của tôi'}
-        </Title>
-        <div className="skylux-subtitle mt-1">
-          {isCeoAdmin ? 'Quản lý dữ liệu khách hàng và đối tác trên toàn công ty' : 'Danh sách khách hàng cá nhân và doanh nghiệp bạn đang quản lý'}
-        </div>
-      </div>
 
       {activeDirectoryTab === 'suppliers' && isCeoAdmin ? (
         <SupplierManagementContent />

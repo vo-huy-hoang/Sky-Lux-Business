@@ -12,8 +12,10 @@ import { InjectRepository } from '@nestjs/typeorm';
 import {
   DataSource,
   In,
+  ObjectLiteral,
   OptimisticLockVersionMismatchError,
   Repository,
+  SelectQueryBuilder,
 } from 'typeorm';
 import { Dossier } from './entities/dossier.entity';
 import { Comment } from './entities/comment.entity';
@@ -41,6 +43,19 @@ import {
 } from '../audit-logs/audit-event.constants';
 import { createTenantScopedRepository, TenantScopedRepositoryType } from '../../common/tenant';
 
+export interface DossierSummaryMetrics {
+  total: number;
+  waiting: number;
+  approved: number;
+  needsChanges: number;
+}
+
+export type PaginatedDossiersResult = PaginatedResponse<Dossier> & {
+  meta: PaginatedResponse['meta'] & {
+    summary?: DossierSummaryMetrics;
+  };
+};
+
 @Injectable()
 export class DossiersService {
   private readonly logger = new Logger(DossiersService.name);
@@ -67,19 +82,8 @@ export class DossiersService {
   async findAll(
     user: CurrentUserPayload,
     queryDto: QueryDossierDto,
-  ): Promise<PaginatedResponse<Dossier>> {
-    const {
-      page,
-      limit,
-      search,
-      status,
-      statuses,
-      scheduleFrom,
-      scheduleTo,
-      unscheduledOnly,
-      priority,
-      salesUserId,
-    } = queryDto;
+  ): Promise<PaginatedDossiersResult> {
+    const { page, limit } = queryDto;
     const organizationId = user.organizationId;
 
     const queryBuilder = this.dossierRepository
@@ -102,15 +106,62 @@ export class DossiersService {
       )
       .where('dossier.organizationId = :organizationId', { organizationId });
 
+    this.applyFindAllFilters(queryBuilder, user, queryDto);
+
+    queryBuilder
+      .orderBy('dossier.createdAt', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit);
+
+    const [items, total] = await queryBuilder.getManyAndCount();
+    const totalPages = Math.ceil(total / limit);
+
+    const [, summary] = await Promise.all([
+      this.hydrateListMetadata(organizationId, items),
+      this.getScopedSummary(user, queryDto),
+    ]);
+
+    return {
+      data: items,
+      meta: {
+        page,
+        pageSize: limit,
+        total,
+        totalPages,
+        ...(summary ? { summary } : {}),
+      },
+    };
+  }
+
+  private applyFindAllFilters<T extends ObjectLiteral>(
+    queryBuilder: SelectQueryBuilder<T>,
+    user: CurrentUserPayload,
+    queryDto: QueryDossierDto,
+    options: { includeStatusFilter?: boolean } = {},
+  ): void {
+    const { includeStatusFilter = true } = options;
+    const {
+      search,
+      status,
+      statuses,
+      scheduleFrom,
+      scheduleTo,
+      unscheduledOnly,
+      priority,
+      salesUserId,
+    } = queryDto;
+
     this.dossierAccessPolicy.applyVisibilityScope(queryBuilder, 'dossier', user, {
       salesUserAlias: 'salesUser',
       operatorUserAlias: 'operatorUser',
     });
 
-    if (statuses && statuses.length > 0) {
-      queryBuilder.andWhere('dossier.status IN (:...statuses)', { statuses });
-    } else if (status) {
-      queryBuilder.andWhere('dossier.status = :status', { status });
+    if (includeStatusFilter) {
+      if (statuses && statuses.length > 0) {
+        queryBuilder.andWhere('dossier.status IN (:...statuses)', { statuses });
+      } else if (status) {
+        queryBuilder.andWhere('dossier.status = :status', { status });
+      }
     }
 
     if (unscheduledOnly) {
@@ -149,25 +200,77 @@ export class DossiersService {
         { search: `%${normalizedSearch}%` },
       );
     }
+  }
 
-    queryBuilder
-      .orderBy('dossier.createdAt', 'DESC')
-      .skip((page - 1) * limit)
-      .take(limit);
+  private async getScopedSummary(
+    user: CurrentUserPayload,
+    queryDto: QueryDossierDto,
+  ): Promise<DossierSummaryMetrics | undefined> {
+    const summaryQb = this.dossierRepository.createQueryBuilder('dossier');
+    if (
+      typeof (summaryQb as any).select !== 'function' ||
+      typeof (summaryQb as any).addSelect !== 'function' ||
+      typeof (summaryQb as any).getRawOne !== 'function'
+    ) {
+      return undefined;
+    }
 
-    const [items, total] = await queryBuilder.getManyAndCount();
-    const totalPages = Math.ceil(total / limit);
+    if (typeof (summaryQb as any).leftJoin === 'function') {
+      summaryQb
+        .leftJoin(
+          'dossier.customer',
+          'customer',
+          'customer.organizationId = dossier.organizationId',
+        )
+        .leftJoin(
+          'dossier.salesUser',
+          'salesUser',
+          'salesUser.organizationId = dossier.organizationId',
+        )
+        .leftJoin(
+          'dossier.operatorUser',
+          'operatorUser',
+          'operatorUser.organizationId = dossier.organizationId',
+        );
+    }
 
-    await this.hydrateListMetadata(organizationId, items);
+    summaryQb
+      .select('COUNT(dossier.id)', 'total')
+      .addSelect(
+        `COALESCE(SUM(CASE WHEN dossier.status IN ('DRAFT', 'SUBMITTED', 'RESUBMITTED', 'IN_REVIEW', 'EDITING') THEN 1 ELSE 0 END), 0)`,
+        'waiting',
+      )
+      .addSelect(
+        `COALESCE(SUM(CASE WHEN dossier.status IN ('APPROVED', 'COMPLETED', 'LOCKED') THEN 1 ELSE 0 END), 0)`,
+        'approved',
+      )
+      .addSelect(
+        `COALESCE(SUM(CASE WHEN dossier.status = 'NEED_CHANGES' THEN 1 ELSE 0 END), 0)`,
+        'needsChanges',
+      )
+      .where('dossier.organizationId = :organizationId', {
+        organizationId: user.organizationId,
+      })
+      .andWhere('dossier.deletedAt IS NULL');
 
+    this.applyFindAllFilters(summaryQb, user, queryDto, {
+      includeStatusFilter: false,
+    });
+
+    const raw = await summaryQb.getRawOne<{
+      total?: string | number;
+      waiting?: string | number;
+      approved?: string | number;
+      needsChanges?: string | number;
+      needs_changes?: string | number;
+    }>();
+
+    if (!raw) return undefined;
     return {
-      data: items,
-      meta: {
-        page,
-        pageSize: limit,
-        total,
-        totalPages,
-      },
+      total: Number(raw.total) || 0,
+      waiting: Number(raw.waiting) || 0,
+      approved: Number(raw.approved) || 0,
+      needsChanges: Number(raw.needsChanges ?? raw.needs_changes) || 0,
     };
   }
 

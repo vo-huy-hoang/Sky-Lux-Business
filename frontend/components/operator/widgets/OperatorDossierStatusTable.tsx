@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { Card, Table, Tag, Typography } from 'antd';
 import { RightOutlined } from '@ant-design/icons';
 import { DossierItem } from '@/types/dossier';
-import { themeTokens } from '@/lib/theme/tokens.config';
 import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
 import { formatDate } from '@/lib/formatters';
 
@@ -32,7 +31,7 @@ export default function OperatorDossierStatusTable({
       width: 280,
       render: (value: string, record: DossierItem) => (
         <Link href={`/dossiers/${record.id}`}>
-          <Text strong className="text-[var(--op-primary-900)] hover:underline whitespace-nowrap">
+          <Text strong className="text-[var(--color-primary-900)] hover:underline whitespace-nowrap">
             {value}
           </Text>
         </Link>

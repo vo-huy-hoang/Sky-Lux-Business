@@ -91,7 +91,6 @@ apiClient.interceptors.response.use(
 
     const originalRequest = error.config as InternalAxiosRequestConfig & {
       _retry?: boolean;
-      _permissionRetry?: boolean;
     };
 
     const errorData = error.response?.data as any;

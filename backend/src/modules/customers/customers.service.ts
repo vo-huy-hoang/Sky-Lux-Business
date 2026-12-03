@@ -38,7 +38,6 @@ export interface CustomerSummaryMetrics {
 }
 
 type CustomerListItem = Customer & {
-  customerIds: string[];
   dossierCount: number;
 };
 
@@ -134,7 +133,6 @@ export class CustomersService {
           customer.assignedSales,
         ) as typeof customer.assignedSales;
         return Object.assign(customer, {
-          customerIds: [customer.id],
           dossierCount: dossierCounts.get(customer.id) || 0,
         });
       }),

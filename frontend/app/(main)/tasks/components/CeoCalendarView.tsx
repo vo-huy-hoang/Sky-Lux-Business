@@ -39,7 +39,7 @@ export default function CeoCalendarView() {
   return (
     <div className="w-full space-y-4">
       {unscheduledDossiers.length > 0 && (
-        <div className="w-full rounded-xl border border-[var(--ceo-warning)]/40 bg-[var(--ceo-warning-soft)] px-4 py-3 shadow-2xs">
+        <div className="w-full rounded-xl border border-[var(--color-warning)]/40 bg-[var(--color-warning-soft)] px-4 py-3 shadow-2xs">
           <Collapse
             ghost
             size="small"
@@ -49,7 +49,7 @@ export default function CeoCalendarView() {
                 key: 'unscheduled',
                 label: (
                   <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[var(--color-text)]">
-                    <WarningOutlined className="text-[var(--ceo-warning)]" />
+                    <WarningOutlined className="text-[var(--color-warning)]" />
                     <span>
                       Hồ sơ chưa có ngày khởi hành ({unscheduledDossiers.length})
                     </span>

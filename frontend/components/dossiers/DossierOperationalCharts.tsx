@@ -2,23 +2,13 @@
 
 import React, { useMemo } from 'react';
 import { Card, Col, Empty, Skeleton } from 'antd';
-import {
-  ArcElement,
-  BarElement,
-  CategoryScale,
-  Chart as ChartJS,
-  ChartOptions,
-  Legend,
-  LinearScale,
-  Tooltip,
-} from 'chart.js';
+import type { ChartOptions } from 'chart.js';
 import { Bar, Doughnut } from 'react-chartjs-2';
+import '@/lib/chart-setup';
 import { DossierItem } from '@/types/dossier';
 import { WidgetErrorBoundary } from '@/components/common/widget-error-boundary';
 import { themeTokens } from '@/lib/theme/tokens.config';
 import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
-
-ChartJS.register(CategoryScale, LinearScale, BarElement, ArcElement, Tooltip, Legend);
 
 function getStatus(status?: string) {
   return getDossierStatusMeta(status);

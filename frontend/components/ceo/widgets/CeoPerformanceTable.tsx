@@ -8,7 +8,6 @@ import { DossierItem } from '@/types/dossier';
 import { OperatorSalesSummaryItem } from '@/types/dashboard';
 import { WidgetErrorBoundary } from '@/components/common/widget-error-boundary';
 import { formatCurrency } from '@/lib/financial-calculations';
-import { themeTokens } from '@/lib/theme/tokens.config';
 import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
 import { formatDateTime } from '@/lib/formatters';
 
@@ -47,7 +46,7 @@ export function CeoSalesRanking({
                   >
                     {sales.rank}
                   </span>
-                  <div className="w-6 h-6 rounded-full bg-[var(--ceo-primary-soft)] text-[var(--ceo-primary-700)] flex items-center justify-center text-[10px] font-bold border border-slate-200 shrink-0">
+                  <div className="w-6 h-6 rounded-full bg-[var(--color-primary-soft)] text-[var(--color-primary-700)] flex items-center justify-center text-[10px] font-bold border border-slate-200 shrink-0">
                     {sales.salesUserName?.charAt(0)?.toUpperCase() || '?'}
                   </div>
                   <span
@@ -102,7 +101,7 @@ export function CeoDossiersTable({
       width: 280,
       render: (value: string, record: DossierItem) => (
         <Link
-          className="font-semibold text-[var(--ceo-primary-700)] whitespace-nowrap hover:underline"
+          className="font-semibold text-[var(--color-primary-700)] whitespace-nowrap hover:underline"
           href={`/dossiers/${record.id}`}
         >
           {value}

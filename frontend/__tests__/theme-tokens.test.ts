@@ -1,4 +1,14 @@
-import { themeTokens, antThemeConfig } from '@/lib/theme/tokens.config';
+import fs from 'fs';
+import path from 'path';
+import React from 'react';
+import { render, screen } from '@testing-library/react';
+import { StyleContext } from '@ant-design/cssinjs';
+import { AntdProvider } from '@/components/providers/antd-provider';
+import {
+  themeTokens,
+  antThemeConfig,
+  canonicalCssVariables,
+} from '@/lib/theme/tokens.config';
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
@@ -145,5 +155,88 @@ describe('Design Tokens Configuration (Single Source of Truth)', () => {
     expect(
       getContrastRatio(themeTokens.avatar.defaultText, themeTokens.avatar.defaultBg),
     ).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('CSS Cascade Layers, Unified Tokens & AntdRegistry Hygiene (Ticket 07)', () => {
+  const globalsCssPath = path.resolve(__dirname, '../app/globals.css');
+  const antdProviderPath = path.resolve(
+    __dirname,
+    '../components/providers/antd-provider.tsx',
+  );
+  const globalsCss = fs.readFileSync(globalsCssPath, 'utf8');
+  const antdProviderSource = fs.readFileSync(antdProviderPath, 'utf8');
+
+  it('contains zero !important overrides in globals.css', () => {
+    expect(globalsCss).not.toMatch(/!important/i);
+  });
+
+  it('declares deterministic @layer cascade order before Tailwind v4 import', () => {
+    const layerOrderMatch = globalsCss.match(
+      /@layer\s+theme\s*,\s*base\s*,\s*antd\s*,\s*components\s*,\s*utilities\s*;/,
+    );
+    expect(layerOrderMatch).not.toBeNull();
+
+    const tailwindImportIndex = globalsCss.indexOf('@import "tailwindcss";');
+    expect(tailwindImportIndex).toBeGreaterThan(-1);
+    expect(layerOrderMatch!.index!).toBeLessThan(tailwindImportIndex);
+
+    expect(globalsCss).toMatch(/@layer\s+base\s*\{/);
+    expect(globalsCss).toMatch(/@layer\s+components\s*\{/);
+    expect(globalsCss).toMatch(/@layer\s+utilities\s*\{/);
+  });
+
+  it('unifies parallel --ceo-* / --op-* tokens and legacy op-status-* / hidden-h1 rules', () => {
+    expect(globalsCss).not.toMatch(/--ceo-/);
+    expect(globalsCss).not.toMatch(/--op-/);
+    expect(globalsCss).not.toMatch(/\.op-status-/);
+    expect(globalsCss).not.toMatch(/\.op-page-heading\b/);
+    expect(globalsCss).not.toMatch(/\.op-message-list-title\b/);
+    expect(globalsCss).not.toMatch(
+      /\.skylux-content-shell\s+\.skylux-page-title/,
+    );
+  });
+
+  it('anchors every canonical CSS variable in :root to themeTokens (including segment & avatar tokens)', () => {
+    const rootBlockMatch = globalsCss.match(/:root\s*\{([\s\S]*?)\}/);
+    expect(rootBlockMatch).not.toBeNull();
+    const rootBody = rootBlockMatch![1];
+
+    const parsedVars: Record<string, string> = {};
+    const varRegex = /(--[a-z0-9-]+)\s*:\s*([^;]+);/gi;
+    let match: RegExpExecArray | null;
+    while ((match = varRegex.exec(rootBody)) !== null) {
+      parsedVars[match[1]] = match[2].trim();
+    }
+
+    Object.entries(canonicalCssVariables).forEach(([varName, tokenValue]) => {
+      expect(parsedVars[varName]).toBeDefined();
+      expect(parsedVars[varName].toLowerCase()).toBe(tokenValue.toLowerCase());
+    });
+  });
+
+  it('uses AntdRegistry and StyleProvider layer without hand-rolled script injection', () => {
+    expect(antdProviderSource).toContain("from '@ant-design/nextjs-registry'");
+    expect(antdProviderSource).toContain('AntdRegistry');
+    expect(antdProviderSource).toMatch(/<AntdRegistry[^>]*\blayer\b/);
+    expect(antdProviderSource).not.toContain('dangerouslySetInnerHTML');
+
+    let observedLayer: boolean | undefined;
+    function StyleContextProbe() {
+      const ctx = React.useContext(StyleContext);
+      observedLayer = ctx.layer;
+      return React.createElement('span', { 'data-testid': 'antd-probe' }, 'ready');
+    }
+
+    render(
+      React.createElement(
+        AntdProvider,
+        null,
+        React.createElement(StyleContextProbe),
+      ),
+    );
+
+    expect(screen.getByTestId('antd-probe')).toBeInTheDocument();
+    expect(observedLayer).toBe(true);
   });
 });

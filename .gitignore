@@ -101,6 +101,22 @@ outputs/
 
 .scratch/
 
+# Scratch & Temporary Recovery Scripts / Dumps
+/scratch/
+*.inspect.ndjson
+*_preview.png
+/append-rest.js
+/finish-clean.js
+/finish-reconstruct.js
+/fix-bottom-tables.js
+/generate-page.js
+/parse*.js
+/reconstructed*.tsx
+/recover-file.js
+/recovered_page.tsx
+/rewrite-*.js
+/stitch.js
+
 
 
 

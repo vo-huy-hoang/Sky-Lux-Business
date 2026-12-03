@@ -22,7 +22,6 @@ import { TaskExtensionRequestDto } from './dto/task-extension-request.dto';
 import { CreateChecklistItemDto } from './dto/create-checklist-item.dto';
 import { UpdateChecklistItemDto } from './dto/update-checklist-item.dto';
 import { RedisService } from '../../common/redis/redis.service';
-import { DataSource } from 'typeorm';
 import { User } from '../users/entities/user.entity';
 import * as crypto from 'crypto';
 import { createTenantScopedRepository, TenantScopedRepositoryType } from '../../common/tenant';
@@ -43,7 +42,6 @@ export class TasksService {
     @Optional()
     private readonly dossierAccessPolicy: DossierAccessPolicyService,
     private readonly redisService: RedisService,
-    private readonly dataSource: DataSource,
     @Optional()
     private readonly notificationsService?: NotificationsService,
   ) {

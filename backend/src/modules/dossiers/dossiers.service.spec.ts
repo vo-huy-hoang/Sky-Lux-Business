@@ -288,6 +288,70 @@ describe('DossiersService', () => {
       );
     });
 
+    it('should return scoped meta.summary respecting visibility scope, filters, and non-deleted dossiers', async () => {
+      const summaryQb = {
+        leftJoin: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
+        addSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getRawOne: jest.fn().mockResolvedValue({
+          total: '18',
+          waiting: '9',
+          approved: '6',
+          needsChanges: '3',
+        }),
+      };
+      const listQb = {
+        ...mockQueryBuilder,
+      };
+      listQb.getManyAndCount.mockResolvedValue([[mockDossier], 18]);
+
+      (repository.createQueryBuilder as jest.Mock)
+        .mockReturnValueOnce(listQb)
+        .mockReturnValueOnce(summaryQb);
+
+      const salesUser = {
+        ...mockUserPayload,
+        id: 'sales-scoped-1',
+        permissions: ['dossier.view.own'],
+        roles: ['SALES'],
+      } as unknown as CurrentUserPayload;
+
+      const result = await service.findAll(salesUser, {
+        page: 1,
+        limit: 10,
+        search: 'VIP',
+        status: DossierStatus.APPROVED,
+      });
+
+      expect(summaryQb.where).toHaveBeenCalledWith(
+        'dossier.organizationId = :organizationId',
+        { organizationId: 'org-uuid' },
+      );
+      expect(summaryQb.andWhere).toHaveBeenCalledWith(
+        'dossier.deletedAt IS NULL',
+      );
+      expect(summaryQb.andWhere).not.toHaveBeenCalledWith(
+        'dossier.status = :status',
+        expect.anything(),
+      );
+      expect(summaryQb.andWhere).toHaveBeenCalledWith(
+        expect.stringContaining('dossier.salesUserId = :userId'),
+        { userId: 'sales-scoped-1' },
+      );
+      expect(summaryQb.andWhere).toHaveBeenCalledWith(
+        '(dossier.code ILIKE :search OR dossier.name ILIKE :search OR dossier.route ILIKE :search OR dossier.customerName ILIKE :search OR customer.code ILIKE :search OR customer.displayName ILIKE :search OR customer.phone ILIKE :search OR customer.email ILIKE :search)',
+        { search: '%VIP%' },
+      );
+      expect((result.meta as any).summary).toEqual({
+        total: 18,
+        waiting: 9,
+        approved: 6,
+        needsChanges: 3,
+      });
+    });
+
     it('should parse comma-separated statuses and boolean strings in QueryDossierDto cleanly', async () => {
       const dto = plainToInstance(QueryDossierDto, {
         statuses: 'completed, locked',

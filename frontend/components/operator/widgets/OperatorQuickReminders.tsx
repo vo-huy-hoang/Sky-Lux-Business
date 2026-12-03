@@ -45,7 +45,7 @@ export default function OperatorQuickReminders({
               >
                 Quá hạn công việc
               </Text>
-              <Text className="block text-xs text-[var(--op-text-muted)]">
+              <Text className="block text-xs text-[var(--color-text-muted)]">
                 {overdueTasks} công việc cần đôn đốc hạn xử lý
               </Text>
             </div>
@@ -64,7 +64,7 @@ export default function OperatorQuickReminders({
               >
                 Ưu tiên xử lý
               </Text>
-              <Text className="block text-xs text-[var(--op-text-muted)]">
+              <Text className="block text-xs text-[var(--color-text-muted)]">
                 {priorityDossiers} hồ sơ mức độ ưu tiên cao
               </Text>
             </div>
@@ -83,7 +83,7 @@ export default function OperatorQuickReminders({
               >
                 Mạng lưới đối tác
               </Text>
-              <Text className="block text-xs text-[var(--op-text-muted)]">
+              <Text className="block text-xs text-[var(--color-text-muted)]">
                 {totalSuppliers} nhà cung cấp đang sẵn sàng
               </Text>
             </div>

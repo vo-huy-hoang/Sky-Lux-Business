@@ -1,26 +1,9 @@
 'use client';
 
 import React from 'react';
-import {
-  CategoryScale,
-  Chart as ChartJS,
-  ChartOptions,
-  Legend,
-  LineElement,
-  LinearScale,
-  PointElement,
-  Tooltip,
-} from 'chart.js';
+import type { ChartOptions } from 'chart.js';
 import { Line } from 'react-chartjs-2';
-
-ChartJS.register(
-  CategoryScale,
-  Legend,
-  LineElement,
-  LinearScale,
-  PointElement,
-  Tooltip,
-);
+import '@/lib/chart-setup';
 
 interface CeoMonthlyRevenueChartProps {
   data: {

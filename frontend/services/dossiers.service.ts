@@ -11,16 +11,18 @@ import {
   RespondChangeRequestPayload,
 } from '@/types/dossier';
 
+function serializeDossierQueryParams(params?: QueryDossierParams) {
+  if (!params?.statuses) return params;
+  return { ...params, statuses: params.statuses.join(',') };
+}
+
 export const dossiersService = {
   /**
    * API-DOSSIER-001: Lấy danh sách hồ sơ phân trang và tìm kiếm
    */
   getDossiers: (params?: QueryDossierParams, options?: RequestOptions): Promise<PaginatedDossiersResponse> => {
-    const serializedParams = params?.statuses
-      ? { ...params, statuses: params.statuses.join(',') }
-      : params;
     return http.getPaginated<DossierItem>('/dossiers', {
-      params: serializedParams,
+      params: serializeDossierQueryParams(params),
       signal: options?.signal,
     });
   },
@@ -89,7 +91,7 @@ export const dossiersService = {
    */
   getArchivedDossiers: (params?: QueryDossierParams, options?: RequestOptions): Promise<PaginatedDossiersResponse> => {
     return http.getPaginated<DossierItem>('/dossiers/archived', {
-      params,
+      params: serializeDossierQueryParams(params),
       signal: options?.signal,
     });
   },

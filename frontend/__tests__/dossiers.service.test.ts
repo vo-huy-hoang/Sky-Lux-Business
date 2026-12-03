@@ -195,6 +195,57 @@ describe('DossiersService (Frontend)', () => {
     expect(result).toEqual(mockArchived);
   });
 
+  it('API-DOSSIER-001: getDossiers preserves server meta.summary metrics', async () => {
+    const mockListWithSummary = {
+      data: [],
+      meta: {
+        page: 1,
+        pageSize: 10,
+        total: 42,
+        totalPages: 5,
+        summary: {
+          total: 42,
+          waiting: 15,
+          approved: 20,
+          needsChanges: 7,
+        },
+      },
+    };
+    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockListWithSummary);
+
+    const result = await dossiersService.getDossiers({ page: 1, limit: 10 });
+
+    expect(result.meta.summary).toEqual({
+      total: 42,
+      waiting: 15,
+      approved: 20,
+      needsChanges: 7,
+    });
+  });
+
+  it('API-DOSSIER-ARCHIVED: getArchivedDossiers serializes statuses array as comma-separated query param', async () => {
+    const mockArchived = {
+      data: [],
+      meta: { page: 1, pageSize: 10, total: 0, totalPages: 0 },
+    };
+    (apiClient.get as jest.Mock).mockResolvedValueOnce(mockArchived);
+
+    await dossiersService.getArchivedDossiers({
+      statuses: ['DRAFT', 'NEED_CHANGES'],
+      page: 1,
+      limit: 10,
+    });
+
+    expect(apiClient.get).toHaveBeenCalledWith('/dossiers/archived', {
+      params: {
+        statuses: 'DRAFT,NEED_CHANGES',
+        page: 1,
+        limit: 10,
+      },
+      signal: undefined,
+    });
+  });
+
   it('API-DOSSIER-RESTORE: restoreDossier calls POST /dossiers/:id/restore', async () => {
     const mockRestored = { id: dossierId, code: 'TOUR-RESTORED-01' };
     (apiClient.post as jest.Mock).mockResolvedValueOnce(mockRestored);

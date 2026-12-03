@@ -38,7 +38,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PaymentsController } from '../payments/payments.controller';
 import { PaymentsService } from '../payments/payments.service';
 import { CreatePaymentDto } from '../payments/dto/create-payment.dto';
-import { Payment } from '../payments/entities/payment.entity';
+import { Payment } from './entities/payment.entity';
 import { Supplier } from '../suppliers/entities/supplier.entity';
 import { User } from '../users/entities/user.entity';
 import { DossierAccessPolicyService } from './dossier-access-policy.service';

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   App,
   Avatar,
@@ -55,7 +55,7 @@ import {
 import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
 import { formatDate, compactDate } from '@/lib/formatters';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 const statusOptions = [
   { label: 'Tất cả', value: '' },
@@ -125,7 +125,9 @@ function DossiersContent() {
         reason: customReason || 'Xóa từ danh sách hồ sơ',
       });
       notify.success('Đã xóa hồ sơ thành công');
-      refetchArchived();
+      if (activeTab === 'archived') {
+        refetchArchived();
+      }
       return true;
     } catch (err: any) {
       notify.error(
@@ -145,7 +147,9 @@ function DossiersContent() {
       await restoreDossierMutation(record.id);
       notify.success(`Đã khôi phục hồ sơ [${record.code}] thành công`);
       refetch();
-      refetchArchived();
+      if (activeTab === 'archived') {
+        refetchArchived();
+      }
       return true;
     } catch (err: any) {
       notify.error(
@@ -185,19 +189,23 @@ function DossiersContent() {
 
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 350);
-  const [status, setStatus] = useState<string | undefined>(statusParam);
-  const [prevStatusParam, setPrevStatusParam] = useState(statusParam);
-  if (statusParam !== prevStatusParam) {
-    setPrevStatusParam(statusParam);
-    setStatus(statusParam);
-  }
+  const [statusOverride, setStatusOverride] = useState<{
+    forParam: string | undefined;
+    value: string | undefined;
+  } | null>(null);
+  const status =
+    statusOverride && statusOverride.forParam === statusParam
+      ? statusOverride.value
+      : statusParam;
 
-  const [priority, setPriority] = useState<string | undefined>(priorityParam);
-  const [prevPriorityParam, setPrevPriorityParam] = useState(priorityParam);
-  if (priorityParam !== prevPriorityParam) {
-    setPrevPriorityParam(priorityParam);
-    setPriority(priorityParam);
-  }
+  const [priorityOverride, setPriorityOverride] = useState<{
+    forParam: string | undefined;
+    value: string | undefined;
+  } | null>(null);
+  const priority =
+    priorityOverride && priorityOverride.forParam === priorityParam
+      ? priorityOverride.value
+      : priorityParam;
 
   const { data, isLoading, refetch } = useDossiersList({
     page,
@@ -212,23 +220,38 @@ function DossiersContent() {
     data: archivedData,
     isLoading: isArchivedLoading,
     refetch: refetchArchived,
-  } = useArchivedDossiersList({
-    page: archivedPage,
-    limit: archivedPageSize,
-    search: debouncedSearch || undefined,
-    status: status || undefined,
-    salesUserId: salesUserId || undefined,
-  });
+  } = useArchivedDossiersList(
+    {
+      page: archivedPage,
+      limit: archivedPageSize,
+      search: debouncedSearch || undefined,
+      status: status || undefined,
+      salesUserId: salesUserId || undefined,
+    },
+    {
+      enabled: activeTab === 'archived',
+    },
+  );
 
+  const serverSummary = data?.meta?.summary;
   const summary = useMemo(() => {
+    if (serverSummary) {
+      return serverSummary;
+    }
     const items = data?.data ?? [];
     return {
       total: data?.meta?.total ?? 0,
-      waiting: items.filter((item: DossierItem) => ['DRAFT', 'SUBMITTED', 'IN_REVIEW'].includes(item.status)).length,
-      approved: items.filter((item: DossierItem) => ['APPROVED', 'COMPLETED'].includes(item.status)).length,
-      needsCare: items.filter((item: DossierItem) => item.status === 'NEED_CHANGES').length,
+      waiting: items.filter((item: DossierItem) =>
+        ['DRAFT', 'SUBMITTED', 'RESUBMITTED', 'IN_REVIEW'].includes(item.status),
+      ).length,
+      approved: items.filter((item: DossierItem) =>
+        ['APPROVED', 'COMPLETED', 'LOCKED'].includes(item.status),
+      ).length,
+      needsChanges: items.filter(
+        (item: DossierItem) => item.status === 'NEED_CHANGES',
+      ).length,
     };
-  }, [data]);
+  }, [serverSummary, data]);
 
   const columns = [
     {
@@ -587,15 +610,7 @@ function DossiersContent() {
 
   return (
     <div className={`space-y-5 ${isOperator ? 'op-page op-dossiers-page' : ''}`} suppressHydrationWarning>
-      <div className={`flex flex-col gap-3 md:flex-row md:items-end md:justify-between ${isOperator ? 'op-page-heading' : ''}`} suppressHydrationWarning>
-        <div>
-          <Title level={1} className="skylux-page-title" suppressHydrationWarning>
-            {isCeoAdmin ? 'Hồ sơ toàn hệ thống' : isOperator ? 'Hồ sơ chờ xử lý' : 'Hồ sơ của tôi'}
-          </Title>
-          <div className="skylux-subtitle mt-1" suppressHydrationWarning>
-            {isCeoAdmin ? 'Theo dõi toàn bộ hồ sơ và tiến độ xử lý trong công ty' : isOperator ? 'Danh sách hồ sơ và dự toán cần kiểm tra điều hành' : 'Danh sách hồ sơ và dự toán của bạn'}
-          </div>
-        </div>
+      <div className="flex justify-end" suppressHydrationWarning>
         <Link href="/imports">
           <Button icon={<FileExcelOutlined />} className="skylux-primary-button" suppressHydrationWarning>
             {isCeoAdmin || isOperator ? 'Kiểm tra dữ liệu Excel' : '+ Tạo Tour mới từ Excel'}
@@ -619,7 +634,10 @@ function DossiersContent() {
             placeholder="Trạng thái"
             value={status}
             onChange={(value) => {
-              setStatus(value || undefined);
+              setStatusOverride({
+                forParam: statusParam,
+                value: value || undefined,
+              });
               setPage(1);
             }}
             options={statusOptions}
@@ -628,7 +646,10 @@ function DossiersContent() {
             placeholder="Độ ưu tiên"
             value={priority}
             onChange={(value) => {
-              setPriority(value || undefined);
+              setPriorityOverride({
+                forParam: priorityParam,
+                value: value || undefined,
+              });
               setPage(1);
             }}
             options={priorityOptions}
@@ -637,13 +658,15 @@ function DossiersContent() {
             icon={<ReloadOutlined />}
             onClick={() => {
               setSearch('');
-              setStatus(undefined);
-              setPriority(undefined);
+              setStatusOverride({ forParam: statusParam, value: undefined });
+              setPriorityOverride({ forParam: priorityParam, value: undefined });
               setPage(1);
               setArchivedPage(1);
               router.push('/dossiers');
               refetch();
-              refetchArchived();
+              if (activeTab === 'archived') {
+                refetchArchived();
+              }
             }}
           >
             Đặt lại
@@ -691,7 +714,7 @@ function DossiersContent() {
               <div>
               <Text className="text-sm text-slate-500">Cần bổ sung</Text>
                 <div className="mt-1 text-[30px] font-bold text-(--color-primary-900)">
-                  {isLoading ? <Skeleton.Input active size="small" /> : summary.needsCare}
+                  {isLoading ? <Skeleton.Input active size="small" /> : summary.needsChanges}
                 </div>
               </div>
             </div>

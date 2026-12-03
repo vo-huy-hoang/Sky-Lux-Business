@@ -3,7 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { PaymentsService } from './payments.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { Payment } from './entities/payment.entity';
+import { Payment } from '../dossiers/entities/payment.entity';
 import { Dossier } from '../dossiers/entities/dossier.entity';
 import { EstimateCostLine } from '../estimates/entities/estimate-cost-line.entity';
 import { EstimateRevenueLine } from '../estimates/entities/estimate-revenue-line.entity';

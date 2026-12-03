@@ -390,7 +390,7 @@ export default function CeoDashboard() {
                       className="flex items-center justify-between p-2.5 rounded-lg border border-slate-100 bg-white hover:bg-slate-50/70 transition-colors"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-lg bg-[var(--ceo-info-soft)] text-[var(--ceo-info)] flex items-center justify-center border border-[var(--ceo-divider)] shrink-0">
+                        <div className="w-9 h-9 rounded-lg bg-[var(--color-info-soft)] text-[var(--color-info)] flex items-center justify-center border border-[var(--color-divider)] shrink-0">
                           <LineChartOutlined className="text-sm" />
                         </div>
                         <div className="min-w-0">
@@ -398,7 +398,7 @@ export default function CeoDashboard() {
                           <div className="text-[11px] text-slate-400 mt-0.5 truncate" title={notif.content}>{notif.content || formatDateTime(notif.createdAt)}</div>
                         </div>
                       </div>
-                      <Link href={notif.linkUrl || '/dashboard'} className="shrink-0 pl-2 text-[var(--ceo-primary-700)]" aria-label={`Mở thông báo ${notif.title}`}>
+                      <Link href={notif.linkUrl || '/dashboard'} className="shrink-0 pl-2 text-[var(--color-primary-700)]" aria-label={`Mở thông báo ${notif.title}`}>
                         <ArrowRightOutlined className="text-sm" />
                       </Link>
                     </div>

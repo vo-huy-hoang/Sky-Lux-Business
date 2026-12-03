@@ -23,15 +23,15 @@ function compact(value?: number | null) {
 }
 
 function Metric({ label, value, hint, icon, tone = 'green', loading }: { label: string; value: React.ReactNode; hint: string; icon: React.ReactNode; tone?: 'green' | 'gold' | 'purple' | 'blue'; loading?: boolean }) {
-  const color = tone === 'gold' ? 'bg-[var(--ceo-gold-soft)] text-[var(--ceo-gold-strong)]' : tone === 'purple' ? 'bg-[var(--ceo-purple-soft)] text-[var(--ceo-purple)]' : tone === 'blue' ? 'bg-[var(--color-info-soft)] text-[var(--color-info)]' : 'bg-[var(--ceo-primary-soft)] text-[var(--ceo-primary-700)]';
+  const color = tone === 'gold' ? 'bg-[var(--color-gold-soft)] text-[var(--color-gold-strong)]' : tone === 'purple' ? 'bg-[var(--color-purple-soft)] text-[var(--color-purple)]' : tone === 'blue' ? 'bg-[var(--color-info-soft)] text-[var(--color-info)]' : 'bg-[var(--color-primary-soft)] text-[var(--color-primary-700)]';
   return (
     <Card className="ceo-card ceo-metric-card h-full">
       <div className="flex items-center gap-4">
         <span className={`ceo-metric-icon ${color}`}>{icon}</span>
         <div className="min-w-0">
-          <Text className="text-xs text-[var(--ceo-text-muted)]">{label}</Text>
+          <Text className="text-xs text-[var(--color-text-muted)]">{label}</Text>
           <div className="mt-1 text-[24px] font-bold leading-8">{loading ? <Skeleton.Input active size="small" /> : value}</div>
-          <div className="mt-1 truncate text-xs text-[var(--ceo-text-muted)]">{hint}</div>
+          <div className="mt-1 truncate text-xs text-[var(--color-text-muted)]">{hint}</div>
         </div>
       </div>
     </Card>
@@ -64,10 +64,10 @@ function SalesPerformance() {
       width: 240,
       render: (_: unknown, row: OperatorSalesSummaryItem) => (
         <div className="flex items-center gap-3">
-          <Avatar style={{ backgroundColor: themeTokens.roles.ceo.primary900, color: themeTokens.roles.ceo.gold }}>{row.salesUserName.charAt(0)}</Avatar>
+          <Avatar style={{ backgroundColor: themeTokens.brand.primary[900], color: themeTokens.brand.gold.main }}>{row.salesUserName.charAt(0)}</Avatar>
           <div>
             <Text strong className="block">{row.salesUserName}</Text>
-            <Text className="text-xs text-[var(--ceo-text-muted)]">{row.employeeCode ? `Mã: ${row.employeeCode}` : row.salesUserEmail || 'N/A'}</Text>
+            <Text className="text-xs text-[var(--color-text-muted)]">{row.employeeCode ? `Mã: ${row.employeeCode}` : row.salesUserEmail || 'N/A'}</Text>
           </div>
         </div>
       ),
@@ -94,7 +94,7 @@ function SalesPerformance() {
       key: 'totalRevenue',
       align: 'right' as const,
       width: 170,
-      render: (val: number) => <strong className="tabular-nums" style={{ color: themeTokens.roles.ceo.primary900 }}>{money(val)}</strong>,
+      render: (val: number) => <strong className="tabular-nums" style={{ color: themeTokens.brand.primary[900] }}>{money(val)}</strong>,
     },
     {
       title: 'Lợi nhuận gộp',
@@ -110,7 +110,7 @@ function SalesPerformance() {
       width: 160,
       render: (_: unknown, row: OperatorSalesSummaryItem) => (
         <div className="flex items-center gap-2">
-          <Progress percent={row.completionRate} size="small" showInfo={false} strokeColor={themeTokens.roles.ceo.primary900} />
+          <Progress percent={row.completionRate} size="small" showInfo={false} strokeColor={themeTokens.brand.primary[900]} />
           <span className="w-10 tabular-nums text-xs font-semibold">{row.completionRate}%</span>
         </div>
       ),
@@ -159,7 +159,7 @@ function SalesPerformance() {
         <Card
           className="ceo-card"
           title="Bảng xếp hạng hiệu suất Sales"
-          extra={<Text className="text-xs text-[var(--ceo-text-muted)]">Tháng {period.format('MM/YYYY')}</Text>}
+          extra={<Text className="text-xs text-[var(--color-text-muted)]">Tháng {period.format('MM/YYYY')}</Text>}
         >
           <Table
             rowKey="salesUserId"
@@ -191,7 +191,7 @@ function SalesPerformance() {
                       </div>
                     </div>
                     <div className="text-right">
-                      <strong className="block text-sm" style={{ color: themeTokens.roles.ceo.primary900 }}>{compact(sales.totalRevenue)}</strong>
+                      <strong className="block text-sm" style={{ color: themeTokens.brand.primary[900] }}>{compact(sales.totalRevenue)}</strong>
                       <span className="text-xs text-emerald-600 font-semibold">{sales.completionRate}%</span>
                     </div>
                   </div>

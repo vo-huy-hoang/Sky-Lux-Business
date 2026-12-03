@@ -48,7 +48,7 @@ import { queryKeys } from '@/lib/query-keys';
 import { formatCurrency } from '@/lib/financial-calculations';
 import { getStrongPasswordFormRules } from '@/lib/password-policy';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 const defaultNotificationSettings = {
   taskAssignments: false,
@@ -260,15 +260,6 @@ export default function ProfilePage() {
 
   return (
     <div className={`space-y-5 pb-8 ${isOperator ? 'op-page' : ''}`}>
-      <div className={isOperator ? 'op-page-heading' : undefined}>
-        <Title level={1} className="skylux-page-title">
-          Hồ sơ cá nhân
-        </Title>
-        <Text className="skylux-subtitle">
-          Quản lý thông tin cá nhân và cài đặt tài khoản
-        </Text>
-      </div>
-
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={8} xl={7}>
           <Card className="skylux-card h-full" styles={{ body: { padding: 22 } }}>

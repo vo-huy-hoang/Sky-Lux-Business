@@ -9,7 +9,6 @@ import { Organization } from './entities/organization.entity';
 import { OrganizationSetting } from './entities/organization-setting.entity';
 import { UpdateOrganizationDto } from './dto/update-organization.dto';
 import { Role } from '../roles/entities/role.entity';
-import { RolePermission } from '../permissions/entities/role-permission.entity';
 import { CreateOrganizationDto } from './dto/create-organization.dto';
 import { syncBaselinePermissionsForRole } from '../../database/bootstrap/baseline-role-permissions';
 
@@ -68,7 +67,6 @@ export class OrganizationsService {
     return this.dataSource.transaction(async (manager) => {
       const orgRepo = manager.getRepository(Organization);
       const roleRepo = manager.getRepository(Role);
-      const rolePermRepo = manager.getRepository(RolePermission);
 
       const duplicate = await orgRepo.findOne({
         where: [{ code }, { slug }],

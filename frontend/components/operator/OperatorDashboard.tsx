@@ -172,7 +172,7 @@ export default function OperatorDashboard() {
                     <Text strong className="block truncate text-sm">
                       {sales.salesUserName}
                     </Text>
-                    <Text className="text-xs text-[var(--op-text-muted)]">
+                    <Text className="text-xs text-[var(--color-text-muted)]">
                       {sales.totalDossiers} hồ sơ • {formatMoney(sales.totalRevenue)}
                     </Text>
                   </div>
@@ -243,23 +243,23 @@ export default function OperatorDashboard() {
                   <ClockCircleOutlined
                     className={
                       task.priority === 'HIGH' || task.priority === 'URGENT'
-                        ? 'text-[var(--op-danger)]'
-                        : 'text-[var(--op-gold-strong)]'
+                        ? 'text-[var(--color-danger)]'
+                        : 'text-[var(--color-gold-strong)]'
                     }
                   />
                   <div className="min-w-0 flex-1">
                     <Text strong className="block truncate text-sm">
                       {task.title}
                     </Text>
-                    <Text className="text-xs text-[var(--op-text-muted)]">
+                    <Text className="text-xs text-[var(--color-text-muted)]">
                       {task.dueAt ? `Hạn: ${formatDate(task.dueAt)}` : 'Chưa đặt hạn'}
                     </Text>
                   </div>
                   <Tag
                     className={
                       task.priority === 'HIGH' || task.priority === 'URGENT'
-                        ? 'op-status-danger'
-                        : 'op-status-warning'
+                        ? 'skylux-status-danger'
+                        : 'skylux-status-warning'
                     }
                   >
                     {task.priority === 'HIGH' || task.priority === 'URGENT' ? 'Cao' : 'Trung bình'}

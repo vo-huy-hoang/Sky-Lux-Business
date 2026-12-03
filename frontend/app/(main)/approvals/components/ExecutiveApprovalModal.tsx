@@ -37,7 +37,6 @@ import { workflowService } from '@/services/workflow.service';
 import { queryKeys } from '@/lib/query-keys';
 import { formatCurrency } from '@/lib/financial-calculations';
 import { valuateEstimate } from '@/lib/estimate-valuation';
-import { themeTokens } from '@/lib/theme/tokens.config';
 
 const { Text, Title } = Typography;
 const { TextArea } = Input;
@@ -219,7 +218,7 @@ export function ExecutiveApprovalModal({
       width={780}
       title={
         <div className="flex items-center gap-2 pr-6">
-          <CheckCircleOutlined className="text-xl text-[var(--ceo-primary-700)]" />
+          <CheckCircleOutlined className="text-xl text-[var(--color-primary-700)]" />
           <div>
             <div className="text-base font-bold text-[var(--color-text)] leading-tight">
               Phê duyệt nhanh hồ sơ tour
@@ -267,7 +266,7 @@ export function ExecutiveApprovalModal({
                   <Link
                     href={`/dossiers/${estimate?.dossierId}`}
                     target="_blank"
-                    className="text-xs font-medium text-[var(--ceo-primary-700)] hover:underline flex items-center gap-1"
+                    className="text-xs font-medium text-[var(--color-primary-700)] hover:underline flex items-center gap-1"
                   >
                     Mở trang chi tiết đầy đủ <EyeOutlined />
                   </Link>

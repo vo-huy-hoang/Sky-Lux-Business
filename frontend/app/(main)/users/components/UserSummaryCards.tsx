@@ -31,48 +31,48 @@ export default function UserSummaryCards({
     {
       label: 'CEO doanh nghiệp',
       value: totalUsers,
-      tone: 'bg-[var(--ceo-purple-soft)] text-[var(--ceo-purple)]',
+      tone: 'bg-[var(--color-purple-soft)] text-[var(--color-purple)]',
     },
     {
       label: 'Đang hoạt động',
       value: activeUsers,
-      tone: 'bg-[var(--ceo-primary-soft)] text-[var(--ceo-primary-600)]',
+      tone: 'bg-[var(--color-primary-soft)] text-[var(--color-primary-600)]',
     },
     {
       label: 'Tài khoản tạm khóa',
       value: lockedUsers,
-      tone: 'bg-[var(--ceo-danger-soft)] text-[var(--ceo-danger)]',
+      tone: 'bg-[var(--color-danger-soft)] text-[var(--color-danger)]',
     },
   ] : [
     {
       label: 'Tổng người dùng',
       value: totalUsers,
-      tone: 'bg-[var(--ceo-primary-soft)] text-[var(--ceo-primary-600)]',
+      tone: 'bg-[var(--color-primary-soft)] text-[var(--color-primary-600)]',
     },
     {
       label: 'Đang hoạt động',
       value: activeUsers,
-      tone: 'bg-[var(--ceo-primary-soft)] text-[var(--ceo-primary-600)]',
+      tone: 'bg-[var(--color-primary-soft)] text-[var(--color-primary-600)]',
     },
     {
       label: 'Sales',
       value: salesUsers,
-      tone: 'bg-[var(--ceo-info-soft)] text-[var(--ceo-info)]',
+      tone: 'bg-[var(--color-info-soft)] text-[var(--color-info)]',
     },
     {
       label: 'Điều hành',
       value: operatorUsers,
-      tone: 'bg-[var(--ceo-gold-soft)] text-[var(--ceo-gold-strong)]',
+      tone: 'bg-[var(--color-gold-soft)] text-[var(--color-gold-strong)]',
     },
     {
       label: 'CEO/Admin',
       value: ceoAdminUsers,
-      tone: 'bg-[var(--ceo-purple-soft)] text-[var(--ceo-purple)]',
+      tone: 'bg-[var(--color-purple-soft)] text-[var(--color-purple)]',
     },
     {
       label: 'Tài khoản tạm khóa',
       value: lockedUsers,
-      tone: 'bg-[var(--ceo-danger-soft)] text-[var(--ceo-danger)]',
+      tone: 'bg-[var(--color-danger-soft)] text-[var(--color-danger)]',
     },
   ];
 
@@ -86,7 +86,7 @@ export default function UserSummaryCards({
                 <TeamOutlined />
               </span>
               <div>
-                <Text className="text-xs text-[var(--ceo-text-muted)]">
+                <Text className="text-xs text-[var(--color-text-muted)]">
                   {metric.label}
                 </Text>
                 <div className="text-[25px] font-bold">

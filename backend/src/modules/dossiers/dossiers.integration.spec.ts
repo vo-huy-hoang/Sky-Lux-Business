@@ -9,7 +9,7 @@ import { Comment } from './entities/comment.entity';
 import { Customer } from '../customers/entities/customer.entity';
 import { User } from '../users/entities/user.entity';
 import { Estimate } from '../estimates/entities/estimate.entity';
-import { Payment } from '../payments/entities/payment.entity';
+import { Payment } from './entities/payment.entity';
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { UpdateDossierDto } from './dto/update-dossier.dto';
 import { CreateCommentDto } from './dto/create-comment.dto';

@@ -150,4 +150,15 @@ export interface QueryDossierParams {
   salesUserId?: string;
 }
 
-export type PaginatedDossiersResponse = PaginatedResponse<DossierItem>;
+export interface DossierSummaryMetrics {
+  total: number;
+  waiting: number;
+  approved: number;
+  needsChanges: number;
+}
+
+export type PaginatedDossiersResponse = PaginatedResponse<DossierItem> & {
+  meta: PaginatedResponse<DossierItem>['meta'] & {
+    summary?: DossierSummaryMetrics;
+  };
+};

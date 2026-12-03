@@ -42,8 +42,6 @@ export class DocumentsService {
     private readonly documentTypeRepository: Repository<DocumentType>,
     @InjectRepository(DocumentVersion)
     private readonly documentVersionRepository: Repository<DocumentVersion>,
-    @InjectRepository(Dossier)
-    private readonly dossierRepository: Repository<Dossier>,
     @InjectRepository(Estimate)
     private readonly estimateRepository: Repository<Estimate>,
     private readonly storageService: StorageService,

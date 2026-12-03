@@ -168,7 +168,6 @@ describe('CustomersService', () => {
       expect(result.data[0]).toEqual(
         expect.objectContaining({
           id: 'cust-1',
-          customerIds: ['cust-1'],
           dossierCount: 5,
         }),
       );
