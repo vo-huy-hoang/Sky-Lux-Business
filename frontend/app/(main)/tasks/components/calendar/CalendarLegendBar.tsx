@@ -14,10 +14,17 @@ export default function CalendarLegendBar() {
         {Object.values(SEGMENT_CONFIGS).map((seg) => (
           <div key={seg.key} className="flex items-center gap-2">
             <span
-              className="h-3.5 w-7 rounded-xs shadow-2xs border border-black/10"
-              style={{ backgroundColor: seg.primaryColor }}
+              className="h-3.5 w-7 rounded-xs border"
+              style={{
+                backgroundColor: seg.bgTint,
+                borderColor: seg.borderColor,
+                borderLeftColor: seg.accentBorder,
+                borderLeftWidth: '3.5px',
+              }}
             />
-            <span className="font-medium text-slate-700">{seg.label}</span>
+            <span className="font-medium" style={{ color: seg.textColor }}>
+              {seg.label}
+            </span>
           </div>
         ))}
       </div>

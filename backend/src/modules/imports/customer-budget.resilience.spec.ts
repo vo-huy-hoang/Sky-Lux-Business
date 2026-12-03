@@ -1001,6 +1001,8 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     expect(dossiers[0].customerName).toBe('Ms. Priya (SATGURU)');
     expect(dossiers[0].startDate).toBe('2026-12-11');
     expect(dossiers[0].endDate).toBe('2026-12-14');
+    expect(dossiers[0].salesUserId).toBe('sales-1');
+    expect(dossiers[0].createdBy).toBe('sales-1');
 
     const savedCostLines = savedEntities.get('EstimateCostLine') || [];
     expect(savedCostLines).toHaveLength(2);
@@ -1018,5 +1020,38 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
 
     // Existing Customer's non-empty phone, email, dateOfBirth, displayName must remain untouched
     expect(txUpdate).not.toHaveBeenCalled();
+  });
+
+  it('attributes newly created customer from customer-budget import to importing sales user', async () => {
+    sessionRepository.findOne.mockResolvedValue({
+      id: 'sess-new-sales-cust',
+      organizationId: 'org-1',
+      errorRows: 0,
+      uploadedBy: 'sales-owner-1',
+      fileName: 'new_client_budget.xlsx',
+    });
+    rowRepository.find.mockResolvedValue([
+      {
+        id: 'row-new-1',
+        sessionId: 'sess-new-sales-cust',
+        status: 'VALID',
+        normalizedData: {
+          name: 'Tour Mới Của Sales',
+          importFormat: CUSTOMER_BUDGET_FORMAT,
+          customerName: 'Khách Mới Tinh',
+          phone: '0981112233',
+          email: 'khachmoi@skylux.vn',
+          revenueLines: [],
+          costLines: [],
+        },
+      },
+    ]);
+
+    const result = await service.confirm('org-1', 'sess-new-sales-cust');
+    expect(result.importedRowsCount).toBe(1);
+
+    const createdCustomers = savedEntities.get('Customer') || [];
+    expect(createdCustomers).toHaveLength(1);
+    expect(createdCustomers[0].assignedSalesId).toBe('sales-owner-1');
   });
 });

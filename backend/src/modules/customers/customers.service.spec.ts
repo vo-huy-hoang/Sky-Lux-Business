@@ -20,6 +20,7 @@ import { QueryDossierDto } from '../dossiers/dto/query-dossier.dto';
 import { CustomerType } from '../../common/enums';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
+import { CustomerAccessPolicyService } from './customer-access-policy.service';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 
 describe('CustomersService', () => {
@@ -49,6 +50,7 @@ describe('CustomersService', () => {
     groupBy: jest.fn().mockReturnThis(),
     getManyAndCount: jest.fn(),
     getRawMany: jest.fn().mockResolvedValue([]),
+    getOne: jest.fn().mockResolvedValue(null),
   };
 
   const mockCustomerRepository = {
@@ -107,6 +109,7 @@ describe('CustomersService', () => {
           provide: DossierAccessPolicyService,
           useValue: mockDossierAccessPolicy,
         },
+        CustomerAccessPolicyService,
       ],
     }).compile();
 
@@ -204,6 +207,95 @@ describe('CustomersService', () => {
       expect(result.meta.total).toBe(2);
       expect(result.data[0].dossierCount).toBe(3);
       expect(result.data[1].dossierCount).toBe(0);
+    });
+
+    it('applies SALES visibility scope and scoped non-deleted dossier counts when SALES user is passed', async () => {
+      const salesUser = {
+        id: 'sales-a',
+        organizationId: 'org-uuid',
+        roles: ['SALES'],
+        permissions: ['customer.manage', 'dossier.view.own'],
+      } as CurrentUserPayload;
+
+      mockQueryBuilder.getManyAndCount.mockResolvedValue([
+        [{ ...mockCustomer, id: 'cust-shared' }],
+        1,
+      ]);
+      mockQueryBuilder.getRawMany.mockResolvedValue([
+        { customerId: 'cust-shared', count: '1' },
+      ]);
+
+      const result = await service.findAll(
+        'org-uuid',
+        { page: 1, limit: 20 },
+        salesUser,
+      );
+
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+        expect.stringContaining('customer.assignedSalesId = :scopedSalesUserId'),
+        { scopedSalesUserId: 'sales-a', scopedOrgId: 'org-uuid' },
+      );
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+        'dossier.deletedAt IS NULL',
+      );
+      expect(mockDossierAccessPolicy.applyVisibilityScope).toHaveBeenCalledWith(
+        mockQueryBuilder,
+        'dossier',
+        salesUser,
+      );
+      expect(result.data[0].dossierCount).toBe(1);
+    });
+
+    it('keeps organization-wide customer visibility without SALES restriction for OPERATOR / CEO_ADMIN', async () => {
+      const operatorUser = {
+        id: 'op-1',
+        organizationId: 'org-uuid',
+        roles: ['OPERATOR'],
+        permissions: ['customer.manage', 'dossier.view.all'],
+      } as CurrentUserPayload;
+
+      mockQueryBuilder.getManyAndCount.mockResolvedValue([[], 0]);
+
+      await service.findAll('org-uuid', { page: 1, limit: 20 }, operatorUser);
+
+      expect(mockQueryBuilder.andWhere).not.toHaveBeenCalledWith(
+        expect.stringContaining('scopedSalesUserId'),
+        expect.any(Object),
+      );
+    });
+
+    it('includes server-backed scoped meta.summary when query builder provides aggregate row', async () => {
+      const salesUser = {
+        id: 'sales-summary',
+        organizationId: 'org-uuid',
+        roles: ['SALES'],
+        permissions: ['customer.manage', 'dossier.view.own'],
+      } as CurrentUserPayload;
+
+      mockQueryBuilder.getManyAndCount.mockResolvedValue([[], 145]);
+      (mockQueryBuilder as any).getRawOne = jest.fn().mockResolvedValueOnce({
+        total: '145',
+        active: '140',
+        business: '45',
+        individual: '100',
+      });
+
+      try {
+        const result = await service.findAll(
+          'org-uuid',
+          { page: 1, limit: 10 },
+          salesUser,
+        );
+
+        expect(result.meta.summary).toEqual({
+          total: 145,
+          active: 140,
+          business: 45,
+          individual: 100,
+        });
+      } finally {
+        delete (mockQueryBuilder as any).getRawOne;
+      }
     });
   });
 
@@ -421,6 +513,10 @@ describe('CustomersService', () => {
       expect(mockDossierRepository.createQueryBuilder).toHaveBeenCalledWith(
         'dossier',
       );
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+        'dossier.customerId = :customerId',
+        { customerId: 'cust-uuid' },
+      );
       expect(result.data).toEqual([
         { id: 'dossier-uuid', code: 'DOS001', name: 'Tour Han Quoc', totalRevenue: 0 },
       ]);
@@ -523,7 +619,10 @@ describe('CustomersService', () => {
     });
 
     it('applies visibility scoping and sanitizes assigned users with toPublicUser', async () => {
-      mockCustomerRepository.findOne.mockResolvedValue(mockCustomer);
+      mockCustomerRepository.findOne.mockResolvedValue({
+        ...mockCustomer,
+        assignedSalesId: 'user-1',
+      });
       const mockDossierWithSensitive = {
         id: 'dossier-sens',
         code: 'DOS-SENS',
@@ -569,6 +668,105 @@ describe('CustomersService', () => {
       expect((result.data[0].salesUser as any).passwordHash).toBeUndefined();
       expect((result.data[0].operatorUser as any).passwordHash).toBeUndefined();
       expect(result.data[0].salesUser?.fullName).toBe('Sales One');
+    });
+  });
+
+  describe('anti-IDOR enforcement via CustomerAccessPolicy', () => {
+    const salesA = {
+      id: 'sales-a',
+      organizationId: 'org-uuid',
+      roles: ['SALES'],
+      permissions: ['customer.manage', 'dossier.view.own'],
+    } as CurrentUserPayload;
+
+    const operatorUser = {
+      id: 'op-1',
+      organizationId: 'org-uuid',
+      roles: ['OPERATOR'],
+      permissions: ['customer.manage', 'dossier.view.all'],
+    } as CurrentUserPayload;
+
+    const salesBCustomer = {
+      id: 'cust-b',
+      code: 'KH-B',
+      displayName: 'Customer B',
+      organizationId: 'org-uuid',
+      assignedSalesId: 'sales-b',
+      contacts: [],
+    } as unknown as Customer;
+
+    it('rejects SALES_A on findOne, update, createContact, updateContact, removeContact, and findCustomerDossiers for SALES_B customer with NotFoundException', async () => {
+      mockCustomerRepository.findOne.mockResolvedValue(salesBCustomer);
+      mockQueryBuilder.getOne.mockResolvedValue(null);
+
+      await expect(
+        service.findOne('org-uuid', 'cust-b', salesA),
+      ).rejects.toThrow(NotFoundException);
+
+      await expect(
+        service.update('org-uuid', 'cust-b', { displayName: 'Hijacked' }, salesA),
+      ).rejects.toThrow(NotFoundException);
+      expect(mockCustomerRepository.save).not.toHaveBeenCalled();
+
+      await expect(
+        service.createContact('org-uuid', 'cust-b', { name: 'Spy' }, salesA),
+      ).rejects.toThrow(NotFoundException);
+      expect(mockContactRepository.save).not.toHaveBeenCalled();
+
+      await expect(
+        service.updateContact(
+          'org-uuid',
+          'cust-b',
+          'contact-1',
+          { name: 'Spy' },
+          salesA,
+        ),
+      ).rejects.toThrow(NotFoundException);
+      expect(mockContactRepository.findOne).not.toHaveBeenCalled();
+
+      await expect(
+        service.removeContact('org-uuid', 'cust-b', 'contact-1', salesA),
+      ).rejects.toThrow(NotFoundException);
+      expect(mockContactRepository.findOne).not.toHaveBeenCalled();
+
+      await expect(
+        service.findCustomerDossiers(
+          'org-uuid',
+          'cust-b',
+          { page: 1, limit: 20 },
+          salesA,
+        ),
+      ).rejects.toThrow(NotFoundException);
+      expect(mockQueryBuilder.getManyAndCount).not.toHaveBeenCalled();
+    });
+
+    it('allows OPERATOR and authorized SALES owner across read and contact mutations', async () => {
+      mockCustomerRepository.findOne.mockResolvedValue(salesBCustomer);
+      mockContactRepository.findOne.mockResolvedValue({
+        id: 'contact-1',
+        customerId: 'cust-b',
+        organizationId: 'org-uuid',
+        name: 'Contact 1',
+        isPrimary: false,
+      });
+      mockContactRepository.save.mockImplementation((c) => Promise.resolve(c));
+
+      const fetched = await service.findOne('org-uuid', 'cust-b', operatorUser);
+      expect(fetched.id).toBe('cust-b');
+
+      const updatedContact = await service.updateContact(
+        'org-uuid',
+        'cust-b',
+        'contact-1',
+        { name: 'Updated by Op' },
+        operatorUser,
+      );
+      expect(updatedContact.data.name).toBe('Updated by Op');
+
+      // SALES_A accessing shared customer via active dossier
+      mockQueryBuilder.getOne.mockResolvedValueOnce({ id: 'dos-shared' });
+      const sharedFetched = await service.findOne('org-uuid', 'cust-b', salesA);
+      expect(sharedFetched.id).toBe('cust-b');
     });
   });
 });
