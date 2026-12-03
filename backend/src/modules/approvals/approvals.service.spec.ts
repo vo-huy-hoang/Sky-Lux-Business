@@ -32,6 +32,45 @@ describe('ApprovalsService (folded into DossierLifecycle)', () => {
     expect(service).toBeDefined();
   });
 
+  it('delegates findAll with CurrentUserPayload directly to DossierLifecycleService (DossierWorkflowService)', async () => {
+    const user = {
+      id: 'sales-a',
+      organizationId: 'org-1',
+      employeeCode: 'SL-001',
+      fullName: 'Sales A',
+      email: 'sales-a@skylux.com',
+      roles: ['SALES'],
+      permissions: ['dossier.view.own', 'approval.view'],
+    };
+    const result = await service.findAll(user, {
+      page: 1,
+      pageSize: 20,
+    });
+    expect(mockWorkflowService.findAllApprovals).toHaveBeenCalledWith(user, {
+      page: 1,
+      pageSize: 20,
+    });
+    expect(result.data).toHaveLength(1);
+  });
+
+  it('delegates findOne with CurrentUserPayload directly to DossierLifecycleService (DossierWorkflowService)', async () => {
+    const user = {
+      id: 'sales-a',
+      organizationId: 'org-1',
+      employeeCode: 'SL-001',
+      fullName: 'Sales A',
+      email: 'sales-a@skylux.com',
+      roles: ['SALES'],
+      permissions: ['dossier.view.own', 'approval.view'],
+    };
+    const result = await service.findOne(user, 'appr-1');
+    expect(mockWorkflowService.findOneApproval).toHaveBeenCalledWith(
+      user,
+      'appr-1',
+    );
+    expect((result as any).id || (result as any).data?.id).toBe('appr-1');
+  });
+
   it('delegates findAll directly to DossierLifecycleService (DossierWorkflowService)', async () => {
     const result = await service.findAll('org-1', 'user-1', {
       page: 1,

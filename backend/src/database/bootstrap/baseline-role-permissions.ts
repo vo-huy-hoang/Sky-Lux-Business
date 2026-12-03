@@ -7,7 +7,6 @@ export const BASELINE_ROLE_PERMISSIONS: Record<string, string[]> = {
   SALES: [
     'dashboard.sales',
     'dossier.view.own',
-    'dossier.view.team',
     'dossier.create',
     'dossier.update',
     'dossier.submit',
@@ -25,7 +24,6 @@ export const BASELINE_ROLE_PERMISSIONS: Record<string, string[]> = {
     'kpi.manage',
     'kpi.view',
     'document.view',
-    'approval.view',
     'department.view',
     'report.view',
   ],

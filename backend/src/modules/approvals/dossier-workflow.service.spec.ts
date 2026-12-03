@@ -1,5 +1,6 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import {
+  Brackets,
   DataSource,
   EntityManager,
   OptimisticLockVersionMismatchError,
@@ -902,6 +903,418 @@ describe('DossierWorkflowService', () => {
         buildLockHarness(crossDeptRepo, {
           status: EstimateStatus.SUBMITTED,
         }).startReview(teamOperator, dossier.id, {}),
+      ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('Approvals Visibility Scoping via DossierAccessPolicy', () => {
+    const orgId = 'org-1';
+    const salesA: CurrentUserPayload = {
+      id: 'sales-a',
+      organizationId: orgId,
+      employeeCode: 'SL-A',
+      fullName: 'Sales A',
+      email: 'sales-a@skylux.com',
+      roles: ['SALES'],
+      permissions: ['dossier.view.own', 'approval.view'],
+    };
+    const salesB: CurrentUserPayload = {
+      id: 'sales-b',
+      organizationId: orgId,
+      employeeCode: 'SL-B',
+      fullName: 'Sales B',
+      email: 'sales-b@skylux.com',
+      roles: ['SALES'],
+      permissions: ['dossier.view.own', 'approval.view'],
+    };
+    const operatorUser: CurrentUserPayload = {
+      id: 'operator-1',
+      organizationId: orgId,
+      employeeCode: 'OP-1',
+      fullName: 'Operator One',
+      email: 'operator@skylux.com',
+      roles: ['OPERATOR'],
+      permissions: ['dossier.view.all', 'approval.view'],
+    };
+    const ceoAdmin: CurrentUserPayload = {
+      id: 'ceo-1',
+      organizationId: orgId,
+      employeeCode: 'CEO-1',
+      fullName: 'CEO Admin',
+      email: 'ceo@skylux.com',
+      roles: ['CEO_ADMIN'],
+      permissions: ['*'],
+    };
+
+    const records: ApprovalRequest[] = [
+      {
+        id: 'appr-sales-a-unassigned',
+        organizationId: orgId,
+        dossierId: 'dossier-a',
+        estimateId: 'est-a',
+        stepNo: 1,
+        stepCode: 'OPERATOR_REVIEW',
+        reviewerUserId: undefined,
+        status: ApprovalStatus.PENDING,
+        requestedAt: new Date('2026-12-01T10:00:00Z'),
+        dossier: {
+          id: 'dossier-a',
+          organizationId: orgId,
+          code: 'HS-A',
+          name: 'Dossier A',
+          salesUserId: salesA.id,
+          createdBy: salesA.id,
+        } as Dossier,
+      } as ApprovalRequest,
+      {
+        id: 'appr-sales-b-unassigned',
+        organizationId: orgId,
+        dossierId: 'dossier-b',
+        estimateId: 'est-b',
+        stepNo: 1,
+        stepCode: 'OPERATOR_REVIEW',
+        reviewerUserId: undefined,
+        status: ApprovalStatus.PENDING,
+        requestedAt: new Date('2026-12-01T11:00:00Z'),
+        dossier: {
+          id: 'dossier-b',
+          organizationId: orgId,
+          code: 'HS-B',
+          name: 'Dossier B',
+          salesUserId: salesB.id,
+          createdBy: salesB.id,
+        } as Dossier,
+      } as ApprovalRequest,
+      {
+        id: 'appr-assigned-to-sales-b',
+        organizationId: orgId,
+        dossierId: 'dossier-a',
+        estimateId: 'est-a-2',
+        stepNo: 2,
+        stepCode: 'PEER_REVIEW',
+        reviewerUserId: salesB.id,
+        status: ApprovalStatus.PENDING,
+        requestedAt: new Date('2026-12-01T12:00:00Z'),
+        dossier: {
+          id: 'dossier-a',
+          organizationId: orgId,
+          code: 'HS-A',
+          name: 'Dossier A',
+          salesUserId: salesA.id,
+          createdBy: salesA.id,
+        } as Dossier,
+      } as ApprovalRequest,
+      {
+        id: 'appr-assigned-to-operator',
+        organizationId: orgId,
+        dossierId: 'dossier-a',
+        estimateId: 'est-a-3',
+        stepNo: 1,
+        stepCode: 'OPERATOR_REVIEW',
+        reviewerUserId: operatorUser.id,
+        status: ApprovalStatus.APPROVED,
+        requestedAt: new Date('2026-12-01T09:00:00Z'),
+        dossier: {
+          id: 'dossier-a',
+          organizationId: orgId,
+          code: 'HS-A',
+          name: 'Dossier A',
+          salesUserId: salesA.id,
+          createdBy: salesA.id,
+        } as Dossier,
+      } as ApprovalRequest,
+      {
+        id: 'appr-other-org',
+        organizationId: 'org-2',
+        dossierId: 'dossier-other-org',
+        estimateId: 'est-other',
+        stepNo: 1,
+        stepCode: 'OPERATOR_REVIEW',
+        reviewerUserId: undefined,
+        status: ApprovalStatus.PENDING,
+        requestedAt: new Date('2026-12-01T13:00:00Z'),
+        dossier: {
+          id: 'dossier-other-org',
+          organizationId: 'org-2',
+          code: 'HS-OTHER',
+          name: 'Other Org',
+          salesUserId: salesB.id,
+          createdBy: salesB.id,
+        } as Dossier,
+      } as ApprovalRequest,
+    ];
+
+    function evalSqlCondition(
+      clause: string,
+      params: Record<string, any>,
+      row: ApprovalRequest,
+    ): boolean {
+      const normalized = clause.trim();
+      if (normalized === '1 = 0') return false;
+      if (normalized === 'approval.id = :id') return row.id === params.id;
+      if (normalized === 'approval.organizationId = :organizationId') {
+        return row.organizationId === params.organizationId;
+      }
+      if (normalized === 'approval.status = :status') {
+        return row.status === params.status;
+      }
+      if (normalized === 'approval.reviewerUserId IS NULL') {
+        return row.reviewerUserId == null;
+      }
+      if (
+        normalized === 'approval.reviewerUserId = :reviewerUserId' ||
+        normalized === 'approval.reviewerUserId = :approvalReviewerUserId'
+      ) {
+        const expected =
+          params.reviewerUserId ?? params.approvalReviewerUserId;
+        return row.reviewerUserId === expected;
+      }
+      if (
+        normalized ===
+        '(approval.reviewerUserId = :userId OR approval.reviewerUserId IS NULL)'
+      ) {
+        return (
+          row.reviewerUserId === params.userId || row.reviewerUserId == null
+        );
+      }
+      if (normalized.includes('dossier.salesUserId = :userId')) {
+        return (
+          row.dossier?.salesUserId === params.userId ||
+          row.dossier?.operatorUserId === params.userId ||
+          row.dossier?.createdBy === params.userId
+        );
+      }
+      if (normalized.includes('.departmentId = :departmentId')) {
+        return (
+          row.dossier?.salesUser?.departmentId === params.departmentId ||
+          row.dossier?.operatorUser?.departmentId === params.departmentId
+        );
+      }
+      throw new Error(`Unhandled SQL clause in test harness: ${clause}`);
+    }
+
+    type Predicate = (row: ApprovalRequest) => boolean;
+
+    function createWhereExpr() {
+      const steps: Array<{ op: 'AND' | 'OR'; fn: Predicate }> = [];
+      const builder: any = {
+        where(expr: string | Brackets, params: Record<string, any> = {}) {
+          steps.length = 0;
+          steps.push({ op: 'AND', fn: toPredicate(expr, params) });
+          return builder;
+        },
+        andWhere(expr: string | Brackets, params: Record<string, any> = {}) {
+          steps.push({ op: 'AND', fn: toPredicate(expr, params) });
+          return builder;
+        },
+        orWhere(expr: string | Brackets, params: Record<string, any> = {}) {
+          steps.push({ op: 'OR', fn: toPredicate(expr, params) });
+          return builder;
+        },
+        evaluate(row: ApprovalRequest): boolean {
+          if (steps.length === 0) return true;
+          let acc = steps[0].fn(row);
+          for (let i = 1; i < steps.length; i++) {
+            if (steps[i].op === 'AND') acc = acc && steps[i].fn(row);
+            else acc = acc || steps[i].fn(row);
+          }
+          return acc;
+        },
+      };
+      return builder;
+    }
+
+    function toPredicate(
+      expr: string | Brackets,
+      params: Record<string, any>,
+    ): Predicate {
+      if (expr instanceof Brackets) {
+        const sub = createWhereExpr();
+        expr.whereFactory(sub);
+        return (row) => sub.evaluate(row);
+      }
+      return (row) => evalSqlCondition(expr, params, row);
+    }
+
+    function createApprovalReadService(withPolicy = true) {
+      const approvalRepo = {
+        createQueryBuilder: jest.fn(() => {
+          const whereExpr = createWhereExpr();
+          let skipCount = 0;
+          let takeCount = 100;
+          const qb: any = {
+            leftJoin: jest.fn().mockReturnThis(),
+            leftJoinAndSelect: jest.fn().mockReturnThis(),
+            where: jest.fn((expr, params) => {
+              whereExpr.where(expr, params);
+              return qb;
+            }),
+            andWhere: jest.fn((expr, params) => {
+              whereExpr.andWhere(expr, params);
+              return qb;
+            }),
+            orWhere: jest.fn((expr, params) => {
+              whereExpr.orWhere(expr, params);
+              return qb;
+            }),
+            orderBy: jest.fn().mockReturnThis(),
+            skip: jest.fn((n: number) => {
+              skipCount = n;
+              return qb;
+            }),
+            take: jest.fn((n: number) => {
+              takeCount = n;
+              return qb;
+            }),
+            getManyAndCount: jest.fn(async () => {
+              const matched = records
+                .filter((row) => whereExpr.evaluate(row))
+                .sort(
+                  (a, b) => b.requestedAt.getTime() - a.requestedAt.getTime(),
+                );
+              return [
+                matched.slice(skipCount, skipCount + takeCount),
+                matched.length,
+              ];
+            }),
+            getOne: jest.fn(async () => {
+              return records.find((row) => whereExpr.evaluate(row)) ?? null;
+            }),
+          };
+          return qb;
+        }),
+      };
+
+      const dataSource = {
+        getRepository: jest.fn((entity) => {
+          if (entity === ApprovalRequest) return approvalRepo;
+          return createMockRepository();
+        }),
+      } as unknown as DataSource;
+
+      const accessPolicy = withPolicy
+        ? new DossierAccessPolicyService({} as any)
+        : undefined;
+
+      return new DossierWorkflowService(
+        dataSource,
+        { record: jest.fn().mockResolvedValue(undefined) } as any,
+        accessPolicy,
+      );
+    }
+
+    it('hides SALES_A unassigned (reviewerUserId IS NULL) approval requests from SALES_B in findAllApprovals', async () => {
+      const service = createApprovalReadService();
+
+      const resB = await service.findAllApprovals(salesB, {
+        page: 1,
+        pageSize: 20,
+      });
+      expect(resB.data.map((d) => d.id)).toEqual([
+        'appr-assigned-to-sales-b',
+        'appr-sales-b-unassigned',
+      ]);
+      expect(resB.meta.total).toBe(2);
+
+      const resA = await service.findAllApprovals(salesA, {
+        page: 1,
+        pageSize: 20,
+      });
+      expect(resA.data.map((d) => d.id)).toEqual(['appr-sales-a-unassigned']);
+      expect(resA.meta.total).toBe(1);
+    });
+
+    it('allows OPERATOR and CEO_ADMIN to see all organization approval requests including reviewerUserId IS NULL', async () => {
+      const service = createApprovalReadService();
+
+      const opRes = await service.findAllApprovals(operatorUser, {
+        page: 1,
+        pageSize: 20,
+      });
+      expect(opRes.data.map((d) => d.id)).toEqual([
+        'appr-assigned-to-sales-b',
+        'appr-sales-b-unassigned',
+        'appr-sales-a-unassigned',
+        'appr-assigned-to-operator',
+      ]);
+      expect(opRes.meta.total).toBe(4);
+
+      const ceoRes = await service.findAllApprovals(ceoAdmin, {
+        page: 1,
+        pageSize: 20,
+      });
+      expect(ceoRes.data.map((d) => d.id)).toEqual([
+        'appr-assigned-to-sales-b',
+        'appr-sales-b-unassigned',
+        'appr-sales-a-unassigned',
+        'appr-assigned-to-operator',
+      ]);
+      expect(ceoRes.meta.total).toBe(4);
+    });
+
+    it('throws NotFoundException when SALES_B calls findOneApproval on SALES_A unassigned request, while allowing SALES_A, OPERATOR, and CEO_ADMIN', async () => {
+      const service = createApprovalReadService();
+
+      await expect(
+        service.findOneApproval(salesB, 'appr-sales-a-unassigned'),
+      ).rejects.toThrow(NotFoundException);
+
+      await expect(
+        service.findOneApproval(salesB, 'appr-sales-b-unassigned'),
+      ).resolves.toMatchObject({ data: { id: 'appr-sales-b-unassigned' } });
+
+      await expect(
+        service.findOneApproval(salesB, 'appr-assigned-to-sales-b'),
+      ).resolves.toMatchObject({ data: { id: 'appr-assigned-to-sales-b' } });
+
+      await expect(
+        service.findOneApproval(salesA, 'appr-sales-a-unassigned'),
+      ).resolves.toMatchObject({ data: { id: 'appr-sales-a-unassigned' } });
+
+      await expect(
+        service.findOneApproval(operatorUser, 'appr-sales-a-unassigned'),
+      ).resolves.toMatchObject({ data: { id: 'appr-sales-a-unassigned' } });
+
+      await expect(
+        service.findOneApproval(ceoAdmin, 'appr-sales-a-unassigned'),
+      ).resolves.toMatchObject({ data: { id: 'appr-sales-a-unassigned' } });
+    });
+
+    it('fails closed for reviewer with approval.view only (no dossier.view.*) and when policy service is absent', async () => {
+      const reviewerOnly: CurrentUserPayload = {
+        id: salesB.id,
+        organizationId: orgId,
+        employeeCode: 'REV-1',
+        fullName: 'Reviewer Only',
+        email: 'reviewer@skylux.com',
+        roles: ['SALES'],
+        permissions: ['approval.view'],
+      };
+
+      const serviceWithPolicy = createApprovalReadService(true);
+      const resPolicy = await serviceWithPolicy.findAllApprovals(reviewerOnly, {
+        page: 1,
+        pageSize: 20,
+      });
+      expect(resPolicy.data.map((d) => d.id)).toEqual([
+        'appr-assigned-to-sales-b',
+      ]);
+
+      await expect(
+        serviceWithPolicy.findOneApproval(
+          reviewerOnly,
+          'appr-sales-b-unassigned',
+        ),
+      ).rejects.toThrow(NotFoundException);
+
+      const serviceWithoutPolicy = createApprovalReadService(false);
+      const resNoPolicy = await serviceWithoutPolicy.findAllApprovals(salesA, {
+        page: 1,
+        pageSize: 20,
+      });
+      expect(resNoPolicy.data).toEqual([]);
+      await expect(
+        serviceWithoutPolicy.findOneApproval(salesA, 'appr-sales-a-unassigned'),
       ).rejects.toThrow(NotFoundException);
     });
   });

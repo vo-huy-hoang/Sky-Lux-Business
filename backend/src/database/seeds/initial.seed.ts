@@ -196,7 +196,6 @@ export async function runInitialSeed(dataSource: DataSource) {
       codes: [
         'dashboard.sales',
         'dossier.view.own',
-        'dossier.view.team',
         'dossier.create',
         'dossier.update',
         'dossier.submit',
@@ -214,7 +213,6 @@ export async function runInitialSeed(dataSource: DataSource) {
         'kpi.manage',
         'kpi.view',
         'document.view',
-        'approval.view',
         'department.view',
         'report.view',
       ],
