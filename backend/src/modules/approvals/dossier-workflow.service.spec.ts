@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import {
   DataSource,
   EntityManager,
@@ -14,6 +14,7 @@ import { Dossier } from '../dossiers/entities/dossier.entity';
 import { Estimate } from '../estimates/entities/estimate.entity';
 import { ApprovalRequest } from './entities/approval-request.entity';
 import { DossierWorkflowService } from './dossier-workflow.service';
+import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
 
 describe('DossierWorkflowService', () => {
   const user = {
@@ -101,6 +102,7 @@ describe('DossierWorkflowService', () => {
     const dossierAccessPolicy = {
       canViewDossier: jest.fn().mockReturnValue(true),
       assertCanViewDossierEntity: jest.fn((u, d) => d),
+      assertCanViewLockedDossier: jest.fn(async (_u, _r, d) => d),
       assertCanView: jest.fn().mockImplementation(async (u, id) => ({
         id,
         organizationId: u.organizationId,
@@ -708,6 +710,198 @@ describe('DossierWorkflowService', () => {
       await expect(
         service.approve(operator, dossier.id, {}),
       ).rejects.toThrow(ConflictException);
+    });
+  });
+
+  describe('PostgreSQL pessimistic_write + outer-join regression guard', () => {
+    function buildLockHarness(
+      dossierRepository: Record<string, any>,
+      estimateOverride: Partial<Estimate> = {},
+    ) {
+      const estimateRepository = {
+        createQueryBuilder: jest.fn(() => ({
+          setLock: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          orderBy: jest.fn().mockReturnThis(),
+          getOne: jest.fn().mockResolvedValue({ ...estimate, ...estimateOverride }),
+        })),
+        save: jest.fn(async (v: any) => v),
+      };
+      const manager = {
+        getRepository: jest.fn((entity) => {
+          if (entity === Dossier) return dossierRepository;
+          if (entity === Estimate) return estimateRepository;
+          return {
+            create: jest.fn((v: any) => v),
+            save: jest.fn(async (v: any) => v),
+            findOne: jest.fn(),
+          };
+        }),
+      } as unknown as EntityManager;
+      const dataSource = {
+        transaction: jest.fn((cb: any) => cb(manager)),
+        getRepository: jest.fn(),
+      } as unknown as DataSource;
+      const accessPolicy = new DossierAccessPolicyService(dossierRepository as any);
+      return new DossierWorkflowService(
+        dataSource,
+        { record: jest.fn().mockResolvedValue(undefined) } as any,
+        accessPolicy,
+      );
+    }
+
+    it('submits a DRAFT dossier without combining un-scoped FOR UPDATE with outer joins (PostgreSQL 0A000)', async () => {
+      let lockedAllTables = false;
+      let usedOuterJoin = false;
+      const findOne = jest.fn();
+      const dossierRepository = {
+        findOne,
+        save: jest.fn(async (v: any) => v),
+        createQueryBuilder: jest.fn(() => {
+          const qb: any = {
+            setLock: jest.fn((_mode: string, _onLocked?: any, lockTables?: string[]) => {
+              if (!lockTables || lockTables.length === 0) {
+                lockedAllTables = true;
+              }
+              return qb;
+            }),
+            leftJoinAndSelect: jest.fn(() => {
+              usedOuterJoin = true;
+              return qb;
+            }),
+            leftJoin: jest.fn(() => {
+              usedOuterJoin = true;
+              return qb;
+            }),
+            where: jest.fn().mockReturnThis(),
+            andWhere: jest.fn().mockReturnThis(),
+            getOne: jest.fn(async () => {
+              if (lockedAllTables && usedOuterJoin) {
+                throw new Error(
+                  'FOR UPDATE cannot be applied to the nullable side of an outer join',
+                );
+              }
+              return { ...dossier, status: DossierStatus.DRAFT };
+            }),
+          };
+          return qb;
+        }),
+      };
+
+      const service = buildLockHarness(dossierRepository);
+      const result = await service.submit(user, dossier.id, {});
+      expect(result.data.status).toBe(DossierStatus.SUBMITTED);
+      expect(usedOuterJoin).toBe(false);
+      expect(findOne).not.toHaveBeenCalled();
+    });
+
+    it('loads team relations separately for dossier.view.team (salesUser, partial operatorUser, and denies cross-department)', async () => {
+      const teamOperator: CurrentUserPayload = {
+        ...user,
+        id: 'team-op-1',
+        departmentId: 'dept-1',
+        roles: ['OPERATOR'],
+        permissions: ['dossier.update', 'dossier.view.team'],
+      };
+
+      const createLockedRepo = (
+        lockedDossier: Record<string, any>,
+        hydratedDossier: Record<string, any>,
+      ) => ({
+        findOne: jest.fn().mockResolvedValue(hydratedDossier),
+        save: jest.fn(async (v: any) => v),
+        createQueryBuilder: jest.fn(() => ({
+          setLock: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          getOne: jest.fn().mockResolvedValue(lockedDossier),
+        })),
+      });
+
+      // 1. Matches via salesUser.departmentId
+      const salesRepo = createLockedRepo(
+        {
+          ...dossier,
+          salesUserId: 'teammate-sales',
+          createdBy: 'teammate-sales',
+          status: DossierStatus.SUBMITTED,
+        },
+        {
+          ...dossier,
+          salesUser: {
+            id: 'teammate-sales',
+            organizationId: user.organizationId,
+            departmentId: 'dept-1',
+          },
+        },
+      );
+      const salesMatch = await buildLockHarness(salesRepo, {
+        status: EstimateStatus.SUBMITTED,
+      }).startReview(teamOperator, dossier.id, {});
+      expect(salesMatch.data.status).toBe(DossierStatus.IN_REVIEW);
+      expect(salesRepo.findOne).toHaveBeenCalledWith({
+        where: { id: dossier.id, organizationId: user.organizationId },
+        relations: { salesUser: true, operatorUser: true },
+      });
+
+      // 2. Partial relation pre-populated (salesUser in other dept) still hydrates operatorUser
+      const operatorRepo = createLockedRepo(
+        {
+          ...dossier,
+          salesUserId: 'other-sales',
+          operatorUserId: 'team-op-1',
+          createdBy: 'other-sales',
+          salesUser: {
+            id: 'other-sales',
+            organizationId: user.organizationId,
+            departmentId: 'dept-other',
+          },
+          status: DossierStatus.IN_REVIEW,
+        },
+        {
+          ...dossier,
+          operatorUser: {
+            id: 'team-op-1',
+            organizationId: user.organizationId,
+            departmentId: 'dept-1',
+          },
+        },
+      );
+      const operatorMatch = await buildLockHarness(operatorRepo, {
+        status: EstimateStatus.IN_REVIEW,
+      }).approve(teamOperator, dossier.id, {});
+      expect(operatorMatch.data.status).toBe(DossierStatus.APPROVED);
+      expect(operatorRepo.findOne).toHaveBeenCalledTimes(1);
+
+      // 3. Cross-department user is denied with NotFoundException
+      const crossDeptRepo = createLockedRepo(
+        {
+          ...dossier,
+          salesUserId: 'other-sales',
+          operatorUserId: 'other-op',
+          createdBy: 'other-sales',
+          status: DossierStatus.SUBMITTED,
+        },
+        {
+          ...dossier,
+          salesUser: {
+            id: 'other-sales',
+            organizationId: user.organizationId,
+            departmentId: 'dept-other',
+          },
+          operatorUser: {
+            id: 'other-op',
+            organizationId: user.organizationId,
+            departmentId: 'dept-other',
+          },
+        },
+      );
+      await expect(
+        buildLockHarness(crossDeptRepo, {
+          status: EstimateStatus.SUBMITTED,
+        }).startReview(teamOperator, dossier.id, {}),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 });

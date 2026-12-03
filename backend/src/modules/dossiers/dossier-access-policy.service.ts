@@ -123,6 +123,48 @@ export class DossierAccessPolicyService {
     return this.assertCanViewDossierEntity(user, dossier, dossierId);
   }
 
+  /**
+   * Verifies access to an already-locked dossier without adding outer joins to the
+   * `FOR UPDATE` query, hydrating `salesUser`/`operatorUser` only when `dossier.view.team`
+   * requires a department lookup.
+   */
+  async assertCanViewLockedDossier(
+    user: CurrentUserPayload,
+    repository: Repository<Dossier>,
+    dossier: Dossier | null | undefined,
+    dossierId: string,
+  ): Promise<Dossier> {
+    if (this.canViewDossier(user, dossier)) {
+      return dossier!;
+    }
+
+    const needsTeamLookup =
+      Boolean(dossier) &&
+      Boolean(user.departmentId) &&
+      (user.permissions || []).includes('dossier.view.team') &&
+      !this.hasViewAllAccess(user) &&
+      ((Boolean(dossier!.salesUserId) && !dossier!.salesUser) ||
+        (Boolean(dossier!.operatorUserId) && !dossier!.operatorUser));
+
+    let accessSubject: DossierAccessSubject | null | undefined = dossier;
+    if (needsTeamLookup) {
+      const dossierWithUsers = await repository.findOne({
+        where: { id: dossierId, organizationId: user.organizationId },
+        relations: { salesUser: true, operatorUser: true },
+      });
+      if (dossierWithUsers) {
+        accessSubject = {
+          ...dossier!,
+          salesUser: dossier!.salesUser ?? dossierWithUsers.salesUser,
+          operatorUser: dossier!.operatorUser ?? dossierWithUsers.operatorUser,
+        };
+      }
+    }
+
+    this.assertCanViewDossierEntity(user, accessSubject, dossierId);
+    return dossier!;
+  }
+
   assertCanMutate<T extends DossierAccessSubject>(
     user: CurrentUserPayload,
     dossier: T | null | undefined,
