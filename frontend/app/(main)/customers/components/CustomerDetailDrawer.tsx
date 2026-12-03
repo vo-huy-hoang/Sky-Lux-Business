@@ -16,6 +16,7 @@ import {
   Empty,
 } from 'antd';
 import {
+  BankOutlined,
   UserOutlined,
   ContactsOutlined,
   FileTextOutlined,
@@ -32,6 +33,11 @@ import { CustomerItem, CustomerContact } from '@/types/customer';
 import { DossierItem } from '@/types/dossier';
 import { ContactModal } from './ContactModal';
 import { queryKeys } from '@/lib/query-keys';
+import {
+  getCustomerTypeLabel,
+  getCustomerTypeTagClassName,
+  isCorporateCustomerType,
+} from '@/lib/customer-classification';
 
 const { Text } = Typography;
 
@@ -243,9 +249,9 @@ export const CustomerDetailDrawer: React.FC<CustomerDetailDrawerProps> = ({
     <Drawer
       title={
         <Space>
-          <UserOutlined />
+          {isCorporateCustomerType(customer?.customerType) ? <BankOutlined /> : <UserOutlined />}
           <span>{customer?.displayName || 'Chi tiết khách hàng'}</span>
-          {customer?.code && <Tag color="blue">{customer.code}</Tag>}
+          {customer?.code && <Tag className="skylux-status-info">{customer.code}</Tag>}
         </Space>
       }
       placement="right"
@@ -278,14 +284,8 @@ export const CustomerDetailDrawer: React.FC<CustomerDetailDrawerProps> = ({
                     <Text strong>{customer.code}</Text>
                   </Descriptions.Item>
                   <Descriptions.Item label="Loại khách hàng">
-                    <Tag
-                      color={
-                        customer.customerType === 'BUSINESS' ? 'geekblue' : 'purple'
-                      }
-                    >
-                      {customer.customerType === 'BUSINESS'
-                        ? 'Doanh nghiệp'
-                        : 'Cá nhân'}
+                    <Tag className={getCustomerTypeTagClassName(customer.customerType)}>
+                      {getCustomerTypeLabel(customer.customerType)}
                     </Tag>
                   </Descriptions.Item>
                   <Descriptions.Item label="Tên khách hàng" span={2}>

@@ -46,6 +46,10 @@ import { useAuthStore } from '@/lib/stores/auth-store';
 import { useReportStore } from '@/lib/stores/report-store';
 import { reportTypeLabel, SavedReport } from '@/services/reports.service';
 import { FinancialReportingHubNav } from '@/components/reports/FinancialReportingHubNav';
+import {
+  getCustomerTypeLabel,
+  getCustomerTypeTagClassName,
+} from '@/lib/customer-classification';
 import type {
   ReportFormat,
   ReportQueryParams,
@@ -310,7 +314,18 @@ export default function ReportsPage() {
           dataIndex: 'customerName',
           render: (value: unknown) => value || '—',
         },
-        { title: 'Loại', dataIndex: 'customerType', render: statusLabel },
+        {
+          title: 'Loại',
+          dataIndex: 'customerType',
+          render: (value: unknown) => {
+            if (typeof value !== 'string' || !value.trim()) return '—';
+            return (
+              <Tag className={getCustomerTypeTagClassName(value)}>
+                {getCustomerTypeLabel(value)}
+              </Tag>
+            );
+          },
+        },
         { title: 'Số hồ sơ', dataIndex: 'dossierCount', ...right },
         {
           title: 'Doanh thu',

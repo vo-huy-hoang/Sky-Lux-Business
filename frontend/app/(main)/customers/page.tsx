@@ -9,6 +9,7 @@ import {
   Empty,
   Input,
   Popconfirm,
+  Result,
   Row,
   Select,
   Segmented,
@@ -33,7 +34,13 @@ import {
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { customersService } from '@/services/customers.service';
-import { CustomerItem, CustomerType } from '@/types/customer';
+import { CustomerItem, CustomerType, CustomerTypeGroup } from '@/types/customer';
+import {
+  CUSTOMER_TYPE_FILTER_OPTIONS,
+  getCustomerTypeLabel,
+  getCustomerTypeTagClassName,
+  isCorporateCustomerType,
+} from '@/lib/customer-classification';
 import { themeTokens } from '@/lib/theme/tokens.config';
 import { formatDateOnly } from '@/lib/formatters';
 import { queryKeys } from '@/lib/query-keys';
@@ -41,6 +48,11 @@ import { useAuthStore } from '@/lib/stores/auth-store';
 import { useRouter } from 'next/navigation';
 import { useDebounce } from '@/hooks/use-debounce';
 import { SupplierManagementContent } from '../suppliers/components/SupplierManagementContent';
+import {
+  extractSafeCustomerErrorMessage,
+  resolveCustomerDirectorySummary,
+  resolveCustomerDirectoryViewState,
+} from './directory-state';
 
 const { Text } = Typography;
 
@@ -74,43 +86,41 @@ export default function CustomersPage() {
   const [pageSize, setPageSize] = useState(10);
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 350);
-  const [customerType, setCustomerType] = useState<CustomerType | undefined>();
+  const [customerTypeGroup, setCustomerTypeGroup] = useState<CustomerTypeGroup | undefined>();
   const [status, setStatus] = useState<string | undefined>();
   const [activeDirectoryTab, setActiveDirectoryTab] = useState<'customers' | 'suppliers'>('customers');
 
-  const { data, isLoading, refetch } = useQuery({
-    queryKey: queryKeys.customers.list({
-      page,
-      limit: pageSize,
-      search: debouncedSearch || undefined,
-      customerType,
-      status,
-    }),
-    queryFn: ({ signal }) =>
-      customersService.getCustomers(
-        {
-          page,
-          limit: pageSize,
-          search: debouncedSearch || undefined,
-          customerType,
-          status,
-        },
-        { signal },
-      ),
+  const listParams = {
+    page,
+    limit: pageSize,
+    search: debouncedSearch || undefined,
+    customerTypeGroup,
+    status,
+  };
+
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
+    queryKey: queryKeys.customers.list(listParams),
+    queryFn: ({ signal }) => customersService.getCustomers(listParams, { signal }),
   });
 
   const serverSummary = data?.meta?.summary;
 
-  const { data: summaryData, isLoading: isLoadingSummaryFallback } = useQuery({
+  const {
+    data: summaryData,
+    isLoading: isLoadingSummaryFallback,
+    isError: isSummaryError,
+    refetch: refetchSummary,
+  } = useQuery({
     queryKey: queryKeys.customers.summary(),
     queryFn: ({ signal }) =>
       customersService.getCustomers({ page: 1, limit: 100 }, { signal }),
-    enabled: Boolean(data) && !serverSummary,
+    enabled: Boolean(data) && !serverSummary && !isError,
   });
 
   const isLoadingSummary =
-    isLoading ||
-    (Boolean(data) && !serverSummary && isLoadingSummaryFallback);
+    !isError &&
+    (isLoading ||
+      (Boolean(data) && !serverSummary && isLoadingSummaryFallback));
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => customersService.deleteCustomer(id),
@@ -128,18 +138,30 @@ export default function CustomersPage() {
     router.push(`/customers/${id}`);
   };
 
-  const summary = useMemo(() => {
-    if (serverSummary) {
-      return serverSummary;
-    }
-    const items = summaryData?.data || data?.data || [];
-    return {
-      total: summaryData?.meta?.total ?? data?.meta?.total ?? 0,
-      active: items.filter((item) => item.status === 'ACTIVE').length,
-      business: items.filter((item) => item.customerType === 'BUSINESS').length,
-      individual: items.filter((item) => item.customerType === 'INDIVIDUAL').length,
-    };
-  }, [serverSummary, summaryData, data]);
+  const customers = data?.data || [];
+
+  const viewState = resolveCustomerDirectoryViewState({
+    isLoading,
+    isError,
+    items: customers,
+  });
+
+  const errorMessage = useMemo(
+    () => (isError ? extractSafeCustomerErrorMessage(error) : ''),
+    [isError, error],
+  );
+
+  const summary = useMemo(
+    () =>
+      resolveCustomerDirectorySummary({
+        isError,
+        isSummaryError,
+        serverSummary,
+        summaryData,
+        data,
+      }),
+    [isError, isSummaryError, serverSummary, summaryData, data],
+  );
 
   const columns = [
     {
@@ -160,32 +182,35 @@ export default function CustomersPage() {
       title: 'Khách hàng',
       dataIndex: 'displayName',
       key: 'displayName',
-      render: (text: string, record: CustomerItem) => (
-        <div
-          onClick={() => handleViewDetail(record.id)}
-          className="flex items-center gap-3 cursor-pointer group"
-        >
-          <Avatar
-            size={34}
-            style={{
-              background: record.customerType === 'BUSINESS' ? themeTokens.semantic.info.soft : themeTokens.brand.primary.soft,
-              color: record.customerType === 'BUSINESS' ? themeTokens.semantic.info.main : themeTokens.brand.primary[700],
-              fontWeight: 700,
-            }}
-            icon={record.customerType === 'BUSINESS' ? <TeamOutlined /> : undefined}
+      render: (text: string, record: CustomerItem) => {
+        const isCorporate = isCorporateCustomerType(record.customerType);
+        return (
+          <div
+            onClick={() => handleViewDetail(record.id)}
+            className="flex items-center gap-3 cursor-pointer group"
           >
-            {record.customerType === 'BUSINESS' ? undefined : initials(text)}
-          </Avatar>
-          <Space orientation="vertical" size={0}>
-            <span className="font-bold text-slate-900 group-hover:text-emerald-700 transition-colors">
-              {text}
-            </span>
-            <Text type="secondary" className="text-xs">
-              {record.email || record.address || '-'}
-            </Text>
-          </Space>
-        </div>
-      ),
+            <Avatar
+              size={34}
+              style={{
+                background: isCorporate ? themeTokens.semantic.info.soft : themeTokens.brand.primary.soft,
+                color: isCorporate ? themeTokens.semantic.info.main : themeTokens.brand.primary[700],
+                fontWeight: 700,
+              }}
+              icon={isCorporate ? <TeamOutlined /> : undefined}
+            >
+              {isCorporate ? undefined : initials(text)}
+            </Avatar>
+            <Space orientation="vertical" size={0}>
+              <span className="font-bold text-slate-900 group-hover:text-emerald-700 transition-colors">
+                {text}
+              </span>
+              <Text type="secondary" className="text-xs">
+                {record.email || record.address || '-'}
+              </Text>
+            </Space>
+          </div>
+        );
+      },
     },
     {
       title: 'Loại',
@@ -193,8 +218,8 @@ export default function CustomersPage() {
       key: 'customerType',
       width: 135,
       render: (type: CustomerType) => (
-        <Tag className={type === 'BUSINESS' ? 'skylux-status-info' : 'skylux-status-valid'}>
-          {type === 'BUSINESS' ? 'Doanh nghiệp' : 'Cá nhân'}
+        <Tag className={getCustomerTypeTagClassName(type)}>
+          {getCustomerTypeLabel(type)}
         </Tag>
       ),
     },
@@ -290,6 +315,14 @@ export default function CustomersPage() {
     },
   ];
 
+  const hasSummaryError = isError || (!serverSummary && isSummaryError);
+  const errorHint = 'Không thể tải dữ liệu';
+  const scopeHint = serverSummary
+    ? canViewAllCustomers
+      ? 'Toàn doanh nghiệp'
+      : 'Trong danh sách của bạn'
+    : 'Theo trang dữ liệu tải';
+
   const metricCards = [
     {
       label: 'Tổng khách hàng',
@@ -312,22 +345,14 @@ export default function CustomersPage() {
       value: summary.business,
       icon: <TeamOutlined />,
       bubble: 'bg-[var(--color-info-soft)] text-[var(--color-info)]',
-      hint: serverSummary
-        ? canViewAllCustomers
-          ? 'Toàn doanh nghiệp'
-          : 'Trong danh sách của bạn'
-        : 'Theo trang dữ liệu tải',
+      hint: scopeHint,
     },
     {
       label: 'Cá nhân',
       value: summary.individual,
       icon: <FolderOpenOutlined />,
       bubble: 'bg-[var(--color-primary-soft)] text-[var(--color-primary-600)]',
-      hint: serverSummary
-        ? canViewAllCustomers
-          ? 'Toàn doanh nghiệp'
-          : 'Trong danh sách của bạn'
-        : 'Theo trang dữ liệu tải',
+      hint: scopeHint,
     },
   ];
 
@@ -358,8 +383,15 @@ export default function CustomersPage() {
                   <div className="mt-1 text-[30px] font-bold leading-none text-[var(--color-primary-900)]">
                     {isLoadingSummary ? <Skeleton.Input active size="small" /> : metric.value}
                   </div>
-                  <div className="mt-3 text-xs font-medium text-[var(--color-primary-600)]">
-                    <ArrowUpOutlined /> {metric.hint}
+                  <div
+                    className={`mt-3 text-xs font-medium ${
+                      hasSummaryError
+                        ? 'text-[var(--color-danger)]'
+                        : 'text-[var(--color-primary-600)]'
+                    }`}
+                  >
+                    {!hasSummaryError && <ArrowUpOutlined />}{' '}
+                    {hasSummaryError ? errorHint : metric.hint}
                   </div>
                 </div>
               </div>
@@ -382,16 +414,14 @@ export default function CustomersPage() {
           />
           <Select
             placeholder="Loại khách hàng"
-            value={customerType}
+            aria-label="Loại khách hàng"
+            value={customerTypeGroup}
             onChange={(value) => {
-              setCustomerType(value);
+              setCustomerTypeGroup(value);
               setPage(1);
             }}
             allowClear
-            options={[
-              { label: 'Cá nhân', value: 'INDIVIDUAL' },
-              { label: 'Doanh nghiệp', value: 'BUSINESS' },
-            ]}
+            options={[...CUSTOMER_TYPE_FILTER_OPTIONS]}
           />
           <Select
             placeholder="Trạng thái"
@@ -406,7 +436,15 @@ export default function CustomersPage() {
               { label: 'Ngừng hoạt động', value: 'INACTIVE' },
             ]}
           />
-          <Button icon={<ReloadOutlined />} onClick={() => refetch()}>
+          <Button
+            icon={<ReloadOutlined />}
+            onClick={() => {
+              void refetch();
+              if (!serverSummary && isSummaryError) {
+                void refetchSummary();
+              }
+            }}
+          >
             Làm mới
           </Button>
           {/* Tạm thời ẩn nút thêm khách hàng theo yêu cầu người dùng cho đến khi form modal được hoàn thiện */}
@@ -414,37 +452,61 @@ export default function CustomersPage() {
       </Card>
 
       <Card className="skylux-card">
-        <Table
-          dataSource={data?.data || []}
-          columns={columns}
-          rowKey="id"
-          loading={isLoading}
-          className="skylux-table"
-          locale={{
-            emptyText: (
-              <Empty
-                description={
-                  canViewAllCustomers
-                    ? 'Chưa có khách hàng nào trong hệ thống'
-                    : 'Bạn chưa phụ trách hoặc import khách hàng nào'
-                }
-              />
-            ),
-          }}
-          scroll={{ x: 1240 }}
-          pagination={{
-            current: page,
-            pageSize,
-            total: data?.meta?.total || 0,
-            showSizeChanger: true,
-            pageSizeOptions: ['10', '20', '50'],
-            showTotal: (total) => `Hiển thị ${data?.data?.length || 0} trong tổng số ${total} khách hàng`,
-            onChange: (nextPage, nextPageSize) => {
-              setPage(nextPage);
-              setPageSize(nextPageSize);
-            },
-          }}
-        />
+        {viewState === 'error' ? (
+          <div role="alert" className="py-4">
+            <Result
+              status="error"
+              title="Không thể tải danh sách khách hàng"
+              subTitle={errorMessage}
+              extra={
+                <Button
+                  type="primary"
+                  icon={<ReloadOutlined />}
+                  onClick={() => refetch()}
+                  loading={isFetching}
+                >
+                  Thử lại
+                </Button>
+              }
+            />
+          </div>
+        ) : viewState === 'loading' ? (
+          <div role="status" aria-busy="true" aria-label="Đang tải danh sách khách hàng">
+            <Skeleton active paragraph={{ rows: 6 }} />
+          </div>
+        ) : (
+          <Table
+            dataSource={customers}
+            columns={columns}
+            rowKey="id"
+            loading={isFetching}
+            className="skylux-table"
+            locale={{
+              emptyText: (
+                <Empty
+                  description={
+                    canViewAllCustomers
+                      ? 'Chưa có khách hàng nào trong hệ thống'
+                      : 'Bạn chưa phụ trách hoặc import khách hàng nào'
+                  }
+                />
+              ),
+            }}
+            scroll={{ x: 1240 }}
+            pagination={{
+              current: page,
+              pageSize,
+              total: data?.meta?.total || 0,
+              showSizeChanger: true,
+              pageSizeOptions: ['10', '20', '50'],
+              showTotal: (total) => `Hiển thị ${customers.length} trong tổng số ${total} khách hàng`,
+              onChange: (nextPage, nextPageSize) => {
+                setPage(nextPage);
+                setPageSize(nextPageSize);
+              },
+            }}
+          />
+        )}
       </Card>
         </>
       )}

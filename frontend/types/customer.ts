@@ -1,4 +1,15 @@
 import { PaginatedResponse } from './api';
+import type {
+  CustomerType,
+  CustomerTypeGroup,
+} from '@/lib/customer-classification';
+
+export {
+  CUSTOMER_TYPES,
+  CUSTOMER_TYPE_GROUPS,
+  type CustomerType,
+  type CustomerTypeGroup,
+} from '@/lib/customer-classification';
 
 export interface CustomerContact {
   id?: string;
@@ -11,8 +22,6 @@ export interface CustomerContact {
   createdAt?: string;
   updatedAt?: string;
 }
-
-export type CustomerType = 'INDIVIDUAL' | 'BUSINESS';
 
 export interface CustomerItem {
   id: string;
@@ -54,6 +63,7 @@ export interface QueryCustomerParams {
   limit?: number;
   search?: string;
   customerType?: CustomerType;
+  customerTypeGroup?: CustomerTypeGroup;
   status?: string;
 }
 

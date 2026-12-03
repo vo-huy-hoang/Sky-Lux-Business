@@ -46,6 +46,10 @@ import {
   CustomerBudgetLine,
 } from './customer-budget.parser';
 import { normalizeAndValidateStagingRowSync } from './staging-row-validator';
+import {
+  findMatchingReturningCustomer,
+  hasReturningCustomerLookupKey,
+} from './queue/customer-identity-index';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import {
   AuditAction,
@@ -96,16 +100,6 @@ function catalogCode(value: string, prefix: string, suffix = ''): string {
     0,
     50,
   );
-}
-
-function normalizeCustomerPhone(value?: string | null): string {
-  return String(value ?? '').replace(/\D/g, '');
-}
-
-function normalizeCustomerEmail(value?: string | null): string {
-  return String(value ?? '')
-    .trim()
-    .toLowerCase();
 }
 
 function generateImportedDossierCode(name?: unknown): string {
@@ -517,12 +511,10 @@ const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
         } = row.normalizedData;
 
         // Customer-budget imports create one dossier per workbook row while
-        // reusing the shared customer master when phone/email identifies the
-        // same person. Duplicate contact values are valid here.
+        // reusing a returning customer only when normalized name AND phone/email
+        // match (Method A). Otherwise a new customer master is created.
         let resolvedCustomerId =
           importFormat === CUSTOMER_BUDGET_FORMAT ? undefined : customerId;
-        let isNewlyCreatedCustomer = false;
-        let reusedCustomer: Customer | null = null;
 
         // Resolve or atomically create regular customer if staged as new
         if (!resolvedCustomerId && importFormat !== CUSTOMER_BUDGET_FORMAT && customerCode) {
@@ -531,7 +523,6 @@ const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
           });
           if (existingCustomer) {
             resolvedCustomerId = existingCustomer.id;
-            reusedCustomer = existingCustomer;
           } else {
             const nameToUse = customerName || `Khách hàng ${customerCode}`;
             const savedCustomer = await this.persistCustomerMaster(
@@ -545,35 +536,30 @@ const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
               assignedSalesId,
             );
             resolvedCustomerId = savedCustomer.id;
-            isNewlyCreatedCustomer = true;
           }
         }
 
         if (!resolvedCustomerId && importFormat === CUSTOMER_BUDGET_FORMAT) {
-          const normalizedPhone = normalizeCustomerPhone(phone);
-          const normalizedEmail = normalizeCustomerEmail(email);
-          const existingCustomers =
-            normalizedPhone || normalizedEmail
-              ? await transactionalEntityManager.find(Customer, {
-                  where: { organizationId },
-                  order: { createdAt: 'ASC' },
-                })
-              : [];
-          const matchingCustomers = existingCustomers.filter(
-            (candidate: Customer) =>
-              (normalizedPhone &&
-                normalizeCustomerPhone(candidate.phone) === normalizedPhone) ||
-              (normalizedEmail &&
-                normalizeCustomerEmail(candidate.email) === normalizedEmail),
+          const identityQuery = {
+            name: customerName,
+            phone,
+            email,
+          };
+          const existingCustomers = hasReturningCustomerLookupKey(identityQuery)
+            ? await transactionalEntityManager.find(Customer, {
+                where: { organizationId },
+                order: { createdAt: 'ASC' },
+              })
+            : [];
+          const existingCustomer = findMatchingReturningCustomer(
+            existingCustomers,
+            identityQuery,
           );
-          const existingCustomer = matchingCustomers[0];
 
           if (existingCustomer) {
-            // A customer is the shared master record. Each import still
-            // creates its own dossier, but matching phone/email reuses this
-            // customer instead of creating a duplicate row.
+            // Returning customer (matching normalized name + phone/email) is
+            // linked directly without modifying any master fields.
             resolvedCustomerId = existingCustomer.id;
-            reusedCustomer = existingCustomer;
           } else {
             let generatedCode = `IMP-${id.slice(0, 8).toUpperCase()}`;
             let suffix = 1;
@@ -595,7 +581,6 @@ const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
               assignedSalesId,
             );
             resolvedCustomerId = savedCustomer.id;
-            isNewlyCreatedCustomer = true;
           }
         }
 
@@ -900,37 +885,6 @@ const SYSTEM_IMPORT_ACTOR_ID = 'system-import';
                 sortOrder: line.sortOrder,
               }),
             );
-          }
-        }
-
-        // Backfill missing contact fields only for reused existing customers without overwriting non-empty values.
-        // Newly created customers already have their contact fields set at creation.
-        if (resolvedCustomerId && !isNewlyCreatedCustomer && (phone || email || dateOfBirth)) {
-          if (!reusedCustomer) {
-            reusedCustomer = await transactionalEntityManager.findOne(Customer, {
-              where: { id: resolvedCustomerId, organizationId },
-            });
-          }
-
-          if (reusedCustomer) {
-            const updateCustomerData: Record<string, any> = {};
-            if (phone && !String(reusedCustomer.phone || '').trim()) {
-              updateCustomerData.phone = phone;
-            }
-            if (email && !String(reusedCustomer.email || '').trim()) {
-              updateCustomerData.email = email;
-            }
-            if (dateOfBirth && !reusedCustomer.dateOfBirth) {
-              updateCustomerData.dateOfBirth = dateOfBirth;
-            }
-
-            if (Object.keys(updateCustomerData).length > 0) {
-              await transactionalEntityManager.update(
-                Customer,
-                { id: resolvedCustomerId, organizationId },
-                updateCustomerData,
-              );
-            }
           }
         }
 
