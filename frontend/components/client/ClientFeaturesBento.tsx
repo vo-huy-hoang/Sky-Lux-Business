@@ -1,254 +1,259 @@
 'use client';
 
 import React, { useState } from 'react';
-import {
-  FileExcelOutlined,
-  DollarOutlined,
-  SafetyCertificateOutlined,
-  ShopOutlined,
-  CheckCircleFilled,
-  ArrowRightOutlined,
-  ThunderboltOutlined,
-  ReloadOutlined,
-} from '@ant-design/icons';
-import { themeTokens } from '@/lib/theme/tokens.config';
+import { ArrowRightOutlined } from '@ant-design/icons';
+import { ClientSectionHeader } from './ClientSectionHeader';
+import { RevealBlock } from './RevealBlock';
+
+interface FeaturePillar {
+  id: 'excel' | 'lock' | 'supplier' | 'finance';
+  num: string;
+  tag: string;
+  title: string;
+  summary: string;
+  orbitTitle: string;
+  orbitMetric: string;
+  orbitSub: string;
+  nodes: readonly [string, string, string];
+}
+
+const PILLARS: readonly FeaturePillar[] = [
+  {
+    id: 'excel',
+    num: '01',
+    tag: 'SheetJS · BullMQ Queue',
+    title: 'Bóc tách dự toán Excel tự động',
+    summary:
+      'Tải lên file dự toán quen thuộc — hệ thống tự động tách doanh thu, chi phí và đối soát tổng lệch trước khi lưu.',
+    orbitTitle: 'Tự động chuẩn hóa bảng tính',
+    orbitMetric: '1.2s',
+    orbitSub: 'Bóc tách & đối soát đồng thời doanh thu – chi phí',
+    nodes: ['Excel Đầu vào', 'Kiểm tra & Cảnh báo', 'Dự toán Chuẩn'],
+  },
+  {
+    id: 'lock',
+    num: '02',
+    tag: 'Immutable State Lock',
+    title: 'Phê duyệt giá & khóa sổ bất biến',
+    summary:
+      'Ngay khi Ban Giám Đốc bấm duyệt, dự toán tự động đóng băng và ghi vết Audit Trail, triệt tiêu chỉnh sửa trái phép.',
+    orbitTitle: 'Khóa trạng thái 6 lớp',
+    orbitMetric: 'APPROVED',
+    orbitSub: 'Đóng băng giá bán thương mại & lưu vết kiểm toán',
+    nodes: ['Nháp (Draft)', 'Thẩm định (Review)', 'Khóa sổ (Locked)'],
+  },
+  {
+    id: 'supplier',
+    num: '03',
+    tag: 'Supplier Network CRM',
+    title: 'Mạng lưới đối tác & cảnh báo hạn cọc',
+    summary:
+      'Quản lý tập trung khách sạn, nhà xe, vé máy bay và lịch sử giá Net; nhắc hạn đặt cọc tự động trước 48 giờ.',
+    orbitTitle: 'Điều phối đối tác tập trung',
+    orbitMetric: '48h',
+    orbitSub: 'Cảnh báo sớm hạn thanh toán cọc đối tác theo tour',
+    nodes: ['Khách sạn & Lưu trú', 'Vận chuyển & Vé', 'Lịch sử Chi phí'],
+  },
+  {
+    id: 'finance',
+    num: '04',
+    tag: 'NUMERIC(18,2) Precision',
+    title: 'Độ chính xác tài chính & biên lợi nhuận',
+    summary:
+      'Tách bạch giá trước thuế – sau thuế và chi phí đối tác theo chuẩn số thực chính xác cao, loại bỏ sai lệch làm tròn.',
+    orbitTitle: 'Kiểm soát biên lợi nhuận thực',
+    orbitMetric: '21.4%',
+    orbitSub: 'Tính chính xác từng đồng doanh thu, VAT & lãi gộp',
+    nodes: ['Doanh thu Net', 'Chi phí Đầu vào', 'Lợi nhuận Thực'],
+  },
+];
+
+function PillarOrbitalVisual({ pillar }: { pillar: FeaturePillar }) {
+  return (
+    <div className="relative h-full min-h-[380px] sm:min-h-[430px] rounded-[2rem] border border-[var(--color-border)] bg-[var(--color-surface)] p-8 sm:p-10 flex flex-col justify-between overflow-hidden shadow-[0_24px_60px_-38px_rgba(0,66,48,0.16)]">
+      {/* Dot Matrix Surface Echoing Hero */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(#cbd4d0_1px,transparent_1px)] [background-size:24px_24px] opacity-35"
+      />
+
+      {/* Ambient Edge Vignette */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_45%,rgba(248,249,248,0.85)_100%)]"
+      />
+
+      {/* Concentric Kinetic Orbital Rings */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 flex items-center justify-center"
+      >
+        <div className="relative w-[380px] h-[380px] sm:w-[450px] sm:h-[450px] rounded-full border border-dashed border-[var(--color-primary-900)]/[0.11] hero-orbit-ccw">
+          <span className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 rounded-full bg-[var(--color-primary-700)]/45" />
+          <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-[var(--color-gold)]/70" />
+        </div>
+        <div className="absolute w-[280px] h-[280px] sm:w-[330px] sm:h-[330px] rounded-full border border-[var(--color-primary-900)]/[0.09] hero-orbit-cw">
+          <span className="absolute top-1/2 -right-1 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-[var(--color-gold)] ring-4 ring-[var(--color-gold)]/15" />
+        </div>
+      </div>
+
+      {/* Top Architectural Index Bar */}
+      <div className="relative z-10 flex items-center justify-between gap-4 border-b border-[var(--color-divider)] pb-4">
+        <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--color-primary-700)] tabular-nums">
+          Trụ cột {pillar.num}
+        </span>
+        <span className="text-[11px] font-medium text-[var(--color-text-muted)]">
+          {pillar.tag}
+        </span>
+      </div>
+
+      {/* Center Kinetic Focal Metric */}
+      <div
+        key={pillar.id}
+        className="relative z-10 py-10 text-center flex flex-col items-center animate-fade-in"
+      >
+        <div className="text-4xl sm:text-5xl font-extrabold tracking-tight text-[var(--color-primary-900)] tabular-nums">
+          {pillar.orbitMetric}
+        </div>
+        <div
+          aria-hidden="true"
+          className="w-10 h-[2px] bg-[var(--color-gold)] rounded-full my-4"
+        />
+        <div className="text-sm sm:text-base font-bold text-[var(--color-text)]">
+          {pillar.orbitTitle}
+        </div>
+        <p className="mt-1.5 text-xs sm:text-sm text-[var(--color-text-muted)] max-w-xs leading-relaxed">
+          {pillar.orbitSub}
+        </p>
+      </div>
+
+      {/* Bottom Connected 3-Node Track (Always Symmetrical) */}
+      <div className="relative z-10 border-t border-[var(--color-divider)] pt-4 grid grid-cols-3 gap-2 text-center">
+        {pillar.nodes.map((node, idx) => (
+          <div key={node} className="flex flex-col items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className={`w-1.5 h-1.5 rounded-full ${
+                idx === 2
+                  ? 'bg-[var(--color-primary-800)]'
+                  : idx === 1
+                    ? 'bg-[var(--color-gold)]'
+                    : 'bg-[var(--color-border-input)]'
+              }`}
+            />
+            <span className="text-[11px] font-semibold text-[var(--color-text-muted)] leading-tight">
+              {node}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export function ClientFeaturesBento() {
-  const [isSimulatingExcel, setIsSimulatingExcel] = useState(false);
-  const [simulatedProgress, setSimulatedProgress] = useState(100);
-
-  const handleSimulate = () => {
-    setIsSimulatingExcel(true);
-    setSimulatedProgress(0);
-    let p = 0;
-    const interval = setInterval(() => {
-      p += 25;
-      setSimulatedProgress(p);
-      if (p >= 100) {
-        clearInterval(interval);
-        setIsSimulatingExcel(false);
-      }
-    }, 150);
-  };
+  const [activeIndex, setActiveIndex] = useState(0);
+  const currentPillar = PILLARS[activeIndex];
 
   return (
-    <section id="features" className="scroll-mt-24 sm:scroll-mt-28 py-24 md:py-36 bg-slate-50/70 border-t border-slate-100 relative select-none">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Section Heading */}
-        <div className="text-center max-w-3xl mx-auto mb-20">
-          <div className="p-1 rounded-full bg-emerald-950/[0.04] ring-1 ring-emerald-900/[0.08] inline-block mb-4 shadow-2xs">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-emerald-50 text-(--color-primary-800) text-[11px] font-black uppercase tracking-[0.16em]">
-              <span className="w-1.5 h-1.5 rounded-full bg-(--color-primary-600)" />
-              CHỨC NĂNG CHÍNH HỆ THỐNG
-            </div>
-          </div>
+    <section
+      id="features"
+      className="relative scroll-mt-24 sm:scroll-mt-28 py-24 md:py-32 bg-[var(--color-surface)] border-t border-[var(--color-divider)] overflow-hidden select-none"
+    >
+      <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+        <ClientSectionHeader
+          eyebrow="Chức năng chính hệ thống"
+          titlePrimary="Bốn trụ cột vận hành"
+          titleAccent="cho doanh nghiệp lữ hành"
+          description="Loại bỏ thao tác phân mảnh giữa Sales, Điều hành và Kế toán bằng một dòng chảy dữ liệu thống nhất và trực quan."
+        />
 
-          <h2 className="text-3xl sm:text-4xl lg:text-[46px] font-black text-(--color-text) tracking-tight leading-[1.15]">
-            4 Trụ Cột Vận Hành <br className="hidden sm:inline" />
-            <span
-              className="bg-clip-text text-transparent bg-gradient-to-r"
-              style={{
-                backgroundImage: `linear-gradient(135deg, ${themeTokens.brand.primary[900]}, ${themeTokens.brand.primary[600]})`,
-              }}
+        <RevealBlock delayMs={120}>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
+            {/* Left: Perfectly Aligned 4-Row Architectural Index */}
+            <div
+              role="tablist"
+              aria-label="4 trụ cột vận hành hệ thống"
+              className="lg:col-span-5 flex flex-col justify-between divide-y divide-[var(--color-divider)] border-y border-[var(--color-divider)]"
             >
-              Chuyên Biệt Cho Doanh Nghiệp Lữ Hành
-            </span>
-          </h2>
-          <p className="mt-5 text-base sm:text-lg text-slate-600 leading-relaxed font-medium">
-            Giải quyết triệt để bài toán phân mảnh dữ liệu giữa Sales, Điều Hành và Kế Toán bằng một nền tảng vận hành tự chủ duy nhất.
-          </p>
-        </div>
+              {PILLARS.map((pillar, index) => {
+                const isActive = activeIndex === index;
+                return (
+                  <button
+                    key={pillar.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setActiveIndex(index)}
+                    onMouseEnter={() => setActiveIndex(index)}
+                    className={`group w-full text-left py-6 px-4 sm:px-5 transition-all duration-300 cursor-pointer relative ${
+                      isActive
+                        ? 'bg-[var(--color-surface-muted)]'
+                        : 'hover:bg-[var(--color-surface-hover)]'
+                    }`}
+                  >
+                    {/* Crisp Vertical Gold Indicator Line */}
+                    <span
+                      aria-hidden="true"
+                      className={`absolute left-0 top-4 bottom-4 w-[2px] rounded-full transition-all duration-300 ${
+                        isActive
+                          ? 'bg-[var(--color-gold)] opacity-100 scale-y-100'
+                          : 'bg-transparent opacity-0 scale-y-50'
+                      }`}
+                    />
 
-        {/* Bento Grid (Double-Bezel Nested Architecture) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8">
-          {/* Card 1: Excel Ingestion & BullMQ Queue (Span 7) */}
-          <div className="lg:col-span-7 p-1.5 sm:p-2 rounded-[2.2rem] bg-slate-900/[0.03] ring-1 ring-slate-900/[0.06] shadow-sm hover:shadow-xl transition-all duration-500 group">
-            <div className="rounded-[calc(2.2rem-0.5rem)] bg-white p-5 sm:p-7 md:p-9 h-full flex flex-col justify-between shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]">
-              <div>
-                <div className="flex items-center justify-between mb-6">
-                  <div className="w-12 h-12 rounded-2xl bg-emerald-50 flex items-center justify-center text-(--color-success) text-2xl shadow-xs group-hover:scale-105 transition-transform">
-                    <FileExcelOutlined />
-                  </div>
-                  <span className="text-xs font-black px-3.5 py-1.5 rounded-full bg-slate-100 text-(--color-primary-800)">
-                    SheetJS + BullMQ Queue
-                  </span>
-                </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-baseline gap-3.5 min-w-0">
+                        <span
+                          className={`text-xs font-bold tabular-nums transition-colors ${
+                            isActive
+                              ? 'text-[var(--color-gold)]'
+                              : 'text-[var(--color-text-soft)]'
+                          }`}
+                        >
+                          {pillar.num}
+                        </span>
+                        <h3
+                          className={`text-base sm:text-lg font-bold tracking-tight transition-colors ${
+                            isActive
+                              ? 'text-[var(--color-primary-900)]'
+                              : 'text-[var(--color-text)] group-hover:text-[var(--color-primary-800)]'
+                          }`}
+                        >
+                          {pillar.title}
+                        </h3>
+                      </div>
 
-                <h3 className="text-xl sm:text-2xl font-black text-(--color-text) mb-3 group-hover:text-(--color-primary-700) transition-colors">
-                  Bóc Tách Dự Toán Excel Tự Động & An Toàn
-                </h3>
-                <p className="text-sm sm:text-base text-slate-500 leading-relaxed mb-6 font-medium">
-                  Chuyên viên chỉ cần tải lên bảng tính Excel quen thuộc. Hàng đợi BullMQ xử lý ngầm trong 1.2 giây, tự động bóc tách doanh thu và chi phí vào bảng đệm trung gian để kiểm tra trước khi lưu chính thức.
-                </p>
-
-                {/* Interactive Simulation Frame */}
-                <div className="rounded-2xl border border-slate-100 bg-slate-50/90 p-4 space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between text-xs pb-2 border-b border-slate-200/70 gap-2">
-                    <div className="flex items-center gap-2 font-bold text-slate-800">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                      <span className="break-all sm:break-normal">1908_DU_TOAN_TOUR_TOKYO_2026.xlsx</span>
+                      <ArrowRightOutlined
+                        aria-hidden="true"
+                        className={`text-xs shrink-0 transition-all duration-300 ${
+                          isActive
+                            ? 'text-[var(--color-primary-900)] translate-x-0 opacity-100'
+                            : 'text-[var(--color-text-soft)] -translate-x-1 opacity-0 group-hover:opacity-60 group-hover:translate-x-0'
+                        }`}
+                      />
                     </div>
-                    <button
-                      onClick={handleSimulate}
-                      disabled={isSimulatingExcel}
-                      className="text-[11px] font-bold text-(--color-primary-700) bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg transition-colors cursor-pointer flex items-center gap-1 self-start sm:self-auto"
+
+                    <p
+                      className={`mt-2 pl-7 text-xs sm:text-sm leading-relaxed transition-colors duration-300 ${
+                        isActive
+                          ? 'text-[var(--color-text-muted)]'
+                          : 'text-[var(--color-text-soft)] line-clamp-1'
+                      }`}
                     >
-                      <ReloadOutlined className={isSimulatingExcel ? 'animate-spin' : ''} />
-                      <span>{isSimulatingExcel ? `Đang xử lý ${simulatedProgress}%` : 'Thử bóc tách lại'}</span>
-                    </button>
-                  </div>
+                      {pillar.summary}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-center text-xs">
-                    <div className="p-2.5 rounded-xl bg-white border border-slate-200/60 shadow-2xs flex sm:block items-center justify-between">
-                      <span className="text-[10px] text-slate-400 font-bold block">Tổng dòng chi phí</span>
-                      <strong className="text-sm font-black text-slate-800">28 dòng Net</strong>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-white border border-slate-200/60 shadow-2xs flex sm:block items-center justify-between">
-                      <span className="text-[10px] text-slate-400 font-bold block">Doanh thu dự kiến</span>
-                      <strong className="text-sm font-black text-(--color-primary-900)">725,000,000 đ</strong>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-white border border-slate-200/60 shadow-2xs flex sm:block items-center justify-between">
-                      <span className="text-[10px] text-slate-400 font-bold block">Lợi nhuận gộp</span>
-                      <strong className="text-sm font-black text-(--color-gold)">22.1% (160tr)</strong>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-8 pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-400 font-semibold">
-                <span>Hỗ trợ tệp 30MB • Khử độc mã công thức CSV</span>
-                <a href="#workflow" className="font-bold text-(--color-primary-700) flex items-center gap-1 hover:underline">
-                  Xem quy trình <ArrowRightOutlined className="text-[10px]" />
-                </a>
-              </div>
+            {/* Right: Kinetic Orbital Canvas Visual */}
+            <div className="lg:col-span-7">
+              <PillarOrbitalVisual pillar={currentPillar} />
             </div>
           </div>
-
-          {/* Card 2: 6-Stage Immutable State Lock (Span 5) */}
-          <div className="lg:col-span-5 p-1.5 sm:p-2 rounded-[2.2rem] bg-slate-900/[0.03] ring-1 ring-slate-900/[0.06] shadow-sm hover:shadow-xl transition-all duration-500 group">
-            <div className="rounded-[calc(2.2rem-0.5rem)] bg-white p-5 sm:p-7 md:p-9 h-full flex flex-col justify-between shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]">
-              <div>
-                <div className="flex items-center justify-between mb-6">
-                  <div className="w-12 h-12 rounded-2xl bg-amber-50 flex items-center justify-center text-(--color-gold) text-2xl shadow-xs group-hover:scale-105 transition-transform">
-                    <SafetyCertificateOutlined />
-                  </div>
-                  <span className="text-xs font-black px-3.5 py-1.5 rounded-full bg-slate-100 text-(--color-gold)">
-                    Immutable State Lock
-                  </span>
-                </div>
-
-                <h3 className="text-xl sm:text-2xl font-black text-(--color-text) mb-3 group-hover:text-(--color-primary-700) transition-colors">
-                  Cỗ Máy Phê Duyệt Giá & Khóa Sổ Bất Biến
-                </h3>
-                <p className="text-sm sm:text-base text-slate-500 leading-relaxed mb-6 font-medium">
-                  Sau khi Ban Giám Đốc bấm duyệt, hồ sơ chuyển sang <strong className="text-(--color-primary-900)">APPROVED</strong> và dự toán tự động đóng băng. Ngăn chặn tuyệt đối hành vi gian lận hoặc tự ý sửa giá bán.
-                </p>
-
-                {/* Animated Stepper Mockup */}
-                <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-3 sm:p-4 flex items-center justify-between text-[11px] sm:text-xs font-bold">
-                  <span className="px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-slate-200 text-slate-600">DRAFT</span>
-                  <span className="text-slate-300">→</span>
-                  <span className="px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-amber-100 text-amber-800">REVIEW</span>
-                  <span className="text-slate-300">→</span>
-                  <span className="px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-emerald-100 text-emerald-800 flex items-center gap-1.5 shadow-2xs">
-                    <CheckCircleFilled className="text-xs shrink-0" /> APPROVED
-                  </span>
-                </div>
-              </div>
-
-              <div className="mt-8 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400 font-semibold">
-                <span>Lưu vết kiểm toán Audit Trail</span>
-                <span className="font-bold text-(--color-primary-700)">Chống sửa số tiền</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Card 3: Supplier CRM & Deposit Alerts (Span 5) */}
-          <div className="lg:col-span-5 p-1.5 sm:p-2 rounded-[2.2rem] bg-slate-900/[0.03] ring-1 ring-slate-900/[0.06] shadow-sm hover:shadow-xl transition-all duration-500 group">
-            <div className="rounded-[calc(2.2rem-0.5rem)] bg-white p-5 sm:p-7 md:p-9 h-full flex flex-col justify-between shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]">
-              <div>
-                <div className="flex items-center justify-between mb-6">
-                  <div className="w-12 h-12 rounded-2xl bg-(--color-primary-soft) flex items-center justify-center text-(--color-primary-700) text-2xl shadow-xs group-hover:scale-105 transition-transform">
-                    <ShopOutlined />
-                  </div>
-                  <span className="text-xs font-black px-3.5 py-1.5 rounded-full bg-(--color-primary-soft) text-(--color-primary-800)">
-                    Supplier CRM
-                  </span>
-                </div>
-
-                <h3 className="text-xl sm:text-2xl font-black text-(--color-text) mb-3 group-hover:text-(--color-primary-700) transition-colors">
-                  Mạng Lưới Đối Tác & Cảnh Báo Hạn Cọc
-                </h3>
-                <p className="text-sm sm:text-base text-slate-500 leading-relaxed mb-6 font-medium">
-                  Quản lý tập trung khách sạn, nhà xe, vé máy bay và hướng dẫn viên. Tự động cảnh báo trước 48h hạn thanh toán cọc đối tác, bảo đảm không bao giờ trễ lịch giữ chỗ.
-                </p>
-
-                <div className="space-y-2 text-xs">
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/60 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
-                    <span className="font-bold text-slate-800">Tokyo Prince Hotel (35 Twin)</span>
-                    <span className="text-[10px] font-black text-amber-700 bg-amber-50 px-2.5 py-1 rounded-md animate-pulse self-start sm:self-auto">
-                      Hạn cọc 24h
-                    </span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/60 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
-                    <span className="font-bold text-slate-800">Xe Universe 45 chỗ Đà Nẵng</span>
-                    <span className="text-[10px] font-black text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md self-start sm:self-auto">
-                      Đã chốt Net
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-8 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400 font-semibold">
-                <span>Quản lý công nợ & phiếu chi</span>
-                <span className="font-bold text-(--color-primary-700)">Tích hợp điều hành</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Card 4: Financial Accuracy & Realtime Margin (Span 7) */}
-          <div className="lg:col-span-7 p-1.5 sm:p-2 rounded-[2.2rem] bg-slate-900/[0.03] ring-1 ring-slate-900/[0.06] shadow-sm hover:shadow-xl transition-all duration-500 group">
-            <div className="rounded-[calc(2.2rem-0.5rem)] bg-white p-5 sm:p-7 md:p-9 h-full flex flex-col justify-between shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]">
-              <div>
-                <div className="flex items-center justify-between mb-6">
-                  <div className="w-12 h-12 rounded-2xl bg-emerald-50 flex items-center justify-center text-(--color-primary-700) text-2xl shadow-xs group-hover:scale-105 transition-transform">
-                    <DollarOutlined />
-                  </div>
-                  <span className="text-xs font-black px-3.5 py-1.5 rounded-full bg-slate-100 text-(--color-primary-800)">
-                    NUMERIC(18,2) Precision
-                  </span>
-                </div>
-
-                <h3 className="text-xl sm:text-2xl font-black text-(--color-text) mb-3 group-hover:text-(--color-primary-700) transition-colors">
-                  Độ Chính Xác Tài Chính & Biên Lợi Nhuận
-                </h3>
-                <p className="text-sm sm:text-base text-slate-500 leading-relaxed mb-6 font-medium">
-                  Tách bạch tuyệt đối giữa dòng doanh thu và chi phí đối tác, hỗ trợ đa ngoại tệ (USD, EUR, JPY) với tỷ giá linh hoạt. Không bao giờ xảy ra lỗi làm tròn số thập phân.
-                </p>
-
-                <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 space-y-2.5 text-xs font-medium">
-                  <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center text-slate-700 gap-0.5 sm:gap-0">
-                    <span className="text-slate-500">Doanh thu bán tour (Revenue):</span>
-                    <span className="font-bold text-(--color-primary-900)">2,450,000,000 đ</span>
-                  </div>
-                  <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center text-slate-700 gap-0.5 sm:gap-0">
-                    <span className="text-slate-500">Chi phí trực tiếp đối tác (Net Cost):</span>
-                    <span className="font-semibold text-slate-600">1,925,000,000 đ</span>
-                  </div>
-                  <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center pt-2 border-t border-slate-200/70 font-bold gap-0.5 sm:gap-0">
-                    <span className="text-(--color-primary-700)">Lợi nhuận gộp thực tế:</span>
-                    <span className="text-(--color-gold) font-black text-sm">525,000,000 đ (21.4%)</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-8 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400 font-semibold">
-                <span>Đa phiên bản V1, V2, V3</span>
-                <span className="font-bold text-(--color-primary-700)">Báo cáo thời gian thực</span>
-              </div>
-            </div>
-          </div>
-        </div>
+        </RevealBlock>
       </div>
     </section>
   );
