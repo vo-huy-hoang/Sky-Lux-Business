@@ -133,11 +133,7 @@ export default function CalendarMonthGrid({
                                   : 'Đang cập nhật'}
                               </div>
                               <div
-                                className={`flex items-center gap-1 text-[11px] ${
-                                  statusMeta.code === 'COMPLETED'
-                                    ? 'text-[var(--color-gold-soft)]'
-                                    : 'text-[var(--color-success-soft)]'
-                                }`}
+                                className={`flex items-center gap-1 text-[11px] ${statusMeta.tooltipTextClass}`}
                               >
                                 {statusMeta.code === 'LOCKED' ? (
                                   <LockOutlined />
@@ -169,7 +165,7 @@ export default function CalendarMonthGrid({
                             <span className="truncate">{ev.customerName}</span>
                             {ev.isStartOfEvent && (
                               <span
-                                className="shrink-0 rounded px-1 py-0 text-[9.5px] font-bold border"
+                                className="shrink-0 whitespace-nowrap rounded border px-1 py-0 text-[9.5px] font-bold"
                                 style={statusMeta.badgeStyle}
                               >
                                 {statusMeta.shortLabel}

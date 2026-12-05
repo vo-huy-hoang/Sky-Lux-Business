@@ -12,9 +12,9 @@ import {
   buildMonthWeeksMatrix,
   getCalendarVisibleRange,
   projectCalendarSchedule,
+  SCHEDULE_STATUSES,
 } from './calendar-projection';
 
-const SCHEDULE_STATUSES = ['COMPLETED', 'LOCKED'];
 const PAGE_LIMIT = 100;
 const MAX_PAGINATION_PAGES = 20;
 
@@ -72,7 +72,7 @@ export function useCalendarState() {
     [],
   );
 
-  // Fetch all COMPLETED + LOCKED dossiers overlapping the active calendar window
+  // Fetch all APPROVED + COMPLETED + LOCKED dossiers overlapping the active calendar window
   const {
     data: scheduledDossiersData,
     isLoading,
@@ -83,7 +83,7 @@ export function useCalendarState() {
     queryFn: ({ signal }) => fetchAllMatchingDossiers(scheduleQueryParams, signal),
   });
 
-  // Fetch COMPLETED + LOCKED dossiers missing startDate so executives can spot and fix them
+  // Fetch APPROVED + COMPLETED + LOCKED dossiers missing startDate so executives can spot and fix them
   const {
     data: unscheduledDossiersData,
     isLoading: isUnscheduledLoading,
