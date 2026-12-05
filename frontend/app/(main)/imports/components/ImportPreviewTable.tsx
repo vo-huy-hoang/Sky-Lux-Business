@@ -1,12 +1,13 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
-import { App, Card, Spin } from "antd";
+import { Alert, App, Card, Spin } from "antd";
 import {
   BarChartOutlined,
   CalculatorOutlined,
   FileExcelOutlined,
   TableOutlined,
+  WarningOutlined,
 } from "@ant-design/icons";
 import { reconcileEstimateValuation } from "@/lib/estimate-valuation";
 import {
@@ -19,6 +20,7 @@ import { useImportStagingMutation } from "../hooks/useImportFlow";
 import {
   calculateImportSummary,
   collectImportRowWarnings,
+  collectLookupWarnings,
   getDuplicateWarningCount,
   useImportValidation,
 } from "../hooks/useImportValidation";
@@ -130,6 +132,11 @@ export function ImportPreviewTable({
 
   const missingScheduleWarnings = useMemo(
     () => collectImportRowWarnings(previewData?.data, "MISSING_SCHEDULE_DATE"),
+    [previewData?.data],
+  );
+
+  const lookupWarnings = useMemo(
+    () => collectLookupWarnings(previewData?.data),
     [previewData?.data],
   );
 
@@ -365,6 +372,38 @@ export function ImportPreviewTable({
         </div>
       }
     >
+      {lookupWarnings.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          icon={
+            <WarningOutlined
+              aria-hidden="true"
+              className="text-[var(--color-warning)] text-[15px]"
+            />
+          }
+          className="rounded-lg border-0 bg-[var(--color-warning-soft)]"
+          title={
+            <span className="font-bold text-[var(--color-text)] text-xs uppercase tracking-wide">
+              Cảnh báo tra cứu dữ liệu trước khi xác nhận
+            </span>
+          }
+          description={
+            <ul className="text-xs text-[var(--color-text-muted)] mt-1 space-y-1 list-disc pl-4">
+              {Array.from(
+                new Set(
+                  lookupWarnings
+                    .map((item) => item.warning?.message)
+                    .filter(Boolean),
+                ),
+              ).map((msg, idx) => (
+                <li key={idx}>{msg}</li>
+              ))}
+            </ul>
+          }
+        />
+      )}
+
       <ImportMetadataSummaryCard
         metadata={metadata}
         totalPax={totalPax}

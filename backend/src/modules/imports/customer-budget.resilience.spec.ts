@@ -1091,4 +1091,183 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     expect(createdCustomers).toHaveLength(1);
     expect(createdCustomers[0].assignedSalesId).toBe('sales-owner-1');
   });
+
+  it('persists finite unitPrice=0 for zero-quantity cost lines omitting unitPrice during confirmation', async () => {
+    const sheet = xlsx.utils.aoa_to_sheet([]);
+    sheet['A9'] = { v: 'DỰ TRÙ', t: 's' };
+    sheet['D9'] = { v: 'TOUR ZERO UNIT PRICE', t: 's' };
+    sheet['B10'] = { v: 'Khách hàng:', t: 's' };
+    sheet['C10'] = { v: 'Khách Zero Test', t: 's' };
+    sheet['C12'] = { v: 0, t: 'n' };
+    sheet['F12'] = { v: 2000000, t: 'n' };
+    sheet['C13'] = { v: 2, t: 'n' };
+    sheet['F13'] = { v: 5400000, t: 'n' };
+    sheet['A18'] = { v: 'STT', t: 's' };
+    sheet['B18'] = { v: 'NỘI DUNG', t: 's' };
+    sheet['D18'] = { v: 'SL', t: 's' };
+    sheet['E18'] = { v: 'HỆ SỐ', t: 's' };
+    sheet['F18'] = { v: 'ĐƠN GIÁ', t: 's' };
+    sheet['G18'] = { v: 'THÀNH TIỀN', t: 's' };
+
+    sheet['B19'] = { v: 'Dịch vụ 0 pax', t: 's' };
+    sheet['D19'] = { v: 0, t: 'n' };
+    sheet['E19'] = { v: 1, t: 'n' };
+    sheet['G19'] = { v: 500000, t: 'n' };
+
+    sheet['B20'] = { v: 'Dịch vụ HS 0', t: 's' };
+    sheet['D20'] = { v: 2, t: 'n' };
+    sheet['E20'] = { v: 0, t: 'n' };
+    sheet['G20'] = { v: 0, t: 'n' };
+
+    const wb = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(wb, sheet, 'DỰ TOÁN');
+    const parsed = parseCustomerBudgetWorkbook(wb);
+
+    expect(parsed.__financialReconciliation?.calculatedRevenue).toBe(10800000);
+    expect(parsed.__financialReconciliation?.calculatedCost).toBe(0);
+    expect(parsed.__financialReconciliation?.status).toBe('MISMATCH');
+
+    sessionRepository.findOne.mockResolvedValue({
+      id: 'sess-zero-guard',
+      organizationId: 'org-1',
+      errorRows: 0,
+      uploadedBy: 'user-1',
+      fileName: 'zero_guard.xlsx',
+    });
+    rowRepository.find.mockResolvedValue([
+      {
+        id: 'row-zero-1',
+        sessionId: 'sess-zero-guard',
+        status: 'VALID',
+        normalizedData: {
+          name: parsed['Tên hồ sơ'],
+          customerName: parsed['Tên khách hàng'],
+          importFormat: CUSTOMER_BUDGET_FORMAT,
+          revenueLines: parsed.__revenueLines,
+          costLines: parsed.__costLines,
+          sourceSummary: parsed.__sourceSummary,
+          financialReconciliation: parsed.__financialReconciliation,
+        },
+      },
+    ]);
+
+    await service.confirm('org-1', 'sess-zero-guard');
+
+    const savedCosts = savedEntities.get('EstimateCostLine') || [];
+    expect(savedCosts).toHaveLength(2);
+    for (const savedCost of savedCosts) {
+      expect(Number.isFinite(savedCost.unitPrice)).toBe(true);
+      expect(savedCost.unitPrice).toBe(0);
+      expect(savedCost.netAmount).toBe(0);
+      expect(savedCost.grossAmount).toBe(0);
+    }
+
+    const savedRevenues = savedEntities.get('EstimateRevenueLine') || [];
+    expect(savedRevenues[0].quantity).toBe(0);
+    expect(savedRevenues[0].netAmount).toBe(0);
+  });
+
+  it('persists accurate EstimateRevenueLine quantities and unit prices for shifted-column revenue tables on confirmation', async () => {
+    const sheet = xlsx.utils.aoa_to_sheet([]);
+    sheet['A9'] = { v: 'DỰ TRÙ', t: 's' };
+    sheet['D9'] = { v: 'TOUR DỊCH CỘT DOANH THU E2E', t: 's' };
+    sheet['B10'] = { v: 'Khách hàng:', t: 's' };
+    sheet['C10'] = { v: 'Công ty Dịch Cột', t: 's' };
+
+    // Shifted revenue table with explicit headers (cols H..K) and swapped THÀNH TIỀN / ĐƠN GIÁ
+    sheet['H11'] = { v: 'ĐỐI TƯỢNG', t: 's' };
+    sheet['I11'] = { v: 'SL', t: 's' };
+    sheet['J11'] = { v: 'THÀNH TIỀN', t: 's' };
+    sheet['K11'] = { v: 'ĐƠN GIÁ', t: 's' };
+
+    sheet['H12'] = { v: 'Người lớn', t: 's' };
+    sheet['I12'] = { v: 10, t: 'n' };
+    sheet['J12'] = { v: 54000000, t: 'n' };
+    sheet['K12'] = { v: 5400000, t: 'n' };
+
+    sheet['H13'] = { v: 'Trẻ em 70%', t: 's' };
+    sheet['I13'] = { v: 2, t: 'n' };
+    sheet['J13'] = { v: 7560000, t: 'n' };
+
+    sheet['B15'] = { v: 'TỔNG DOANH THU', t: 's' };
+    sheet['C15'] = { v: 61560000, t: 'n' };
+
+    // Standard cost table
+    sheet['A18'] = { v: 'STT', t: 's' };
+    sheet['B18'] = { v: 'NỘI DUNG', t: 's' };
+    sheet['D18'] = { v: 'SL', t: 's' };
+    sheet['E18'] = { v: 'HỆ SỐ', t: 's' };
+    sheet['F18'] = { v: 'ĐƠN GIÁ', t: 's' };
+    sheet['G18'] = { v: 'THÀNH TIỀN', t: 's' };
+    sheet['A19'] = { v: 'I', t: 's' };
+    sheet['B19'] = { v: 'DỊCH VỤ CÓ VAT', t: 's' };
+    sheet['B20'] = { v: 'Xe 29 chỗ', t: 's' };
+    sheet['D20'] = { v: 1, t: 'n' };
+    sheet['E20'] = { v: 1, t: 'n' };
+    sheet['F20'] = { v: 40000000, t: 'n' };
+    sheet['G20'] = { v: 40000000, t: 'n' };
+    sheet['A21'] = { v: 'TỔNG CỘNG', t: 's' };
+    sheet['G21'] = { v: 40000000, t: 'n' };
+
+    const wb = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(wb, sheet, 'DỰ TOÁN');
+
+    const parsed = parseCustomerBudgetWorkbook(wb);
+    expect(parsed.__revenueLines).toHaveLength(2);
+    expect(parsed.__revenueLines[0]).toEqual(
+      expect.objectContaining({ quantity: 10, unitPrice: 5400000 }),
+    );
+    expect(parsed.__revenueLines[1]).toEqual(
+      expect.objectContaining({ quantity: 2, unitPrice: 3780000 }),
+    );
+    expect(parsed.__financialReconciliation?.status).toBe('MATCHED');
+
+    sessionRepository.findOne.mockResolvedValue({
+      id: 'sess-shifted-rev',
+      organizationId: 'org-1',
+      errorRows: 0,
+      uploadedBy: 'user-1',
+      fileName: 'shifted_revenue.xlsx',
+    });
+    rowRepository.find.mockResolvedValue([
+      {
+        id: 'row-shifted-rev-1',
+        sessionId: 'sess-shifted-rev',
+        status: 'VALID',
+        normalizedData: {
+          name: parsed['Tên hồ sơ'],
+          customerName: parsed['Tên khách hàng'],
+          importFormat: CUSTOMER_BUDGET_FORMAT,
+          revenueLines: parsed.__revenueLines,
+          costLines: parsed.__costLines,
+          sourceSummary: parsed.__sourceSummary,
+          financialReconciliation: parsed.__financialReconciliation,
+        },
+      },
+    ]);
+
+    const result = await service.confirm('org-1', 'sess-shifted-rev');
+    expect(result.importedRowsCount).toBe(1);
+
+    const savedRevenues = savedEntities.get('EstimateRevenueLine') || [];
+    expect(savedRevenues).toHaveLength(2);
+    expect(savedRevenues[0]).toEqual(
+      expect.objectContaining({
+        description: 'Người lớn',
+        quantity: 10,
+        unitPrice: 5400000,
+        grossAmount: 54000000,
+        netAmount: 54000000,
+      }),
+    );
+    expect(savedRevenues[1]).toEqual(
+      expect.objectContaining({
+        description: 'Trẻ em 70%',
+        quantity: 2,
+        unitPrice: 3780000,
+        grossAmount: 7560000,
+        netAmount: 7560000,
+      }),
+    );
+  });
 });

@@ -1,4 +1,6 @@
 export * from './ClientHeader';
+export * from './ClientSectionHeader';
+export * from './RevealBlock';
 export * from './InteractiveAppPreview';
 export * from './ClientHero';
 export * from './ClientFeaturesBento';

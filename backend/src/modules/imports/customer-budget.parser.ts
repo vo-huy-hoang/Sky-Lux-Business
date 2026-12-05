@@ -4,6 +4,16 @@ import {
   isBirthDateLabel,
   normalizeCalendarDate,
 } from './schedule-date-extractor';
+import {
+  EXCEL_VAT_DIVISOR,
+  RECONCILIATION_MISMATCH_THRESHOLD,
+  calculateWorkbookGrossAmount,
+  reconcileEstimateValuation,
+  ValuationLineInput,
+} from '../../common/utils/estimate-valuation.util';
+import type { ReconciliationResolution } from './imported-budget-payload.types';
+
+export { EXCEL_VAT_DIVISOR };
 
 export const CUSTOMER_BUDGET_FORMAT = 'SKYLUX_CUSTOMER_BUDGET';
 
@@ -75,6 +85,7 @@ export interface ParsedCustomerBudgetRow {
     profitRate?: number;
   };
   __financialReconciliation?: FinancialReconciliation;
+  __reconciliationResolution?: ReconciliationResolution;
 }
 
 function text(value: unknown): string {
@@ -169,6 +180,344 @@ function marketTypeCode(value: string): string {
 
 function isCategoryMarker(value: unknown): boolean {
   return /^\d+\.\d+$/.test(text(value));
+}
+
+interface RevenueDefinition {
+  label: string;
+  code: string;
+  keywords: string[];
+  pattern: RegExp;
+}
+
+const REVENUE_DEFINITIONS: RevenueDefinition[] = [
+  {
+    label: 'Người lớn',
+    code: 'ADULT',
+    keywords: ['NGƯỜI LỚN', 'NL'],
+    pattern: /NGƯỜI\s*LỚN|\bNL\b/i,
+  },
+  {
+    label: 'Trẻ em 70%',
+    code: 'CHILD',
+    keywords: ['70%'],
+    pattern: /70%/i,
+  },
+  {
+    label: 'Trẻ em 50%',
+    code: 'CHILD',
+    keywords: ['50%'],
+    pattern: /50%/i,
+  },
+  {
+    label: 'Trẻ em miễn phí',
+    code: 'CHILD',
+    keywords: ['MIỄN PHÍ', 'FREE'],
+    pattern: /(?<!\d)0%|MIỄN\s*PHÍ|FREE|EM\s*BÉ/i,
+  },
+];
+
+interface RevenueColumnMap {
+  headerRow: number;
+  colQty?: number;
+  colPrice?: number;
+  colAmount?: number;
+}
+
+function matchesAnyRevenueDefinition(rowText: string): boolean {
+  return REVENUE_DEFINITIONS.some((def) => def.pattern.test(rowText));
+}
+
+function detectRevenueHeaderColumns(
+  sheet: xlsx.WorkSheet,
+  costHeaderRow: number,
+  maxCol: number,
+): RevenueColumnMap | undefined {
+  let bestMap: RevenueColumnMap | undefined;
+  let bestMatchCount = 0;
+
+  for (let r = 0; r < costHeaderRow; r++) {
+    let rowText = '';
+    let colQty: number | undefined;
+    let colPrice: number | undefined;
+    let colAmount: number | undefined;
+
+    for (let c = 0; c <= maxCol; c++) {
+      const addr = xlsx.utils.encode_cell({ r, c });
+      const val = text(sheet[addr]?.v).toUpperCase();
+      if (!val) continue;
+      rowText += ' ' + val;
+
+      if (matchesAnyRevenueDefinition(val)) continue;
+
+      if (
+        colQty === undefined &&
+        (val === 'SL' || val.startsWith('SL ') || val.includes('SỐ LƯỢNG'))
+      ) {
+        colQty = c;
+      } else if (colPrice === undefined && val.includes('ĐƠN GIÁ')) {
+        colPrice = c;
+      } else if (
+        colAmount === undefined &&
+        (val.includes('THÀNH TIỀN') ||
+          val.includes('GIÁ TIỀN') ||
+          val.includes('SỐ TIỀN'))
+      ) {
+        colAmount = c;
+      }
+    }
+
+    if (matchesAnyRevenueDefinition(rowText)) continue;
+
+    const matchCount =
+      (colQty !== undefined ? 1 : 0) +
+      (colPrice !== undefined ? 1 : 0) +
+      (colAmount !== undefined ? 1 : 0);
+
+    if (matchCount >= 2 && matchCount > bestMatchCount) {
+      bestMatchCount = matchCount;
+      bestMap = { headerRow: r, colQty, colPrice, colAmount };
+    }
+  }
+
+  return bestMap;
+}
+
+function buildRevenueLine(
+  def: RevenueDefinition,
+  sortOrder: number,
+  resolved: { quantity: number; unitPrice: number },
+): ParsedCustomerBudgetRow['__revenueLines'][number] {
+  return {
+    description: def.label,
+    passengerTypeCode: def.code,
+    quantity: resolved.quantity,
+    unitCode: 'PAX',
+    unitPrice: resolved.unitPrice,
+    vatRate: 0,
+    sortOrder,
+  };
+}
+
+function resolveRevenueLineFromHeader(
+  numCells: Array<{ c: number; v: number }>,
+  headerMap: RevenueColumnMap,
+): { quantity: number; unitPrice: number } | undefined {
+  const byCol = new Map<number, number>();
+  for (const nc of numCells) {
+    byCol.set(nc.c, nc.v);
+  }
+
+  let quantity =
+    headerMap.colQty !== undefined ? byCol.get(headerMap.colQty) : undefined;
+  const priceVal =
+    headerMap.colPrice !== undefined
+      ? byCol.get(headerMap.colPrice)
+      : undefined;
+  const amountVal =
+    headerMap.colAmount !== undefined
+      ? byCol.get(headerMap.colAmount)
+      : undefined;
+
+  if (quantity === undefined && headerMap.colQty === undefined) {
+    const qtyCandidate = numCells.find(
+      (nc) => nc.c !== headerMap.colPrice && nc.c !== headerMap.colAmount,
+    );
+    quantity = qtyCandidate?.v;
+  }
+
+  if (quantity === undefined) return undefined;
+
+  if (priceVal !== undefined) {
+    return { quantity, unitPrice: priceVal };
+  }
+  if (amountVal !== undefined) {
+    const unitPrice =
+      quantity > 0 ? Math.round(amountVal / quantity) : amountVal;
+    return { quantity, unitPrice };
+  }
+  return undefined;
+}
+
+interface AmbiguousTwoCellRevenueRow {
+  def: RevenueDefinition;
+  sortOrder: number;
+  numCells: Array<{ c: number; v: number }>;
+}
+
+type TwoCellInterpretation = 'UNIT_PRICE' | 'TOTAL_AMOUNT';
+
+function interpretTwoCellRevenueRow(
+  quantity: number,
+  secondValue: number,
+  mode: TwoCellInterpretation,
+): { unitPrice: number; totalContribution: number } {
+  if (mode === 'TOTAL_AMOUNT' && quantity > 0) {
+    return {
+      unitPrice: Math.round(secondValue / quantity),
+      totalContribution: secondValue,
+    };
+  }
+  return {
+    unitPrice: secondValue,
+    totalContribution: quantity * secondValue,
+  };
+}
+
+function resolveTwoCellRevenueFallback(
+  numCells: Array<{ c: number; v: number }>,
+  colPrice: number,
+  colAmount: number,
+): { quantity: number; unitPrice: number } {
+  const quantity = numCells[0].v;
+  const secondCell = numCells[1];
+  // If the second number aligns with dynamic colAmount, or if quantity > 1 and secondCell is large
+  // and positioned after colPrice, it represents Total Amount.
+  if (
+    secondCell.c === colAmount ||
+    (quantity > 1 && secondCell.v > 1000000 && secondCell.c > colPrice)
+  ) {
+    return {
+      quantity,
+      unitPrice:
+        quantity > 0 ? Math.round(secondCell.v / quantity) : secondCell.v,
+    };
+  }
+  return { quantity, unitPrice: secondCell.v };
+}
+
+function resolveMultiCellRevenueFallback(
+  numCells: Array<{ c: number; v: number }>,
+  colPrice: number,
+): { quantity: number; unitPrice: number } {
+  const quantity = numCells[0].v;
+  const totalCandidate = numCells[numCells.length - 1].v;
+  const priceCandidate = numCells
+    .slice(1, -1)
+    .find((nc) => Math.abs(quantity * nc.v - totalCandidate) < 100);
+  if (priceCandidate) {
+    return { quantity, unitPrice: priceCandidate.v };
+  }
+  const priceColCell = numCells.find((nc) => nc.c === colPrice);
+  return {
+    quantity,
+    unitPrice: priceColCell ? priceColCell.v : numCells[1].v,
+  };
+}
+
+function selectTwoCellInterpretations(
+  ambiguousRows: AmbiguousTwoCellRevenueRow[],
+  knownRevenue: number,
+  totalRevenue: number,
+): TwoCellInterpretation[] | undefined {
+  const evaluateUniform = (mode: TwoCellInterpretation): number => {
+    const sum = ambiguousRows.reduce(
+      (acc, row) =>
+        acc +
+        interpretTwoCellRevenueRow(row.numCells[0].v, row.numCells[1].v, mode)
+          .totalContribution,
+      knownRevenue,
+    );
+    return Math.abs(sum - totalRevenue);
+  };
+
+  const unitPriceDelta = evaluateUniform('UNIT_PRICE');
+  const totalAmountDelta = evaluateUniform('TOTAL_AMOUNT');
+
+  const unitPriceMatches = unitPriceDelta <= RECONCILIATION_MISMATCH_THRESHOLD;
+  const totalAmountMatches =
+    totalAmountDelta <= RECONCILIATION_MISMATCH_THRESHOLD;
+
+  if (unitPriceMatches || totalAmountMatches) {
+    const winner: TwoCellInterpretation =
+      unitPriceMatches && totalAmountMatches
+        ? unitPriceDelta <= totalAmountDelta
+          ? 'UNIT_PRICE'
+          : 'TOTAL_AMOUNT'
+        : unitPriceMatches
+          ? 'UNIT_PRICE'
+          : 'TOTAL_AMOUNT';
+    return ambiguousRows.map(() => winner);
+  }
+
+  if (ambiguousRows.length > 1 && ambiguousRows.length <= 10) {
+    const totalCombos = 1 << ambiguousRows.length;
+    let bestDelta = Infinity;
+    let bestTotalAmountCount = Infinity;
+    let bestModes: TwoCellInterpretation[] | undefined;
+
+    for (let mask = 0; mask < totalCombos; mask++) {
+      let sum = knownRevenue;
+      let totalAmountCount = 0;
+      const candidateModes: TwoCellInterpretation[] = [];
+
+      for (let i = 0; i < ambiguousRows.length; i++) {
+        const mode: TwoCellInterpretation =
+          (mask & (1 << i)) !== 0 ? 'TOTAL_AMOUNT' : 'UNIT_PRICE';
+        if (mode === 'TOTAL_AMOUNT') totalAmountCount++;
+        candidateModes.push(mode);
+        sum += interpretTwoCellRevenueRow(
+          ambiguousRows[i].numCells[0].v,
+          ambiguousRows[i].numCells[1].v,
+          mode,
+        ).totalContribution;
+      }
+
+      const delta = Math.abs(sum - totalRevenue);
+      if (
+        delta <= RECONCILIATION_MISMATCH_THRESHOLD &&
+        (delta < bestDelta ||
+          (delta === bestDelta && totalAmountCount < bestTotalAmountCount))
+      ) {
+        bestDelta = delta;
+        bestTotalAmountCount = totalAmountCount;
+        bestModes = candidateModes;
+      }
+    }
+
+    return bestModes;
+  }
+
+  return undefined;
+}
+
+function disambiguateTwoCellRevenueRows(
+  ambiguousRows: AmbiguousTwoCellRevenueRow[],
+  knownRevenue: number,
+  totalRevenue: number | undefined,
+  colPrice: number,
+  colAmount: number,
+): ParsedCustomerBudgetRow['__revenueLines'] {
+  if (ambiguousRows.length === 0) return [];
+
+  const matchedModes =
+    totalRevenue !== undefined
+      ? selectTwoCellInterpretations(ambiguousRows, knownRevenue, totalRevenue)
+      : undefined;
+
+  return ambiguousRows.map((row, idx) => {
+    const quantity = row.numCells[0].v;
+    const secondValue = row.numCells[1].v;
+    const resolved = matchedModes
+      ? {
+          quantity,
+          unitPrice: interpretTwoCellRevenueRow(
+            quantity,
+            secondValue,
+            matchedModes[idx],
+          ).unitPrice,
+        }
+      : resolveTwoCellRevenueFallback(row.numCells, colPrice, colAmount);
+
+    return {
+      description: row.def.label,
+      passengerTypeCode: row.def.code,
+      quantity: resolved.quantity,
+      unitCode: 'PAX',
+      unitPrice: resolved.unitPrice,
+      vatRate: 0,
+      sortOrder: row.sortOrder,
+    };
+  });
 }
 
 export function findCustomerBudgetSheet(
@@ -268,8 +617,6 @@ export function isCustomerBudgetWorkbook(workbook: xlsx.WorkBook): boolean {
   return checkSheetHasBudgetMarkers(sheet);
 }
 
-export const EXCEL_VAT_DIVISOR = 1.08;
-
 export function computeFinancialReconciliation(
   revenueLines: Array<{ quantity?: number; unitPrice?: number }> = [],
   costLines: Array<{
@@ -288,135 +635,73 @@ export function computeFinancialReconciliation(
     totalProfit?: number;
   },
 ): FinancialReconciliation {
-  const calculatedRevenue = revenueLines.reduce(
-    (sum, line) =>
-      sum + Number(line.quantity || 1) * Number(line.unitPrice || 0),
-    0,
+  const lineTamperingWarnings: string[] = [];
+
+  const normalizedCostLines: ValuationLineInput[] = costLines.map(
+    (line, idx) => {
+      const lineCalculated = calculateWorkbookGrossAmount(line);
+      const sourceDelta =
+        line.sourceAmount !== undefined
+          ? Math.abs(line.sourceAmount - lineCalculated)
+          : 0;
+      const hasAmountTampering =
+        sourceDelta > RECONCILIATION_MISMATCH_THRESHOLD;
+
+      if (hasAmountTampering && line.sourceAmount !== undefined) {
+        lineTamperingWarnings.push(
+          `Dòng chi phí "${line.description || `#${idx + 1}`}" có công thức lệch: Excel ghi ${line.sourceAmount.toLocaleString('vi-VN')} đ, tính độc lập (SL × HS × Đơn giá) là ${lineCalculated.toLocaleString('vi-VN')} đ (lệch ${sourceDelta.toLocaleString('vi-VN')} đ).`,
+        );
+      }
+
+      return {
+        quantity: line.quantity,
+        multiplier: line.multiplier,
+        unitPrice: line.unitPrice,
+        vatRate: line.vatRate,
+        isTamperedFormula:
+          Boolean(line.isTamperedFormula) || hasAmountTampering,
+      };
+    },
   );
 
-  const calculatedCost = costLines.reduce(
-    (sum, line) =>
-      sum +
-      Number(
-        line.calculatedAmount !== undefined
-          ? line.calculatedAmount
-          : (line.quantity ?? 1) * (line.multiplier ?? 1) * (line.unitPrice ?? 0),
-      ),
-    0,
+  const valuationResult = reconcileEstimateValuation(
+    revenueLines,
+    normalizedCostLines,
+    sourceSummary,
   );
-
-  // 1. Vietnamese travel agency net VAT calculation (standard 1.08 divisor)
-  const netRevenue = calculatedRevenue / EXCEL_VAT_DIVISOR;
-  const netCost = costLines.reduce((sum, line) => {
-    const amount = Number(
-      line.calculatedAmount !== undefined
-        ? line.calculatedAmount
-        : (line.quantity ?? 1) * (line.multiplier ?? 1) * (line.unitPrice ?? 0),
-    );
-    const lineVat = line.vatRate !== undefined ? Number(line.vatRate) : 8;
-    return sum + (lineVat > 0 ? amount / EXCEL_VAT_DIVISOR : amount);
-  }, 0);
-  const netGrossProfit = netRevenue - netCost;
-  const netProfitMarginPercent =
-    netRevenue > 0
-      ? Number(((netGrossProfit / netRevenue) * 100).toFixed(2))
-      : 0;
-
-  // 2. Simple gross formula fallback (for non-VAT / flat sheets)
-  const grossProfit = calculatedRevenue - calculatedCost;
-  const grossProfitMarginPercent =
-    calculatedRevenue > 0
-      ? Number(((grossProfit / calculatedRevenue) * 100).toFixed(2))
-      : 0;
-
-  let calculatedGrossProfit = grossProfit;
-  let calculatedProfitMarginPercent = grossProfitMarginPercent;
+  const calculatedRevenue = valuationResult.valuation.revenueGross;
+  const calculatedCost = valuationResult.valuation.costGross;
+  const calculatedGrossProfit = valuationResult.calculatedProfit;
+  const calculatedProfitMarginPercent = valuationResult.calculatedMargin;
 
   const warnings: string[] = [];
-  let revenueDelta = 0;
-  let costDelta = 0;
-  let profitDelta = 0;
-
-  const totalRevenue = sourceSummary?.totalRevenue;
-  const totalCost = sourceSummary?.totalCost;
-  const totalProfit = sourceSummary?.totalProfit;
-
-  if (totalRevenue !== undefined) {
-    revenueDelta = Math.abs(calculatedRevenue - totalRevenue);
-    if (revenueDelta > 1000) {
-      warnings.push(
-        `Chênh lệch doanh thu: Từng dòng tính ra ${calculatedRevenue.toLocaleString('vi-VN')} đ, file Excel ghi ${totalRevenue.toLocaleString('vi-VN')} đ (lệch ${revenueDelta.toLocaleString('vi-VN')} đ)`,
-      );
-    }
-  }
-
-  if (totalCost !== undefined) {
-    costDelta = Math.abs(calculatedCost - totalCost);
-    if (costDelta > 1000) {
-      warnings.push(
-        `Chênh lệch chi phí: Từng dòng tính ra ${calculatedCost.toLocaleString('vi-VN')} đ, file Excel ghi ${totalCost.toLocaleString('vi-VN')} đ (lệch ${costDelta.toLocaleString('vi-VN')} đ)`,
-      );
-    }
-  }
-
-  // Detect individual cost line formula tampering
-  let hasLineTampering = false;
-  costLines.forEach((line, idx) => {
-    const lineCalculated =
-      line.calculatedAmount ??
-      (line.quantity ?? 1) * (line.multiplier ?? 1) * (line.unitPrice ?? 0);
-    if (
-      line.sourceAmount !== undefined &&
-      Math.abs(line.sourceAmount - lineCalculated) > 1000
-    ) {
-      hasLineTampering = true;
-      warnings.push(
-        `Dòng chi phí "${line.description || `#${idx + 1}`}" có công thức lệch: Excel ghi ${line.sourceAmount.toLocaleString('vi-VN')} đ, tính độc lập (SL × HS × Đơn giá) là ${lineCalculated.toLocaleString('vi-VN')} đ (lệch ${Math.abs(line.sourceAmount - lineCalculated).toLocaleString('vi-VN')} đ).`,
-      );
-    }
-  });
-
-  if (totalProfit !== undefined) {
-    const netDelta = Math.abs(netGrossProfit - totalProfit);
-    const grossDelta = Math.abs(grossProfit - totalProfit);
-    if (netDelta <= 1000 && netDelta < grossDelta) {
-      calculatedGrossProfit = netGrossProfit;
-      calculatedProfitMarginPercent = netProfitMarginPercent;
-      profitDelta = netDelta;
-    } else if (grossDelta <= 1000) {
-      calculatedGrossProfit = grossProfit;
-      calculatedProfitMarginPercent = grossProfitMarginPercent;
-      profitDelta = grossDelta;
-    } else {
-      if (netDelta < grossDelta) {
-        calculatedGrossProfit = netGrossProfit;
-        calculatedProfitMarginPercent = netProfitMarginPercent;
-        profitDelta = netDelta;
-      } else {
-        calculatedGrossProfit = grossProfit;
-        calculatedProfitMarginPercent = grossProfitMarginPercent;
-        profitDelta = grossDelta;
-      }
-    }
-
-    if (profitDelta > 1000) {
-      warnings.push(
-        `Chênh lệch lợi nhuận: Hệ thống tính ra ${calculatedGrossProfit.toLocaleString('vi-VN')} đ, file Excel ghi ${totalProfit.toLocaleString('vi-VN')} đ (lệch ${profitDelta.toLocaleString('vi-VN')} đ)`,
-      );
-    }
-  }
-
-  let reconciliationStatus: 'MATCHED' | 'ROUNDING_TOLERANCE' | 'MISMATCH' =
-    'MATCHED';
   if (
-    revenueDelta > 1000 ||
-    costDelta > 1000 ||
-    profitDelta > 1000 ||
-    hasLineTampering
+    sourceSummary?.totalRevenue !== undefined &&
+    valuationResult.revenueDelta > RECONCILIATION_MISMATCH_THRESHOLD
   ) {
-    reconciliationStatus = 'MISMATCH';
-  } else if (revenueDelta > 1 || costDelta > 1 || profitDelta > 1) {
-    reconciliationStatus = 'ROUNDING_TOLERANCE';
+    warnings.push(
+      `Chênh lệch doanh thu: Từng dòng tính ra ${calculatedRevenue.toLocaleString('vi-VN')} đ, file Excel ghi ${sourceSummary.totalRevenue.toLocaleString('vi-VN')} đ (lệch ${valuationResult.revenueDelta.toLocaleString('vi-VN')} đ)`,
+    );
+  }
+
+  if (
+    sourceSummary?.totalCost !== undefined &&
+    valuationResult.costDelta > RECONCILIATION_MISMATCH_THRESHOLD
+  ) {
+    warnings.push(
+      `Chênh lệch chi phí: Từng dòng tính ra ${calculatedCost.toLocaleString('vi-VN')} đ, file Excel ghi ${sourceSummary.totalCost.toLocaleString('vi-VN')} đ (lệch ${valuationResult.costDelta.toLocaleString('vi-VN')} đ)`,
+    );
+  }
+
+  warnings.push(...lineTamperingWarnings);
+
+  if (
+    sourceSummary?.totalProfit !== undefined &&
+    valuationResult.profitDelta > RECONCILIATION_MISMATCH_THRESHOLD
+  ) {
+    warnings.push(
+      `Chênh lệch lợi nhuận: Hệ thống tính ra ${calculatedGrossProfit.toLocaleString('vi-VN')} đ, file Excel ghi ${Number(sourceSummary.totalProfit).toLocaleString('vi-VN')} đ (lệch ${valuationResult.profitDelta.toLocaleString('vi-VN')} đ)`,
+    );
   }
 
   return {
@@ -424,10 +709,10 @@ export function computeFinancialReconciliation(
     calculatedCost,
     calculatedGrossProfit,
     calculatedProfitMarginPercent,
-    revenueDelta,
-    costDelta,
-    profitDelta,
-    status: reconciliationStatus,
+    revenueDelta: valuationResult.revenueDelta,
+    costDelta: valuationResult.costDelta,
+    profitDelta: valuationResult.profitDelta,
+    status: valuationResult.status,
     warnings,
   };
 }
@@ -718,32 +1003,13 @@ export function parseCustomerBudgetWorkbook(
 
   // 3. Scan Revenue Lines (Adult, Child 70%, Child 50%, Child free)
   const revenueLines: ParsedCustomerBudgetRow['__revenueLines'] = [];
-  const revenueDefinitions = [
-    {
-      label: 'Người lớn',
-      code: 'ADULT',
-      keywords: ['NGƯỜI LỚN', 'NL'],
-      pattern: /NGƯỜI\s*LỚN|\bNL\b/i,
-    },
-    {
-      label: 'Trẻ em 70%',
-      code: 'CHILD',
-      keywords: ['70%'],
-      pattern: /70%/i,
-    },
-    {
-      label: 'Trẻ em 50%',
-      code: 'CHILD',
-      keywords: ['50%'],
-      pattern: /50%/i,
-    },
-    {
-      label: 'Trẻ em miễn phí',
-      code: 'CHILD',
-      keywords: ['MIỄN PHÍ', 'FREE'],
-      pattern: /(?<!\d)0%|MIỄN\s*PHÍ|FREE|EM\s*BÉ/i,
-    },
-  ];
+  const ambiguousTwoCellRows: AmbiguousTwoCellRevenueRow[] = [];
+  const revenueMaxCol = Math.min(range.e.c, 25);
+  const revenueHeader = detectRevenueHeaderColumns(
+    sheet,
+    costHeaderRow,
+    revenueMaxCol,
+  );
 
   let totalRevenue: number | undefined;
   let totalProfit: number | undefined;
@@ -753,7 +1019,7 @@ export function parseCustomerBudgetWorkbook(
     let rowText = '';
     const numCells: Array<{ c: number; v: number }> = [];
 
-    for (let c = 0; c <= Math.min(range.e.c, 15); c++) {
+    for (let c = 0; c <= revenueMaxCol; c++) {
       const addr = xlsx.utils.encode_cell({ r, c });
       const raw = sheet[addr]?.v;
       const str = text(raw).toUpperCase();
@@ -761,64 +1027,6 @@ export function parseCustomerBudgetWorkbook(
       const num = number(raw);
       if (num !== undefined) {
         numCells.push({ c, v: num });
-      }
-    }
-
-    // Check revenue lines
-    for (const [index, def] of revenueDefinitions.entries()) {
-      const isMatch = def.pattern
-        ? def.pattern.test(rowText)
-        : def.keywords.some((kw) => rowText.includes(kw));
-      if (isMatch) {
-        if (!revenueLines.some((rl) => rl.description === def.label)) {
-          if (numCells.length >= 2) {
-            const quantity = numCells[0].v;
-            let unitPrice = numCells[1].v;
-            if (numCells.length >= 3) {
-              const totalCandidate = numCells[numCells.length - 1].v;
-              const priceCandidate = numCells
-                .slice(1, -1)
-                .find(
-                  (nc) =>
-                    Math.abs(quantity * nc.v - totalCandidate) < 100,
-                );
-              if (priceCandidate) {
-                unitPrice = priceCandidate.v;
-              } else {
-                const colF = numCells.find((nc) => nc.c === 5);
-                if (colF) unitPrice = colF.v;
-              }
-            } else if (numCells.length === 2) {
-              const secondCell = numCells[1];
-              // If the second number is in colAmount (or col >= 6), or if quantity > 1 and secondCell is large,
-              // it represents Total Amount. Auto-calculate unitPrice = totalAmount / quantity.
-              if (
-                secondCell.c === colAmount ||
-                secondCell.c >= 6 ||
-                (quantity > 1 &&
-                  secondCell.v > 1000000 &&
-                  (colPrice === undefined || secondCell.c > colPrice))
-              ) {
-                unitPrice =
-                  quantity > 0
-                    ? Math.round(secondCell.v / quantity)
-                    : secondCell.v;
-              } else {
-                unitPrice = secondCell.v;
-              }
-            }
-
-            revenueLines.push({
-              description: def.label,
-              passengerTypeCode: def.code,
-              quantity,
-              unitCode: 'PAX',
-              unitPrice,
-              vatRate: 0,
-              sortOrder: index,
-            });
-          }
-        }
       }
     }
 
@@ -830,6 +1038,60 @@ export function parseCustomerBudgetWorkbook(
       if (numCells.length >= 1) totalProfit = numCells[0].v;
       if (numCells.length >= 2) profitRate = numCells[1].v;
     }
+
+    if (revenueHeader && r === revenueHeader.headerRow) {
+      continue;
+    }
+
+    // Check revenue lines
+    for (const [index, def] of REVENUE_DEFINITIONS.entries()) {
+      const isMatch = def.pattern
+        ? def.pattern.test(rowText)
+        : def.keywords.some((kw) => rowText.includes(kw));
+      if (!isMatch) continue;
+      if (
+        revenueLines.some((rl) => rl.description === def.label) ||
+        ambiguousTwoCellRows.some((ar) => ar.def.label === def.label)
+      ) {
+        continue;
+      }
+
+      if (revenueHeader && r > revenueHeader.headerRow) {
+        const resolved = resolveRevenueLineFromHeader(numCells, revenueHeader);
+        if (resolved) {
+          revenueLines.push(buildRevenueLine(def, index, resolved));
+          continue;
+        }
+      }
+
+      if (numCells.length >= 3) {
+        const resolved = resolveMultiCellRevenueFallback(numCells, colPrice);
+        revenueLines.push(buildRevenueLine(def, index, resolved));
+      } else if (numCells.length === 2) {
+        ambiguousTwoCellRows.push({
+          def,
+          sortOrder: index,
+          numCells,
+        });
+      }
+    }
+  }
+
+  if (ambiguousTwoCellRows.length > 0) {
+    const knownRevenue = revenueLines.reduce(
+      (sum, line) => sum + line.quantity * line.unitPrice,
+      0,
+    );
+    revenueLines.push(
+      ...disambiguateTwoCellRevenueRows(
+        ambiguousTwoCellRows,
+        knownRevenue,
+        totalRevenue,
+        colPrice,
+        colAmount,
+      ),
+    );
+    revenueLines.sort((a, b) => a.sortOrder - b.sortOrder);
   }
 
   // Fallback to legacy fixed cells if revenueLines wasn't found by dynamic label scan
@@ -1020,12 +1282,16 @@ export function parseCustomerBudgetWorkbook(
     const safeQuantity = quantity ?? 1;
     const safeMultiplier = multiplier ?? 1;
     const safeUnitPrice =
-      unitPrice ?? (sourceAmount ?? 0) / safeQuantity / safeMultiplier;
+      unitPrice ??
+      (safeQuantity > 0 && safeMultiplier > 0
+        ? (sourceAmount ?? 0) / safeQuantity / safeMultiplier
+        : 0);
     const calculatedAmount = safeQuantity * safeMultiplier * safeUnitPrice;
     const amount = sourceAmount ?? calculatedAmount;
     const isTamperedFormula =
       sourceAmount !== undefined &&
-      Math.abs(sourceAmount - calculatedAmount) > 1000;
+      Math.abs(sourceAmount - calculatedAmount) >
+        RECONCILIATION_MISMATCH_THRESHOLD;
 
     // Determine line VAT rate
     let lineVatRate = section === 'I' ? sectionIVatRate : 0;

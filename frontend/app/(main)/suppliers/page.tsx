@@ -1,9 +1,9 @@
 'use client';
 
 import React from 'react';
-import { Segmented } from 'antd';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { useRouter } from 'next/navigation';
+import { PartnerDirectorySwitcher } from '@/components/common/PartnerDirectorySwitcher';
 import { SupplierManagementContent } from './components/SupplierManagementContent';
 
 export default function SuppliersPage() {
@@ -13,12 +13,13 @@ export default function SuppliersPage() {
   return (
     <div className={isCeoAdmin ? 'space-y-5' : ''} style={isCeoAdmin ? undefined : { padding: '24px' }}>
       {isCeoAdmin && (
-        <Segmented
-          block
-          value="suppliers"
-          onChange={(value) => value === 'customers' && router.push('/customers')}
-          options={[{ label: 'Khách hàng', value: 'customers' }, { label: 'Nhà cung cấp', value: 'suppliers' }]}
-          className="max-w-[420px]"
+        <PartnerDirectorySwitcher
+          activeTab="suppliers"
+          onChange={(nextTab) => {
+            if (nextTab === 'customers') {
+              router.push('/customers');
+            }
+          }}
         />
       )}
       <SupplierManagementContent />

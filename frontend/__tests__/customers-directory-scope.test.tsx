@@ -92,12 +92,10 @@ describe('Ticket 01: Customers Directory Scoped UI Hints & Controls', () => {
 
     await waitFor(() => {
       expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
-      expect(
-        screen.getByText('Khách hàng bạn phụ trách / đã import'),
-      ).toBeInTheDocument();
+      expect(screen.getByText('Khách hàng Sales A')).toBeInTheDocument();
     });
 
-    expect(screen.queryByText('Khách hàng toàn hệ thống')).toBeNull();
+    expect(screen.queryByText('Tổng khách hàng')).toBeNull();
     expect(screen.queryByLabelText('Mở thêm thao tác')).toBeNull();
 
     unmount();
@@ -140,14 +138,13 @@ describe('Ticket 01: Customers Directory Scoped UI Hints & Controls', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Khách hàng toàn hệ thống')).toBeInTheDocument();
       expect(
         screen.getByText('Chưa có khách hàng nào trong hệ thống'),
       ).toBeInTheDocument();
     });
   });
 
-  it('uses server meta.summary for full scoped KPI counts without firing a fallback 100-row query', async () => {
+  it('fetches customer list once without firing a redundant 100-row summary fallback query', async () => {
     act(() => {
       useAuthStore.getState().setUser(salesUser);
     });
@@ -186,13 +183,10 @@ describe('Ticket 01: Customers Directory Scoped UI Hints & Controls', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('145')).toBeInTheDocument();
-      expect(screen.getByText('140')).toBeInTheDocument();
-      expect(screen.getByText('45')).toBeInTheDocument();
-      expect(screen.getByText('100')).toBeInTheDocument();
-      expect(screen.getAllByText('Trong danh sách của bạn').length).toBeGreaterThanOrEqual(2);
+      expect(screen.getByText('Khách hàng Sales A')).toBeInTheDocument();
     });
 
+    expect(screen.queryByText('Tổng khách hàng')).not.toBeInTheDocument();
     expect(mockGetCustomers).toHaveBeenCalledTimes(1);
   });
 });

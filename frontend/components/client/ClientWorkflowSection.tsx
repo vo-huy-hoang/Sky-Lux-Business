@@ -1,213 +1,235 @@
 'use client';
 
 import React, { useState } from 'react';
-import {
-  FileAddOutlined,
-  SearchOutlined,
-  AuditOutlined,
-  CompassOutlined,
-  LockOutlined,
-  CheckCircleFilled,
-  ArrowRightOutlined,
-} from '@ant-design/icons';
-import { themeTokens } from '@/lib/theme/tokens.config';
+import { CheckCircleFilled, ArrowRightOutlined } from '@ant-design/icons';
+import { ClientSectionHeader } from './ClientSectionHeader';
+import { RevealBlock } from './RevealBlock';
 
 const workflowSteps = [
   {
     step: '01',
-    role: 'Kinh Doanh (Sales)',
-    roleBadge: 'BƯỚC 1: TIẾP NHẬN BÁO GIÁ',
-    icon: <FileAddOutlined />,
-    title: 'Tiếp Nhận & Bóc Tách Dự Toán Excel',
+    shortLabel: 'Kinh doanh',
+    role: 'Kinh doanh (Sales)',
+    title: 'Tiếp nhận & bóc tách dự toán Excel',
     description:
-      'Chuyên viên kinh doanh tiếp nhận yêu cầu từ khách hàng doanh nghiệp hoặc đại lý, tải lên file Excel dự toán mẫu. Hàng đợi BullMQ tự động bóc tách các dòng chi phí và khởi tạo hồ sơ tour ở trạng thái DRAFT.',
+      'Chuyên viên kinh doanh tải lên file Excel dự toán mẫu. Hàng đợi BullMQ tự động bóc tách doanh thu, chi phí và khởi tạo hồ sơ tour ở trạng thái DRAFT.',
     deliverable: 'Hồ sơ Tour DRAFT + Bảng dự toán V1',
-    metric: 'Bóc tách < 1.2s',
   },
   {
     step: '02',
-    role: 'Điều Hành (Operator)',
-    roleBadge: 'BƯỚC 2: KHẢO GIÁ DỊCH VỤ',
-    icon: <SearchOutlined />,
-    title: 'Bóc Tách Chi Phí & Khảo Giá Net Đối Tác',
+    shortLabel: 'Điều hành',
+    role: 'Điều hành (Operator)',
+    title: 'Khảo giá Net & gán nhà cung cấp',
     description:
-      'Bộ phận điều hành liên hệ các đối tác cung ứng trong mạng lưới (khách sạn, nhà xe, nhà hàng, vé tham quan) để chốt giá Net, bổ sung thuế VAT và tính toán tỷ suất lợi nhuận gộp an toàn cho tour.',
-    deliverable: 'Chi phí Cost Lines chi tiết + Gán Nhà Cung Cấp',
-    metric: 'Kiểm soát tỷ suất LN',
+      'Điều hành làm việc với khách sạn, nhà xe, nhà hàng và vé tham quan để chốt giá Net, tách VAT và cân đối biên lợi nhuận an toàn trước khi trình duyệt.',
+    deliverable: 'Chi phí Cost Lines chi tiết + Gán Nhà cung cấp',
   },
   {
     step: '03',
+    shortLabel: 'Ban Giám Đốc',
     role: 'Ban Giám Đốc (CEO)',
-    roleBadge: 'BƯỚC 3: PHÊ DUYỆT GIÁ BÁN',
-    icon: <AuditOutlined />,
-    title: 'Phê Duyệt Giá Thương Mại & Đóng Băng',
+    title: 'Phê duyệt giá thương mại & đóng băng',
     description:
-      'Ban Giám Đốc mở trung tâm phê duyệt, xem xét biên lợi nhuận gộp (Gross Margin %) so với chỉ tiêu kế hoạch. Bấm Phê Duyệt để đóng băng giá, kích hoạt bước ký hợp đồng và thu cọc của khách hàng.',
+      'Ban Giám Đốc đối chiếu biên lợi nhuận gộp (Gross Margin %) so với kế hoạch. Một thao tác phê duyệt sẽ đóng băng giá, kích hoạt ký hợp đồng và thu cọc.',
     deliverable: 'Hồ sơ APPROVED + Khóa sửa số tiền dự toán',
-    metric: 'Chống thất thoát doanh thu',
   },
   {
     step: '04',
-    role: 'Điều Hành Tour',
-    roleBadge: 'BƯỚC 4: TRIỂN KHAI TOUR',
-    icon: <CompassOutlined />,
-    title: 'Điều Phối Dịch Vụ & Lịch Trình Khởi Hành',
+    shortLabel: 'Triển khai',
+    role: 'Điều hành Tour',
+    title: 'Điều phối dịch vụ & lịch khởi hành',
     description:
-      'Điều hành phân công hướng dẫn viên, đặt cọc dịch vụ, theo dõi checklist công việc trước giờ khởi hành và nhận cảnh báo tự động về hạn thanh toán cọc đối tác trước 48h để đảm bảo dịch vụ không bị gián đoạn.',
+      'Phân công hướng dẫn viên, đặt cọc dịch vụ và theo dõi checklist vận hành; hệ thống tự động nhắc hạn cọc đối tác trước 48 giờ để bảo đảm không trễ giữ chỗ.',
     deliverable: 'Checklist hoàn tất + Lịch khởi hành đoàn tour',
-    metric: 'Cảnh báo hạn cọc 48h',
   },
   {
     step: '05',
-    role: 'Kế Toán & Giám Đốc',
-    roleBadge: 'BƯỚC 5: KHÓA SỔ TÀI CHÍNH',
-    icon: <LockOutlined />,
-    title: 'Đối Soát Thực Tế & Khóa Sổ Vĩnh Viễn',
+    shortLabel: 'Kế toán',
+    role: 'Kế toán & Giám Đốc',
+    title: 'Đối soát thực tế & khóa sổ vĩnh viễn',
     description:
-      'Sau khi đoàn tour hoàn tất, kế toán đối soát toàn bộ phiếu thu thực tế từ khách và hóa đơn chi đối tác, kiểm tra chênh lệch chi phí thực tế và thực hiện Khóa hồ sơ (LOCKED) bất biến.',
+      'Sau khi đoàn hoàn tất, kế toán đối soát toàn bộ phiếu thu từ khách và chứng từ chi đối tác, xác nhận chênh lệch thực tế và khóa hồ sơ (LOCKED) bất biến.',
     deliverable: 'Quyết toán tài chính + Đóng băng chứng từ vĩnh viễn',
-    metric: 'Bảo toàn số dư NUMERIC(18,2)',
   },
 ];
 
+const DIAL_CIRCUMFERENCE = 2 * Math.PI * 36;
+
 export function ClientWorkflowSection() {
   const [activeStepIndex, setActiveStepIndex] = useState(0);
+  const currentStep = workflowSteps[activeStepIndex];
+  const progressRatio = (activeStepIndex + 1) / workflowSteps.length;
+  const dashOffset = DIAL_CIRCUMFERENCE * (1 - progressRatio);
 
   return (
-    <section id="workflow" className="scroll-mt-24 sm:scroll-mt-28 py-24 md:py-36 bg-white border-t border-slate-100 select-none">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Section Heading */}
-        <div className="text-center max-w-3xl mx-auto mb-20">
-          <div className="p-1 rounded-full bg-emerald-950/[0.04] ring-1 ring-emerald-900/[0.08] inline-block mb-4 shadow-2xs">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-emerald-50 text-(--color-primary-800) text-[11px] font-black uppercase tracking-[0.16em]">
-              <span className="w-1.5 h-1.5 rounded-full bg-(--color-primary-600)" />
-              QUY TRÌNH VẬN HÀNH KHÉP KÍN
-            </div>
-          </div>
-
-          <h2 className="text-3xl sm:text-4xl lg:text-[46px] font-black text-(--color-text) tracking-tight leading-[1.15]">
-            5 Giai Đoạn Từ Báo Giá <br className="hidden sm:inline" />
-            <span
-              className="bg-clip-text text-transparent bg-gradient-to-r"
-              style={{
-                backgroundImage: `linear-gradient(135deg, ${themeTokens.brand.primary[900]}, ${themeTokens.brand.primary[600]})`,
-              }}
-            >
-              Đến Quyết Toán Khóa Sổ Hồ Sơ Tour
-            </span>
-          </h2>
-          <p className="mt-5 text-base sm:text-lg text-slate-600 leading-relaxed font-medium">
-            Quy trình làm việc chuẩn hóa giúp các phòng ban phối hợp nhịp nhàng, triệt tiêu sai sót dữ liệu và bảo đảm dòng tiền minh bạch.
-          </p>
+    <section
+      id="workflow"
+      className="relative scroll-mt-24 sm:scroll-mt-28 py-24 md:py-32 bg-[var(--color-primary-950)] text-white overflow-hidden select-none"
+    >
+      {/* Signature Rotating Concentric Orbital Rings (Synced Motion with Hero) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
+      >
+        <div className="relative w-[780px] h-[780px] rounded-full border border-dashed border-white/[0.08] hero-orbit-ccw">
+          <span className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 rounded-full bg-[var(--color-gold)]/70" />
+          <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-white/30" />
         </div>
+        <div className="absolute w-[520px] h-[520px] rounded-full border border-white/[0.06] hero-orbit-cw">
+          <span className="absolute top-1/2 -right-1 -translate-y-1/2 w-2 h-2 rounded-full bg-[var(--color-gold)] ring-4 ring-[var(--color-gold)]/15" />
+        </div>
+      </div>
 
-        {/* 5-Step Visual Interactive Timeline */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Step Selector Column (Left - 5 Cols) */}
-          <div className="lg:col-span-5 space-y-3">
+      <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+        <ClientSectionHeader
+          tone="dark"
+          eyebrow="Quy trình vận hành khép kín"
+          titlePrimary="Năm giai đoạn từ báo giá"
+          titleAccent="đến quyết toán khóa sổ hồ sơ tour"
+          description="Mọi phòng ban vận hành trên một trục quy trình xuyên suốt, triệt tiêu sai sót chuyển giao và giữ dòng tiền minh bạch."
+        />
+
+        <RevealBlock delayMs={100}>
+          {/* Symmetrical Horizontal 5-Step Progress Track */}
+          <div
+            role="tablist"
+            aria-label="5 giai đoạn quy trình vận hành"
+            className="grid grid-cols-2 sm:grid-cols-5 border-b border-white/15 mb-12 sm:mb-14"
+          >
             {workflowSteps.map((item, index) => {
               const isActive = activeStepIndex === index;
               return (
-                <div
+                <button
                   key={item.step}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
                   onClick={() => setActiveStepIndex(index)}
-                  className={`p-4 rounded-2xl border transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer flex items-center justify-between active:scale-[0.99] ${
-                    isActive
-                      ? 'bg-slate-50 border-(--color-primary-700) shadow-md ring-1 ring-(--color-primary-700)/25'
-                      : 'bg-white border-slate-200/80 hover:bg-slate-50/70 hover:border-slate-300'
+                  className={`group relative py-4 px-3 text-left sm:text-center transition-colors duration-200 cursor-pointer ${
+                    isActive ? 'text-white' : 'text-white/50 hover:text-white/85'
                   }`}
                 >
-                  <div className="flex items-center gap-3.5">
-                    <div
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm transition-all duration-300 ${
-                        isActive
-                          ? 'bg-(--color-primary-900) text-white shadow-xs scale-105'
-                          : 'bg-slate-100 text-slate-400'
-                      }`}
-                    >
-                      {item.step}
-                    </div>
-                    <div>
-                      <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                        {item.role}
-                      </div>
-                      <div
-                        className={`text-sm font-extrabold transition-colors duration-200 ${
-                          isActive ? 'text-(--color-primary-900)' : 'text-slate-800'
-                        }`}
-                      >
-                        {item.title}
-                      </div>
-                    </div>
+                  <div className="text-[11px] font-bold tracking-[0.18em] uppercase tabular-nums text-[#f0c75e]/90 mb-1">
+                    Bước {item.step}
                   </div>
-
-                  {isActive && (
-                    <span className="w-2 h-2 rounded-full bg-(--color-primary-700)" />
-                  )}
-                </div>
+                  <div className="text-sm font-bold tracking-tight">
+                    {item.shortLabel}
+                  </div>
+                  <span
+                    aria-hidden="true"
+                    className={`absolute bottom-0 left-0 right-0 h-[2px] bg-[var(--color-gold)] rounded-full transition-transform duration-300 origin-center ${
+                      isActive ? 'scale-x-100' : 'scale-x-0'
+                    }`}
+                  />
+                </button>
               );
             })}
           </div>
 
-          {/* Step Detail Card with Double-Bezel (Right - 7 Cols) */}
-          <div className="lg:col-span-7">
-            <div className="p-1.5 sm:p-2 rounded-[2.2rem] bg-slate-900/[0.03] ring-1 ring-slate-900/[0.06] shadow-sm">
-              <div className="bg-white rounded-[calc(2.2rem-0.5rem)] p-5 sm:p-8 md:p-10 shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)] min-h-[400px] flex flex-col justify-between transition-all">
-                <div>
-                  <div className="flex items-center justify-between mb-6 flex-wrap gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-black px-3.5 py-1 rounded-full bg-emerald-50 text-(--color-primary-800) border border-emerald-200/60">
-                        GIAI ĐOẠN {workflowSteps[activeStepIndex].step}
-                      </span>
-                      <span className="text-xs font-bold text-slate-400">
-                        • {workflowSteps[activeStepIndex].roleBadge}
-                      </span>
-                    </div>
-                    <div className="w-12 h-12 rounded-2xl bg-slate-50 border border-slate-200/60 flex items-center justify-center text-xl text-(--color-primary-700) shadow-xs">
-                      {workflowSteps[activeStepIndex].icon}
-                    </div>
-                  </div>
-
-                  <h3 className="text-2xl sm:text-3xl font-black text-(--color-text) mb-4">
-                    {workflowSteps[activeStepIndex].title}
-                  </h3>
-
-                  <p className="text-base text-slate-600 leading-relaxed mb-8 font-medium">
-                    {workflowSteps[activeStepIndex].description}
-                  </p>
+          {/* Open Architectural Stage */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+            {/* Left: Oversized Step Numeral + Animated Crossfade Copy */}
+            <div
+              key={currentStep.step}
+              className="lg:col-span-7 animate-fade-in"
+            >
+              <div className="flex items-start gap-5 sm:gap-7">
+                <div
+                  aria-hidden="true"
+                  className="hidden sm:block text-[72px] lg:text-[88px] font-extrabold leading-none tracking-tighter text-white/[0.1] tabular-nums select-none pt-1"
+                >
+                  {currentStep.step}
                 </div>
 
-                {/* Deliverable Box with Nested Action Button */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200/70 flex items-center justify-between flex-wrap gap-4">
-                  <div className="flex items-center gap-3.5">
-                    <CheckCircleFilled style={{ color: themeTokens.brand.primary[700] }} className="text-xl shrink-0" />
-                    <div>
-                      <span className="text-xs text-slate-400 font-bold block uppercase tracking-wider">
-                        Chuyển giao giai đoạn:
-                      </span>
-                      <strong className="text-sm font-extrabold text-(--color-primary-900)">
-                        {workflowSteps[activeStepIndex].deliverable}
-                      </strong>
-                    </div>
+                <div>
+                  <div className="text-xs font-semibold uppercase tracking-[0.16em] text-[#f0c75e] mb-3">
+                    Giai đoạn {currentStep.step} · {currentStep.role}
                   </div>
 
+                  <h3 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight leading-snug mb-4">
+                    {currentStep.title}
+                  </h3>
+
+                  <p className="text-sm sm:text-base text-white/75 leading-relaxed max-w-xl">
+                    {currentStep.description}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Kinetic Orbital Progress Dial Card */}
+            <div className="lg:col-span-5">
+              <div className="rounded-3xl border border-white/12 bg-white/[0.04] backdrop-blur-xs p-6 sm:p-8 space-y-6">
+                <div className="flex items-center gap-5">
+                  {/* Animated SVG Ring Dial */}
+                  <div className="relative w-20 h-20 shrink-0 flex items-center justify-center">
+                    <svg
+                      viewBox="0 0 88 88"
+                      className="w-full h-full -rotate-90"
+                      aria-hidden="true"
+                    >
+                      <circle
+                        cx="44"
+                        cy="44"
+                        r="36"
+                        stroke="rgba(255,255,255,0.12)"
+                        strokeWidth="2.5"
+                        fill="none"
+                      />
+                      <circle
+                        cx="44"
+                        cy="44"
+                        r="36"
+                        stroke="var(--color-gold)"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        fill="none"
+                        strokeDasharray={DIAL_CIRCUMFERENCE}
+                        strokeDashoffset={dashOffset}
+                        className="transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                      />
+                    </svg>
+                    <span className="absolute text-sm font-extrabold text-white tabular-nums">
+                      {Math.round(progressRatio * 100)}%
+                    </span>
+                  </div>
+
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-white/50 mb-1.5">
+                      Kết quả bàn giao
+                    </div>
+                    <div className="flex items-start gap-2 text-sm font-semibold text-white leading-snug">
+                      <CheckCircleFilled
+                        aria-hidden="true"
+                        className="text-[var(--color-gold-strong)] mt-0.5 shrink-0"
+                      />
+                      <span>{currentStep.deliverable}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-5 border-t border-white/10 flex items-center justify-between gap-4">
+                  <span className="text-xs font-medium text-white/55 tabular-nums">
+                    {activeStepIndex + 1} / {workflowSteps.length} giai đoạn
+                  </span>
+
                   <button
+                    type="button"
                     onClick={() =>
                       setActiveStepIndex((prev) => (prev + 1) % workflowSteps.length)
                     }
-                    className="pl-5 pr-2 py-2 rounded-full text-white text-xs font-bold hover:shadow-md active:scale-[0.98] transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer shadow-xs flex items-center gap-2.5 group"
-                    style={{ backgroundColor: themeTokens.brand.primary[900] }}
+                    className="relative overflow-hidden pl-5 pr-2 py-2 rounded-full bg-white hover:bg-[var(--color-primary-soft)] text-[var(--color-primary-950)] text-xs font-bold shadow-sm active:scale-[0.98] transition-all duration-200 cursor-pointer inline-flex items-center gap-2.5 group"
                   >
-                    <span>Giai đoạn tiếp theo</span>
-                    <span className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center transition-all group-hover:translate-x-0.5">
-                      <ArrowRightOutlined className="text-[9px]" />
+                    <span className="relative z-10">Giai đoạn tiếp theo</span>
+                    <span className="relative z-10 w-6 h-6 rounded-full bg-[var(--color-primary-950)] text-white flex items-center justify-center transition-transform duration-200 group-hover:translate-x-0.5">
+                      <ArrowRightOutlined aria-hidden="true" className="text-[10px]" />
                     </span>
                   </button>
                 </div>
               </div>
             </div>
           </div>
-        </div>
+        </RevealBlock>
       </div>
     </section>
   );

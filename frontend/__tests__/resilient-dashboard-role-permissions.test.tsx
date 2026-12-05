@@ -100,9 +100,9 @@ describe('Ticket 01: IAM Baseline Role Permissions & Resilient Dashboard', () =>
     expect(await screen.findByText('Chưa có quyền xem thống kê này')).toBeInTheDocument();
     expect(screen.getByText('Yêu cầu quyền dashboard.sales')).toBeInTheDocument();
 
-    // 3. Verify dossiers list and other widgets remain fully functional
+    // 3. Verify dossiers list and other widgets remain fully functional with single top Excel CTA for Sales
     expect(await screen.findByText('DOS-2026-001')).toBeInTheDocument();
-    expect(screen.getAllByText(/\+ Tạo Tour mới từ Excel|Import dự toán Excel/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('+ Tạo Tour mới từ Excel')).toHaveLength(1);
   });
 
   it('renders inline table alert when dossier listing fails without crashing the whole dashboard', async () => {

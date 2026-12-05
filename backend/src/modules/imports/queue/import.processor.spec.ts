@@ -5,6 +5,7 @@ import { ImportSession } from '../entities/import-session.entity';
 import { ImportRow } from '../entities/import-row.entity';
 import { ImportError } from '../entities/import-error.entity';
 import { Customer } from '../../customers/entities/customer.entity';
+import { Supplier } from '../../suppliers/entities/supplier.entity';
 import { Dossier } from '../../dossiers/entities/dossier.entity';
 import { CUSTOMER_BUDGET_FORMAT } from '../customer-budget.parser';
 
@@ -14,6 +15,7 @@ describe('ImportProcessor', () => {
   let rowRepository: any;
   let errorRepository: any;
   let customerRepository: any;
+  let supplierRepository: any;
   let dossierRepository: any;
 
   beforeEach(async () => {
@@ -42,6 +44,10 @@ describe('ImportProcessor', () => {
       save: jest.fn((entity) =>
         Promise.resolve({ id: 'auto-cust-uuid', ...entity }),
       ),
+    };
+
+    supplierRepository = {
+      find: jest.fn().mockResolvedValue([]),
     };
 
     const mockQueryBuilder: any = {
@@ -75,6 +81,10 @@ describe('ImportProcessor', () => {
         {
           provide: getRepositoryToken(Customer),
           useValue: customerRepository,
+        },
+        {
+          provide: getRepositoryToken(Supplier),
+          useValue: supplierRepository,
         },
         {
           provide: getRepositoryToken(Dossier),
@@ -1165,6 +1175,253 @@ describe('ImportProcessor', () => {
       expect(vnDateRow.normalizedData.startDate).toBe('2026-12-02');
       expect(vnDateRow.normalizedData.endDate).toBe('2026-12-05');
       expect(vnDateRow.normalizedData.hasWarning).toBe(false);
+    });
+  });
+
+  describe('Cleanup Logging & Lookup Failure Preview Warnings (Ticket 03)', () => {
+    it('logs Logger.warn on temp-file unlinkSync failure during handleParseExcel without leaking internal error to user rows', async () => {
+      const xlsx = require('xlsx');
+      const fs = require('fs');
+      const path = require('path');
+      const os = require('os');
+
+      const warnSpy = jest
+        .spyOn((processor as any).logger, 'warn')
+        .mockImplementation(() => {});
+
+      const sheet = xlsx.utils.aoa_to_sheet([
+        ['Mã hồ sơ', 'Tên hồ sơ', 'Mã khách hàng'],
+        ['D-CLEANUP-1', 'Tour Cleanup Test', 'KH001'],
+      ]);
+      const workbook = xlsx.utils.book_new();
+      xlsx.utils.book_append_sheet(workbook, sheet, 'Sheet1');
+      const tmpPath = path.join(os.tmpdir(), `cleanup-warn-${Date.now()}.xlsx`);
+      xlsx.writeFile(workbook, tmpPath);
+
+      const unlinkSpy = jest
+        .spyOn(fs, 'unlinkSync')
+        .mockImplementation(() => {
+          throw new Error('EPERM: operation not permitted');
+        });
+
+      try {
+        sessionRepository.findOne.mockResolvedValue({
+          id: 'session-cleanup-warn',
+          organizationId: 'org-id',
+          template: null,
+        });
+        rowRepository.find.mockResolvedValue([]);
+
+        await (processor as any).handleParseExcel({
+          data: {
+            sessionId: 'session-cleanup-warn',
+            filePath: tmpPath,
+          },
+        });
+
+        expect(warnSpy).toHaveBeenCalledWith(
+          expect.stringContaining('EPERM: operation not permitted'),
+        );
+        expect(errorRepository.save).not.toHaveBeenCalled();
+      } finally {
+        unlinkSpy.mockRestore();
+        warnSpy.mockRestore();
+        if (fs.existsSync(tmpPath)) {
+          fs.unlinkSync(tmpPath);
+        }
+      }
+    });
+
+    it('emits Logger.warn and SUPPLIER_LOOKUP_UNAVAILABLE row warning when supplier lookup throws during handleValidateRows', async () => {
+      const warnSpy = jest
+        .spyOn((processor as any).logger, 'warn')
+        .mockImplementation(() => {});
+
+      try {
+        sessionRepository.findOne.mockResolvedValue({
+          id: 'session-sup-err',
+          organizationId: 'org-id',
+          template: null,
+        });
+        rowRepository.find.mockResolvedValue([
+          {
+            id: 'row-sup-err',
+            rowNumber: 1,
+            rawData: {
+              'Mã hồ sơ': 'TOUR-SUP-ERR',
+              'Tên hồ sơ': 'Tour Lỗi Tra NCC',
+              'Tên khách hàng': 'Khách Hàng A',
+              'Ngày bắt đầu': '2026-08-10',
+              __importFormat: CUSTOMER_BUDGET_FORMAT,
+              __reconciliationResolution: 'USE_CALCULATED_LINES',
+              __revenueLines: [
+                { description: 'Người lớn', quantity: 2, unitPrice: 5_000_000, sortOrder: 0 },
+              ],
+              __costLines: [
+                {
+                  description: 'Khách sạn ABC',
+                  supplierName: 'Khách sạn ABC',
+                  quantity: 1,
+                  multiplier: 1,
+                  unitPrice: 2_000_000,
+                  sourceAmount: 2_000_000,
+                  vatRate: 0,
+                  sortOrder: 0,
+                },
+              ],
+            },
+            status: 'PENDING',
+          },
+        ]);
+        supplierRepository.find.mockRejectedValue(
+          new Error('Supplier DB connection timeout'),
+        );
+
+        await (processor as any).handleValidateRows('session-sup-err');
+
+        expect(warnSpy).toHaveBeenCalledWith(
+          expect.stringContaining('Supplier DB connection timeout'),
+        );
+        const savedRow = rowRepository.save.mock.calls[0][0];
+        expect(savedRow.status).toBe('VALID');
+        expect(savedRow.normalizedData.reconciliationResolution).toBe(
+          'USE_CALCULATED_LINES',
+        );
+        expect(savedRow.normalizedData.supplierResolution).toEqual([
+          { name: 'Khách sạn ABC', status: 'NEW_TO_BE_CREATED' },
+        ]);
+        expect(savedRow.normalizedData.hasWarning).toBe(true);
+        expect(savedRow.normalizedData.warnings).toEqual([
+          expect.objectContaining({
+            type: 'SUPPLIER_LOOKUP_UNAVAILABLE',
+            message: expect.any(String),
+          }),
+        ]);
+        expect(sessionRepository.update).toHaveBeenCalledWith(
+          'session-sup-err',
+          expect.objectContaining({
+            validRows: 1,
+            summary: expect.objectContaining({ warningRows: 1 }),
+          }),
+        );
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it('emits Logger.warn and DUPLICATE_CHECK_UNAVAILABLE row warning when dossier duplicate check throws', async () => {
+      const warnSpy = jest
+        .spyOn((processor as any).logger, 'warn')
+        .mockImplementation(() => {});
+
+      try {
+        sessionRepository.findOne.mockResolvedValue({
+          id: 'session-dup-err',
+          organizationId: 'org-id',
+          template: null,
+        });
+        rowRepository.find.mockResolvedValue([
+          {
+            id: 'row-dup-err',
+            rowNumber: 2,
+            rawData: {
+              'Mã hồ sơ': 'TOUR-DUP-ERR',
+              'Tên hồ sơ': 'Tour Lỗi Kiểm Tra Trùng',
+              'Mã khách hàng': 'KH-001',
+              'Ngày bắt đầu': '2026-09-01',
+            },
+            status: 'PENDING',
+          },
+        ]);
+        customerRepository.findOne.mockResolvedValue({
+          id: 'cust-1',
+          code: 'KH-001',
+        });
+        dossierRepository.findOne.mockRejectedValue(
+          new Error('Dossier query failed'),
+        );
+
+        await (processor as any).handleValidateRows('session-dup-err');
+
+        expect(warnSpy).toHaveBeenCalledWith(
+          expect.stringContaining('Dossier query failed'),
+        );
+        const savedRow = rowRepository.save.mock.calls[0][0];
+        expect(savedRow.status).toBe('VALID');
+        expect(savedRow.normalizedData.hasWarning).toBe(true);
+        expect(savedRow.normalizedData.warnings).toEqual([
+          expect.objectContaining({
+            type: 'DUPLICATE_CHECK_UNAVAILABLE',
+            message: expect.any(String),
+          }),
+        ]);
+        expect(sessionRepository.update).toHaveBeenCalledWith(
+          'session-dup-err',
+          expect.objectContaining({
+            validRows: 1,
+            summary: expect.objectContaining({ warningRows: 1 }),
+          }),
+        );
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it('counts warningRows on ERROR rows that carry SUPPLIER_LOOKUP_UNAVAILABLE warnings', async () => {
+      const warnSpy = jest
+        .spyOn((processor as any).logger, 'warn')
+        .mockImplementation(() => {});
+
+      try {
+        sessionRepository.findOne.mockResolvedValue({
+          id: 'session-err-warn',
+          organizationId: 'org-id',
+          template: null,
+        });
+        rowRepository.find.mockResolvedValue([
+          {
+            id: 'row-err-warn',
+            rowNumber: 1,
+            rawData: {
+              'Tên hồ sơ': 'Tour Lỗi Thiếu Khách + Lỗi NCC',
+              __importFormat: 'SKYLUX_CUSTOMER_BUDGET',
+              __costLines: [
+                {
+                  description: 'Khách sạn',
+                  supplierName: 'Resort Test',
+                  quantity: 1,
+                  multiplier: 1,
+                  unitPrice: 1000000,
+                },
+              ],
+            },
+            status: 'PENDING',
+          },
+        ]);
+        supplierRepository.find.mockRejectedValue(
+          new Error('Supplier DB down'),
+        );
+
+        await (processor as any).handleValidateRows('session-err-warn');
+
+        const savedRow = rowRepository.save.mock.calls[0][0];
+        expect(savedRow.status).toBe('ERROR');
+        expect(savedRow.normalizedData.hasWarning).toBe(true);
+        expect(savedRow.normalizedData.warnings).toEqual([
+          expect.objectContaining({
+            type: 'SUPPLIER_LOOKUP_UNAVAILABLE',
+          }),
+        ]);
+        expect(sessionRepository.update).toHaveBeenCalledWith(
+          'session-err-warn',
+          expect.objectContaining({
+            errorRows: 1,
+            summary: expect.objectContaining({ warningRows: 1 }),
+          }),
+        );
+      } finally {
+        warnSpy.mockRestore();
+      }
     });
   });
 });
