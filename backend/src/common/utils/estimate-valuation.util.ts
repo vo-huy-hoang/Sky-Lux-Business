@@ -10,6 +10,7 @@
  */
 
 export const EXCEL_VAT_DIVISOR = 1.08;
+export const RECONCILIATION_MISMATCH_THRESHOLD = 1000;
 
 export interface ValuationLineInput {
   quantity?: number | string | null;
@@ -246,9 +247,9 @@ export function reconcileEstimateValuation(
 
   let status: ReconciliationStatus = 'MATCHED';
   if (
-    revenueDelta > 1000 ||
-    costDelta > 1000 ||
-    profitDelta > 1000 ||
+    revenueDelta > RECONCILIATION_MISMATCH_THRESHOLD ||
+    costDelta > RECONCILIATION_MISMATCH_THRESHOLD ||
+    profitDelta > RECONCILIATION_MISMATCH_THRESHOLD ||
     hasLineTampering
   ) {
     status = 'MISMATCH';

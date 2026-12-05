@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import dayjs from 'dayjs';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -13,9 +13,12 @@ import {
   buildMonthWeeksMatrix,
   doesDossierOverlapRange,
   getCalendarVisibleRange,
+  getScheduleStatusMeta,
   projectCalendarSchedule,
   projectDaySchedule,
   projectWeekSchedule,
+  SCHEDULE_STATUSES,
+  SCHEDULE_STATUS_LABELS_TEXT,
 } from '@/app/main/tasks/components/calendar/calendar-projection';
 import CeoCalendarView from '@/app/main/tasks/components/CeoCalendarView';
 import CalendarHeaderToolbar from '@/app/main/tasks/components/calendar/CalendarHeaderToolbar';
@@ -111,7 +114,7 @@ describe('Calendar Architecture Seams', () => {
   });
 
   describe('CalendarLegendBar', () => {
-    it('renders all 4 business segment labels and realtime note', () => {
+    it('renders all 4 business segment labels without status badges or API note', () => {
       render(<CalendarLegendBar />);
 
       expect(screen.getByText('Mảng kinh doanh:')).toBeInTheDocument();
@@ -119,9 +122,11 @@ describe('Calendar Architecture Seams', () => {
       expect(screen.getByText('XE CHO THUÊ')).toBeInTheDocument();
       expect(screen.getByText('VÉ LẺ')).toBeInTheDocument();
       expect(screen.getByText('SỰ KIỆN')).toBeInTheDocument();
+      expect(screen.queryByText('Hoàn tất')).not.toBeInTheDocument();
+      expect(screen.queryByText('Đã khóa')).not.toBeInTheDocument();
       expect(
-        screen.getByText(/Dữ liệu thời gian thực từ API/i),
-      ).toBeInTheDocument();
+        screen.queryByText(/Dữ liệu thời gian thực từ API/i),
+      ).not.toBeInTheDocument();
     });
   });
 
@@ -270,8 +275,17 @@ describe('Calendar Architecture Seams', () => {
       expect(onOpenDossier).toHaveBeenCalledWith('dos-2');
     });
 
-    it('distinguishes COMPLETED (Hoàn tất) vs LOCKED (Đã khóa) status badges cleanly', () => {
+    it('distinguishes APPROVED (Đã duyệt), COMPLETED (Hoàn tất), and LOCKED (Đã khóa) status badges cleanly', () => {
       const mixedDossiers: DossierItem[] = [
+        {
+          id: 'dos-appr',
+          code: 'DS-APPR',
+          name: 'Tour Phú Quốc Đã Duyệt',
+          status: 'APPROVED',
+          startDate: '2026-10-05',
+          endDate: '2026-10-06',
+          customer: { displayName: 'Khách Đã Duyệt' },
+        } as any,
         {
           id: 'dos-comp',
           code: 'DS-COMP',
@@ -300,13 +314,14 @@ describe('Calendar Architecture Seams', () => {
         />,
       );
 
+      expect(screen.getByText('Đã duyệt')).toBeInTheDocument();
       expect(screen.getByText('Hoàn tất')).toBeInTheDocument();
       expect(screen.getByText('Đã khóa')).toBeInTheDocument();
     });
   });
 
   describe('calendar-projection pure module', () => {
-    it('projects overlapping COMPLETED and LOCKED dossiers across Month/Week/Day views and isolates unscheduled records', () => {
+    it('projects overlapping APPROVED, COMPLETED and LOCKED dossiers across Month/Week/Day views and isolates unscheduled records', () => {
       const decDate = dayjs('2026-12-10');
       const weeks = buildMonthWeeksMatrix(decDate, '2026-12-10');
       const visibleRange = getCalendarVisibleRange(decDate, 'MONTH');
@@ -315,6 +330,15 @@ describe('Calendar Architecture Seams', () => {
       expect(visibleRange.scheduleTo).toBe('2027-01-03');
 
       const dossiers: DossierItem[] = [
+        {
+          id: 'dos-approved',
+          code: 'HS-APPR',
+          name: 'Tour Đã Duyệt Tháng 12',
+          status: 'APPROVED',
+          startDate: '2026-12-09',
+          endDate: '2026-12-11',
+          customer: { displayName: 'Công Ty D' },
+        } as any,
         {
           id: 'dos-completed',
           code: 'HS-COMP',
@@ -337,33 +361,49 @@ describe('Calendar Architecture Seams', () => {
           id: 'dos-unscheduled',
           code: 'HS-NODATE',
           name: 'Tour Chưa Có Ngày',
-          status: 'COMPLETED',
+          status: 'APPROVED',
           startDate: undefined,
           customerName: 'Công Ty C',
         } as any,
       ];
 
       expect(doesDossierOverlapRange(dossiers[0], '2026-12-10', '2026-12-10')).toBe(true);
-      expect(doesDossierOverlapRange(dossiers[2], '2026-12-01', '2026-12-31')).toBe(false);
+      expect(doesDossierOverlapRange(dossiers[3], '2026-12-01', '2026-12-31')).toBe(false);
 
       const projection = projectCalendarSchedule(dossiers, weeks);
       expect(projection.unscheduledDossiers.map((d) => d.id)).toEqual(['dos-unscheduled']);
 
       const dec10Day = projectDaySchedule(dossiers, decDate);
-      expect(dec10Day.map((d) => d.id)).toEqual(['dos-completed', 'dos-locked']);
+      expect(dec10Day.map((d) => d.id)).toEqual(['dos-completed', 'dos-approved', 'dos-locked']);
 
       const weekCols = projectWeekSchedule(dossiers, decDate, '2026-12-10');
       expect(weekCols).toHaveLength(7);
       const thursdayCol = weekCols.find((c) => c.dayStr === '2026-12-10');
       expect(thursdayCol?.dossiers.map((d) => d.id)).toEqual([
         'dos-completed',
+        'dos-approved',
         'dos-locked',
       ]);
+
+      expect(SCHEDULE_STATUSES).toEqual(['APPROVED', 'COMPLETED', 'LOCKED']);
+      expect(SCHEDULE_STATUS_LABELS_TEXT).toBe('Đã duyệt / Hoàn tất / Đã khóa');
+      expect(getScheduleStatusMeta('APPROVED').tooltipTextClass).toBe(
+        'text-[var(--color-info-soft)]',
+      );
+      expect(getScheduleStatusMeta('COMPLETED').tooltipTextClass).toBe(
+        'text-[var(--color-gold-soft)]',
+      );
+      expect(getScheduleStatusMeta('LOCKED').tooltipTextClass).toBe(
+        'text-[var(--color-success-soft)]',
+      );
+      expect(getScheduleStatusMeta('UNKNOWN').tooltipTextClass).toBe(
+        'text-[var(--color-text-soft)]',
+      );
     });
   });
 
   describe('CeoCalendarView Executive Schedule Integration', () => {
-    it('fetches paginated COMPLETED & LOCKED dossiers for the visible window and surfaces unscheduled warning banner with direct links', async () => {
+    it('fetches paginated APPROVED, COMPLETED & LOCKED dossiers for the visible window and surfaces unscheduled warning banner with direct links', async () => {
       const qc = new QueryClient({
         defaultOptions: { queries: { retry: false } },
       });
@@ -389,6 +429,15 @@ describe('Calendar Architecture Seams', () => {
           return {
             data: [
               {
+                id: 'sched-page-0',
+                code: 'HS-SCHED-00',
+                name: 'Tour Approved Page 1',
+                status: 'APPROVED',
+                startDate: todayStr,
+                endDate: todayStr,
+                customer: { displayName: 'Khách Đã Duyệt Page 1' },
+              },
+              {
                 id: 'sched-page-1',
                 code: 'HS-SCHED-01',
                 name: 'Tour Page 1',
@@ -398,7 +447,7 @@ describe('Calendar Architecture Seams', () => {
                 customer: { displayName: 'Khách Page 1' },
               },
             ],
-            meta: { page: 1, pageSize: 100, total: 2, totalPages: 2 },
+            meta: { page: 1, pageSize: 100, total: 3, totalPages: 2 },
           };
         }
 
@@ -414,7 +463,7 @@ describe('Calendar Architecture Seams', () => {
               customer: { displayName: 'Khách Page 2' },
             },
           ],
-          meta: { page: 2, pageSize: 100, total: 2, totalPages: 2 },
+          meta: { page: 2, pageSize: 100, total: 3, totalPages: 2 },
         };
       });
 
@@ -425,6 +474,7 @@ describe('Calendar Architecture Seams', () => {
       );
 
       await waitFor(() => {
+        expect(screen.getByText('Khách Đã Duyệt Page 1')).toBeInTheDocument();
         expect(screen.getByText('Khách Page 1')).toBeInTheDocument();
         expect(screen.getByText('Khách Page 2')).toBeInTheDocument();
       });
@@ -435,9 +485,22 @@ describe('Calendar Architecture Seams', () => {
       const missingLink = screen.getByRole('link', { name: /HS-MISSING-01/i });
       expect(missingLink).toHaveAttribute('href', '/dossiers/missing-date-1');
 
+      const unscheduledGrid = missingLink.parentElement;
+      expect(unscheduledGrid?.className).toContain(
+        'grid-cols-[repeat(auto-fit,minmax(min(100%,300px),1fr))]',
+      );
+      expect(unscheduledGrid?.parentElement?.className).toContain('max-h-60');
+      expect(unscheduledGrid?.parentElement?.className).toContain('overflow-y-auto');
+
+      const unscheduledBadge = within(missingLink)
+        .getByText('Hoàn tất')
+        .closest('span[style]');
+      expect(unscheduledBadge?.className).toContain('whitespace-nowrap');
+      expect(unscheduledBadge?.className).toContain('shrink-0');
+
       expect(dossiersService.getDossiers).toHaveBeenCalledWith(
         expect.objectContaining({
-          statuses: ['COMPLETED', 'LOCKED'],
+          statuses: ['APPROVED', 'COMPLETED', 'LOCKED'],
           page: 1,
           limit: 100,
           scheduleFrom: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
@@ -447,7 +510,7 @@ describe('Calendar Architecture Seams', () => {
       );
       expect(dossiersService.getDossiers).toHaveBeenCalledWith(
         expect.objectContaining({
-          statuses: ['COMPLETED', 'LOCKED'],
+          statuses: ['APPROVED', 'COMPLETED', 'LOCKED'],
           unscheduledOnly: true,
         }),
         expect.any(Object),

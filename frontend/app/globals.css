@@ -181,6 +181,32 @@
     color: var(--color-surface);
   }
 
+  .skylux-directory-segmented.ant-segmented {
+    background: var(--color-rank-bg);
+    border: 1px solid var(--color-border);
+    padding: 3px;
+    border-radius: 10px;
+  }
+
+  .skylux-directory-segmented.ant-segmented .ant-segmented-item {
+    color: var(--color-text-muted);
+    border-radius: 7px;
+    transition: color 150ms ease, background-color 150ms ease;
+  }
+
+  .skylux-directory-segmented.ant-segmented
+    .ant-segmented-item:hover:not(.ant-segmented-item-selected) {
+    color: var(--color-text);
+    background: rgb(255 255 255 / 0.65);
+  }
+
+  .skylux-directory-segmented.ant-segmented .ant-segmented-item-selected,
+  .skylux-directory-segmented.ant-segmented .ant-segmented-thumb {
+    background: var(--color-surface);
+    color: var(--color-text);
+    box-shadow: 0 1px 3px rgb(16 24 20 / 0.1);
+  }
+
   .skylux-sidebar .ant-layout-sider-children {
     position: relative;
     min-height: 100dvh;
@@ -1076,11 +1102,11 @@
   @keyframes clientSlideUpCenter {
     from {
       opacity: 0;
-      transform: translate(-50%, 24px);
+      transform: translate3d(0, 24px, 0);
     }
     to {
       opacity: 1;
-      transform: translate(-50%, 0);
+      transform: translate3d(0, 0, 0);
     }
   }
 
@@ -1206,7 +1232,8 @@
     .hero-line-expand,
     .hero-orbit-cw,
     .hero-orbit-ccw,
-    .hero-scroll-drop {
+    .hero-scroll-drop,
+    .animate-slide-up-center {
       animation: none;
       opacity: 1;
       transform: none;

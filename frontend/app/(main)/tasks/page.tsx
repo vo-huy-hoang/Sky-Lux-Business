@@ -15,7 +15,6 @@ import {
   isSameDay,
   isInLastSevenDays,
 } from './helpers';
-import TaskSummaryCards from './components/TaskSummaryCards';
 import TaskFilterBar from './components/TaskFilterBar';
 import TaskBoard from './components/TaskBoard';
 import TaskSidePanel from './components/TaskSidePanel';
@@ -81,26 +80,6 @@ export default function TasksPage() {
       return true;
     });
   }, [allTasks, priority, debouncedSearch, timeRange]);
-
-  // Derived metrics
-  const metrics = useMemo(() => {
-    const current = new Date();
-    return {
-      today: allTasks.filter((task) => isSameDay(task.dueAt)).length,
-      overdue: allTasks.filter(
-        (task) =>
-          task.dueAt &&
-          new Date(task.dueAt) < current &&
-          task.status !== 'COMPLETED' &&
-          task.status !== 'CANCELLED',
-      ).length,
-      waiting: allTasks.filter((task) => task.status === 'WAITING').length,
-      completed: allTasks.filter(
-        (task) =>
-          task.status === 'COMPLETED' && isInLastSevenDays(task.completedAt),
-      ).length,
-    };
-  }, [allTasks]);
 
   // Reminder and dossier task subsets for side panel
   const reminderTasks = useMemo(
@@ -176,9 +155,6 @@ export default function TasksPage() {
           </div>
         </div>
       )}
-
-      {/* 4 thẻ thống kê tổng quan (Hôm nay, Quá hạn, Chờ xử lý, Hoàn thành tuần này) */}
-      <TaskSummaryCards metrics={metrics} isLoading={isLoading} />
 
       {isCeoAdmin && ceoView === 'CALENDAR' ? (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">

@@ -5,14 +5,11 @@ import {
   Avatar,
   Button,
   Card,
-  Col,
   Empty,
   Input,
   Popconfirm,
   Result,
-  Row,
   Select,
-  Segmented,
   Skeleton,
   Space,
   Table,
@@ -21,16 +18,13 @@ import {
   message,
 } from 'antd';
 import {
-  ArrowUpOutlined,
   CalendarOutlined,
   DeleteOutlined,
   EyeOutlined,
-  FolderOpenOutlined,
   ReloadOutlined,
   SearchOutlined,
   StarFilled,
   TeamOutlined,
-  UserOutlined,
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { customersService } from '@/services/customers.service';
@@ -48,9 +42,9 @@ import { useAuthStore } from '@/lib/stores/auth-store';
 import { useRouter } from 'next/navigation';
 import { useDebounce } from '@/hooks/use-debounce';
 import { SupplierManagementContent } from '../suppliers/components/SupplierManagementContent';
+import { PartnerDirectorySwitcher } from '@/components/common/PartnerDirectorySwitcher';
 import {
   extractSafeCustomerErrorMessage,
-  resolveCustomerDirectorySummary,
   resolveCustomerDirectoryViewState,
 } from './directory-state';
 
@@ -104,23 +98,18 @@ export default function CustomersPage() {
   });
 
   const serverSummary = data?.meta?.summary;
-
-  const {
-    data: summaryData,
-    isLoading: isLoadingSummaryFallback,
-    isError: isSummaryError,
-    refetch: refetchSummary,
-  } = useQuery({
-    queryKey: queryKeys.customers.summary(),
-    queryFn: ({ signal }) =>
-      customersService.getCustomers({ page: 1, limit: 100 }, { signal }),
-    enabled: Boolean(data) && !serverSummary && !isError,
-  });
-
-  const isLoadingSummary =
-    !isError &&
-    (isLoading ||
-      (Boolean(data) && !serverSummary && isLoadingSummaryFallback));
+  const hasActiveFilters = Boolean(
+    debouncedSearch || customerTypeGroup || status,
+  );
+  const resolvedCustomerTotal = isError
+    ? null
+    : typeof serverSummary?.total === 'number'
+      ? serverSummary.total
+      : !hasActiveFilters && !isLoading && typeof data?.meta?.total === 'number'
+        ? data.meta.total
+        : isLoading
+          ? null
+          : undefined;
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => customersService.deleteCustomer(id),
@@ -149,18 +138,6 @@ export default function CustomersPage() {
   const errorMessage = useMemo(
     () => (isError ? extractSafeCustomerErrorMessage(error) : ''),
     [isError, error],
-  );
-
-  const summary = useMemo(
-    () =>
-      resolveCustomerDirectorySummary({
-        isError,
-        isSummaryError,
-        serverSummary,
-        summaryData,
-        data,
-      }),
-    [isError, isSummaryError, serverSummary, summaryData, data],
   );
 
   const columns = [
@@ -315,56 +292,13 @@ export default function CustomersPage() {
     },
   ];
 
-  const hasSummaryError = isError || (!serverSummary && isSummaryError);
-  const errorHint = 'Không thể tải dữ liệu';
-  const scopeHint = serverSummary
-    ? canViewAllCustomers
-      ? 'Toàn doanh nghiệp'
-      : 'Trong danh sách của bạn'
-    : 'Theo trang dữ liệu tải';
-
-  const metricCards = [
-    {
-      label: 'Tổng khách hàng',
-      value: summary.total,
-      icon: <TeamOutlined />,
-      bubble: 'bg-[var(--color-primary-soft)] text-[var(--color-primary-600)]',
-      hint: canViewAllCustomers
-        ? 'Khách hàng toàn hệ thống'
-        : 'Khách hàng bạn phụ trách / đã import',
-    },
-    {
-      label: 'Đang chăm sóc',
-      value: summary.active,
-      icon: <UserOutlined />,
-      bubble: 'bg-[var(--color-gold-soft)] text-[var(--color-gold)]',
-      hint: 'Trạng thái active',
-    },
-    {
-      label: 'Doanh nghiệp',
-      value: summary.business,
-      icon: <TeamOutlined />,
-      bubble: 'bg-[var(--color-info-soft)] text-[var(--color-info)]',
-      hint: scopeHint,
-    },
-    {
-      label: 'Cá nhân',
-      value: summary.individual,
-      icon: <FolderOpenOutlined />,
-      bubble: 'bg-[var(--color-primary-soft)] text-[var(--color-primary-600)]',
-      hint: scopeHint,
-    },
-  ];
-
   return (
     <div className="space-y-5">
       {isCeoAdmin && (
-        <Segmented
-          block
-          value={activeDirectoryTab}
-          onChange={(value) => setActiveDirectoryTab(value as 'customers' | 'suppliers')}
-          options={[{ label: 'Khách hàng', value: 'customers' }, { label: 'Nhà cung cấp', value: 'suppliers' }]}
-          className="max-w-[420px]"
+        <PartnerDirectorySwitcher
+          activeTab={activeDirectoryTab}
+          onChange={setActiveDirectoryTab}
+          customerTotal={resolvedCustomerTotal}
         />
       )}
 
@@ -372,34 +306,6 @@ export default function CustomersPage() {
         <SupplierManagementContent />
       ) : (
         <>
-      <Row gutter={[16, 16]}>
-        {metricCards.map((metric) => (
-          <Col xs={24} sm={12} xl={6} key={metric.label}>
-            <Card className="skylux-card skylux-kpi">
-              <div className="flex items-center gap-5">
-                <span className={`skylux-icon-bubble ${metric.bubble}`}>{metric.icon}</span>
-                <div>
-                  <Text className="text-sm text-slate-500">{metric.label}</Text>
-                  <div className="mt-1 text-[30px] font-bold leading-none text-[var(--color-primary-900)]">
-                    {isLoadingSummary ? <Skeleton.Input active size="small" /> : metric.value}
-                  </div>
-                  <div
-                    className={`mt-3 text-xs font-medium ${
-                      hasSummaryError
-                        ? 'text-[var(--color-danger)]'
-                        : 'text-[var(--color-primary-600)]'
-                    }`}
-                  >
-                    {!hasSummaryError && <ArrowUpOutlined />}{' '}
-                    {hasSummaryError ? errorHint : metric.hint}
-                  </div>
-                </div>
-              </div>
-            </Card>
-          </Col>
-        ))}
-      </Row>
-
       <Card className="skylux-card">
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_220px_220px_auto_auto]">
           <Input
@@ -440,9 +346,6 @@ export default function CustomersPage() {
             icon={<ReloadOutlined />}
             onClick={() => {
               void refetch();
-              if (!serverSummary && isSummaryError) {
-                void refetchSummary();
-              }
             }}
           >
             Làm mới

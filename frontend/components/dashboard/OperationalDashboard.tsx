@@ -410,17 +410,19 @@ export function OperationalDashboard() {
         </Card>
       </WidgetErrorBoundary>
 
-      <div className="flex justify-end">
-        <Link href="/imports">
-          <Button
-            icon={<FileExcelOutlined />}
-            type={isSales ? 'primary' : 'default'}
-            className={isSales ? 'skylux-primary-button' : 'skylux-outline-button'}
-          >
-            {isSales ? '+ Tạo Tour mới từ Excel' : 'Import dự toán Excel'}
-          </Button>
-        </Link>
-      </div>
+      {!isSales && (
+        <div className="flex justify-end">
+          <Link href="/imports">
+            <Button
+              icon={<FileExcelOutlined />}
+              type="default"
+              className="skylux-outline-button"
+            >
+              Import dự toán Excel
+            </Button>
+          </Link>
+        </div>
+      )}
     </div>
   );
 }

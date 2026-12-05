@@ -138,16 +138,14 @@ describe('CustomersPage explicit error, loading, empty, and populated states', (
     expect(screen.getByText(/Không thể tải danh sách khách hàng/i)).toBeInTheDocument();
     expect(screen.getByText(/Lỗi truy vấn dữ liệu khách hàng từ máy chủ/i)).toBeInTheDocument();
 
-    // Must NOT display empty-portfolio messages while in error state
+    // Must NOT display empty-portfolio messages or fake zero values while in error state
     expect(
       screen.queryByText('Bạn chưa phụ trách hoặc import khách hàng nào'),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByText('Chưa có khách hàng nào trong hệ thống'),
     ).not.toBeInTheDocument();
-
-    // All 4 KPI cards must display unavailable placeholder '—' instead of fake '0'
-    expect(screen.getAllByText('—')).toHaveLength(4);
+    expect(screen.queryByText('Tổng khách hàng')).not.toBeInTheDocument();
     expect(screen.queryByText('0')).not.toBeInTheDocument();
 
     // Clicking "Thử lại" calls refetch and recovers to populated view
@@ -187,11 +185,10 @@ describe('CustomersPage explicit error, loading, empty, and populated states', (
     expect(
       screen.queryByText('Chưa có khách hàng nào trong hệ thống'),
     ).not.toBeInTheDocument();
-    expect(screen.getAllByText('—')).toHaveLength(4);
     expect(screen.queryByText('0')).not.toBeInTheDocument();
   });
 
-  it('shows 0 KPIs and normal empty-state copy when API succeeds 200 with 0 records', async () => {
+  it('shows normal empty-state copy without summary cards when API succeeds 200 with 0 records', async () => {
     mockGetCustomers.mockResolvedValue({
       data: [],
       meta: {
@@ -221,11 +218,10 @@ describe('CustomersPage explicit error, loading, empty, and populated states', (
     });
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByText('—')).not.toBeInTheDocument();
-    expect(screen.getAllByText('0')).toHaveLength(4);
+    expect(screen.queryByText('Tổng khách hàng')).not.toBeInTheDocument();
   });
 
-  it('renders populated customer table and KPI metrics on 200 success', async () => {
+  it('renders populated customer table on 200 success', async () => {
     mockGetCustomers.mockResolvedValue({
       data: [
         {
@@ -266,10 +262,7 @@ describe('CustomersPage explicit error, loading, empty, and populated states', (
     });
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByText('12')).toBeInTheDocument();
-    expect(screen.getByText('10')).toBeInTheDocument();
-    expect(screen.getByText('4')).toBeInTheDocument();
-    expect(screen.getByText('8')).toBeInTheDocument();
+    expect(screen.queryByText('Tổng khách hàng')).not.toBeInTheDocument();
   });
 
   it('joins Nest ValidationPipe string[] error messages safely in the alert', async () => {
@@ -301,56 +294,6 @@ describe('CustomersPage explicit error, loading, empty, and populated states', (
         'Loại khách hàng không hợp lệ; limit must not be greater than 100',
       ),
     ).toBeInTheDocument();
-    expect(screen.getAllByText('—')).toHaveLength(4);
     expect(screen.queryByText('0')).not.toBeInTheDocument();
-  });
-
-  it('shows unavailable KPI placeholders instead of partial-page counts when summary fallback query fails, while keeping table rows intact', async () => {
-    mockGetCustomers.mockImplementation((params?: { page?: number; limit?: number }) => {
-      if (params?.limit === 100) {
-        return Promise.reject(new Error('Summary fallback failed'));
-      }
-      return Promise.resolve({
-        data: [
-          {
-            id: 'c-20',
-            code: 'KH-020',
-            displayName: 'Khách hàng Trang 1',
-            customerType: 'INDIVIDUAL',
-            status: 'ACTIVE',
-            phone: '0909999888',
-            dossierCount: 1,
-            contacts: [],
-            createdAt: '2026-12-01T00:00:00.000Z',
-            updatedAt: '2026-12-01T00:00:00.000Z',
-          },
-        ],
-        meta: {
-          page: 1,
-          pageSize: 10,
-          total: 25,
-          totalPages: 3,
-        },
-      });
-    });
-
-    render(
-      <TestProviders>
-        <CustomersPage />
-      </TestProviders>,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Khách hàng Trang 1')).toBeInTheDocument();
-    });
-
-    await waitFor(() => {
-      expect(screen.getAllByText('—')).toHaveLength(4);
-    });
-
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getAllByText('Không thể tải dữ liệu')).toHaveLength(4);
-    expect(screen.queryByText('25')).not.toBeInTheDocument();
-    expect(screen.queryByText('Theo trang dữ liệu tải')).not.toBeInTheDocument();
   });
 });

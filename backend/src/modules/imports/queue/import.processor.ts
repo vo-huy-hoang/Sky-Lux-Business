@@ -9,7 +9,7 @@ import * as xlsx from 'xlsx';
 import { ImportSession } from '../entities/import-session.entity';
 import { ImportRow } from '../entities/import-row.entity';
 import { ImportError } from '../entities/import-error.entity';
-import { ImportSessionStatus } from '../../../common/enums';
+import { ImportSessionStatus, PriorityLevel } from '../../../common/enums';
 import { Customer } from '../../customers/entities/customer.entity';
 import { Supplier } from '../../suppliers/entities/supplier.entity';
 import { Dossier } from '../../dossiers/entities/dossier.entity';
@@ -17,10 +17,16 @@ import {
   CUSTOMER_BUDGET_FORMAT,
   computeFinancialReconciliation,
   findCustomerBudgetSheet,
-  isCustomerBudgetWorkbook,
   looksLikeCustomerBudgetWorkbook,
   parseCustomerBudgetWorkbook,
 } from '../customer-budget.parser';
+import {
+  ImportedBudgetPayload,
+  ImportedNormalizedDossierPayload,
+  ImportedSupplierResolutionItem,
+  ImportStagingWarning,
+  resolveReconciliationResolution,
+} from '../imported-budget-payload.types';
 import {
   extractDatesFromStagingRecord,
   normalizeCalendarDate,
@@ -79,6 +85,16 @@ export class ImportProcessor extends WorkerHost {
         summary: { error: error.message },
       });
       throw error;
+    }
+  }
+
+  private cleanupTempFile(filePath: string) {
+    try {
+      fs.unlinkSync(filePath);
+    } catch (err: any) {
+      this.logger.warn(
+        `Không thể xóa tệp tin tạm "${filePath}": ${err?.message || err}`,
+      );
     }
   }
 
@@ -145,9 +161,7 @@ export class ImportProcessor extends WorkerHost {
       });
       await this.errorRepository.save(errorEntity);
 
-      try {
-        fs.unlinkSync(filePath);
-      } catch (e) {}
+      this.cleanupTempFile(filePath);
 
       await this.sessionRepository.update(sessionId, {
         status: ImportSessionStatus.READY_FOR_REVIEW,
@@ -173,11 +187,7 @@ export class ImportProcessor extends WorkerHost {
     await this.rowRepository.save(importRows);
 
     // Clean up temporary local file
-    try {
-      fs.unlinkSync(filePath);
-    } catch (e) {
-      // Ignore cleanup error
-    }
+    this.cleanupTempFile(filePath);
 
     // Update session status to READY_FOR_REVIEW
     await this.sessionRepository.update(sessionId, {
@@ -249,6 +259,9 @@ export class ImportProcessor extends WorkerHost {
       const data = row.rawData;
 
       const isCustomerBudget = data.__importFormat === CUSTOMER_BUDGET_FORMAT;
+      const budgetData = isCustomerBudget
+        ? (data as ImportedBudgetPayload)
+        : undefined;
 
       // 1. Basic validation rules for Dossier import
       const code = String(data[codeKey] || '').trim();
@@ -362,24 +375,21 @@ export class ImportProcessor extends WorkerHost {
       const normalizedStartDate = stagingDates.startDate;
       const normalizedEndDate = stagingDates.endDate;
 
-      let supplierResolution: Array<{
-        name: string;
-        status: 'EXISTING' | 'NEW_TO_BE_CREATED';
-        id?: string;
-      }> = [];
+      let supplierResolution: ImportedSupplierResolutionItem[] = [];
+      let supplierLookupUnavailable = false;
 
       if (
-        isCustomerBudget &&
-        data.__costLines &&
-        Array.isArray(data.__costLines)
+        budgetData &&
+        budgetData.__costLines &&
+        Array.isArray(budgetData.__costLines)
       ) {
         const rawSupplierNames = Array.from(
           new Set(
-            data.__costLines
-              .map((l: any) => String(l.supplierName || '').trim())
+            budgetData.__costLines
+              .map((l) => String(l.supplierName || '').trim())
               .filter(Boolean),
           ),
-        ) as string[];
+        );
 
         if (rawSupplierNames.length > 0 && this.supplierRepository) {
           try {
@@ -400,7 +410,11 @@ export class ImportProcessor extends WorkerHost {
                 ...(existingId ? { id: existingId } : {}),
               };
             });
-          } catch (supErr) {
+          } catch (supErr: any) {
+            supplierLookupUnavailable = true;
+            this.logger.warn(
+              `Lỗi đối soát nhà cung cấp khi kiểm duyệt import (session ${sessionId}, row ${row.rowNumber}): ${supErr?.message || supErr}`,
+            );
             supplierResolution = rawSupplierNames.map((supplierName) => ({
               name: supplierName,
               status: 'NEW_TO_BE_CREATED',
@@ -414,7 +428,21 @@ export class ImportProcessor extends WorkerHost {
         }
       }
 
-      const baseNormalizedData = {
+      const baseWarnings: ImportStagingWarning[] = [];
+      if (supplierLookupUnavailable) {
+        baseWarnings.push({
+          type: 'SUPPLIER_LOOKUP_UNAVAILABLE',
+          message:
+            'Không thể đối soát danh sách nhà cung cấp hiện có do lỗi truy vấn tạm thời. Hệ thống sẽ đối chiếu lại khi xác nhận import.',
+        });
+      }
+
+      const reconciliationResolution = resolveReconciliationResolution(
+        row.normalizedData as ImportedNormalizedDossierPayload | undefined,
+        budgetData,
+      );
+
+      const baseNormalizedData: ImportedNormalizedDossierPayload = {
         code: sanitizeCellValue(code),
         name: sanitizeCellValue(name),
         customerId: customer?.id || undefined,
@@ -429,19 +457,8 @@ export class ImportProcessor extends WorkerHost {
         route: sanitizeCellValue(String(data[routeKey] || '').trim()),
         startDate: normalizedStartDate,
         endDate: normalizedEndDate,
-        warnings: [] as Array<
-          | {
-              type: 'DUPLICATE_ACTIVE_DOSSIER';
-              existingDossierId: string;
-              existingDossierCode: string;
-              message: string;
-            }
-          | {
-              type: 'MISSING_SCHEDULE_DATE';
-              message: string;
-            }
-        >,
-        hasWarning: false,
+        warnings: baseWarnings,
+        hasWarning: baseWarnings.length > 0,
         ...(isCustomerBudget && data.tourDuration
           ? {
               tourDuration: sanitizeCellValue(
@@ -449,29 +466,29 @@ export class ImportProcessor extends WorkerHost {
               ),
             }
           : {}),
-        priority: data[priorityKey] || 'MEDIUM',
+        priority: (data[priorityKey] as PriorityLevel) || PriorityLevel.MEDIUM,
         ...(effectiveCustomerName
           ? { customerName: sanitizeCellValue(effectiveCustomerName) }
           : {}),
         ...(phone ? { phone: sanitizeCellValue(phone) } : {}),
         ...(email ? { email: sanitizeCellValue(email) } : {}),
         ...(normalizedDob ? { dateOfBirth: normalizedDob } : {}),
-        ...(isCustomerBudget
+        ...(budgetData
           ? {
               importFormat: CUSTOMER_BUDGET_FORMAT,
-              businessLineCode: data.__businessLineCode,
-              businessLineName: data.__businessLineName,
-              marketTypeCode: data.__marketTypeCode,
-              marketTypeName: data.__marketTypeName,
-              revenueLines: data.__revenueLines,
-              costLines: data.__costLines,
-              sourceSummary: data.__sourceSummary,
+              businessLineCode: budgetData.__businessLineCode,
+              businessLineName: budgetData.__businessLineName,
+              marketTypeCode: budgetData.__marketTypeCode,
+              marketTypeName: budgetData.__marketTypeName,
+              revenueLines: budgetData.__revenueLines,
+              costLines: budgetData.__costLines,
+              sourceSummary: budgetData.__sourceSummary,
               financialReconciliation: computeFinancialReconciliation(
-                data.__revenueLines || [],
-                data.__costLines || [],
-                data.__sourceSummary,
+                budgetData.__revenueLines || [],
+                budgetData.__costLines || [],
+                budgetData.__sourceSummary,
               ),
-              reconciliationResolution: data.__reconciliationResolution,
+              reconciliationResolution,
               supplierResolution,
             }
           : {}),
@@ -480,6 +497,9 @@ export class ImportProcessor extends WorkerHost {
       if (errors.length > 0) {
         // Save errors while preserving parsed preview normalizedData
         errorRowsCount++;
+        if (baseNormalizedData.hasWarning) {
+          warningRowsCount++;
+        }
         row.status = 'ERROR';
         row.normalizedData = baseNormalizedData;
 
@@ -511,12 +531,11 @@ export class ImportProcessor extends WorkerHost {
         row.status = 'VALID';
 
         // Check duplicate with active dossiers (deletedAt IS NULL)
-        let duplicateWarning: {
-          type: 'DUPLICATE_ACTIVE_DOSSIER';
-          existingDossierId: string;
-          existingDossierCode: string;
-          message: string;
-        } | null = null;
+        let duplicateWarning: Extract<
+          ImportStagingWarning,
+          { type: 'DUPLICATE_ACTIVE_DOSSIER' }
+        > | null = null;
+        let duplicateCheckUnavailable = false;
 
         if (this.dossierRepository) {
           try {
@@ -574,26 +593,23 @@ export class ImportProcessor extends WorkerHost {
               };
             }
           } catch (err: any) {
+            duplicateCheckUnavailable = true;
             this.logger.warn(
-              `Lỗi đối soát trùng lặp hồ sơ import: ${err?.message}`,
+              `Lỗi đối soát trùng lặp hồ sơ import (session ${sessionId}, row ${row.rowNumber}): ${err?.message || err}`,
             );
           }
         }
 
-        const rowWarnings: Array<
-          | {
-              type: 'DUPLICATE_ACTIVE_DOSSIER';
-              existingDossierId: string;
-              existingDossierCode: string;
-              message: string;
-            }
-          | {
-              type: 'MISSING_SCHEDULE_DATE';
-              message: string;
-            }
-        > = [];
+        const rowWarnings: ImportStagingWarning[] = [...baseWarnings];
         if (duplicateWarning) {
           rowWarnings.push(duplicateWarning);
+        }
+        if (duplicateCheckUnavailable) {
+          rowWarnings.push({
+            type: 'DUPLICATE_CHECK_UNAVAILABLE',
+            message:
+              'Không thể kiểm tra trùng lặp với hồ sơ đang hoạt động do lỗi truy vấn tạm thời. Vui lòng kiểm tra thủ công trước khi xác nhận.',
+          });
         }
         if (!normalizedStartDate) {
           rowWarnings.push({

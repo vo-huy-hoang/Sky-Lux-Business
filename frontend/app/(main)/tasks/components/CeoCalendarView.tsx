@@ -3,16 +3,17 @@
 import React from 'react';
 import Link from 'next/link';
 import { Spin, Alert, Button, Collapse } from 'antd';
-import { CalendarOutlined, WarningOutlined, ArrowRightOutlined } from '@ant-design/icons';
+import { CalendarOutlined, WarningOutlined } from '@ant-design/icons';
 import { useCalendarState } from './calendar/useCalendarState';
 import CalendarHeaderToolbar from './calendar/CalendarHeaderToolbar';
 import CalendarMonthGrid from './calendar/CalendarMonthGrid';
 import CalendarWeekGrid from './calendar/CalendarWeekGrid';
 import CalendarDayGrid from './calendar/CalendarDayGrid';
 import CalendarLegendBar from './calendar/CalendarLegendBar';
+import { ScheduleStatusBadge } from './calendar/ScheduleStatusBadge';
 import {
   getDossierCustomerDisplayName,
-  getScheduleStatusMeta,
+  SCHEDULE_STATUS_LABELS_TEXT,
 } from './calendar/calendar-projection';
 
 export * from './calendar/calendar-types';
@@ -49,54 +50,58 @@ export default function CeoCalendarView() {
                 key: 'unscheduled',
                 label: (
                   <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[var(--color-text)]">
-                    <WarningOutlined className="text-[var(--color-warning)]" />
+                    <WarningOutlined
+                      aria-hidden="true"
+                      className="shrink-0 text-[var(--color-warning)]"
+                    />
                     <span>
                       Hồ sơ chưa có ngày khởi hành ({unscheduledDossiers.length})
                     </span>
                     <span className="text-xs font-normal text-[var(--color-text-muted)]">
-                      — Các hồ sơ Hoàn tất / Đã khóa thiếu ngày đi sẽ chưa thể hiển thị trên lưới lịch
+                      — Các hồ sơ {SCHEDULE_STATUS_LABELS_TEXT} thiếu ngày đi sẽ chưa thể hiển thị trên lưới lịch
                     </span>
                   </div>
                 ),
                 children: (
-                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {unscheduledDossiers.map((dossier) => {
-                      const statusMeta = getScheduleStatusMeta(dossier.status);
-                      const customerName = getDossierCustomerDisplayName(dossier);
+                  <div className="mt-2 max-h-60 overflow-y-auto p-0.5 pr-1">
+                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,300px),1fr))] gap-2.5">
+                      {unscheduledDossiers.map((dossier) => {
+                        const customerName = getDossierCustomerDisplayName(dossier);
 
-                      return (
-                        <Link
-                          key={dossier.id}
-                          href={`/dossiers/${dossier.id}`}
-                          className="group flex items-center justify-between gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-xs transition-all hover:border-[var(--color-primary-600)] hover:shadow-xs"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-mono font-semibold text-[var(--color-text-muted)]">
-                                {dossier.code}
-                              </span>
-                              <span
-                                className="rounded border px-1.5 py-0 text-[10px] font-bold"
-                                style={statusMeta.badgeStyle}
-                              >
-                                {statusMeta.label}
-                              </span>
+                        return (
+                          <Link
+                            key={dossier.id}
+                            href={`/dossiers/${dossier.id}`}
+                            className="group flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-xs transition-all hover:border-[var(--color-primary-600)] hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary-600)]"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <span className="max-w-full truncate font-mono font-semibold text-[var(--color-text-muted)]">
+                                  {dossier.code}
+                                </span>
+                                <ScheduleStatusBadge
+                                  status={dossier.status}
+                                  compact
+                                />
+                              </div>
+                              <div className="mt-0.5 truncate font-medium text-[var(--color-text)]">
+                                {dossier.name}
+                              </div>
+                              <div className="truncate text-[11px] text-[var(--color-text-muted)]">
+                                {customerName}
+                              </div>
                             </div>
-                            <div className="mt-0.5 truncate font-medium text-[var(--color-text)]">
-                              {dossier.name}
-                            </div>
-                            <div className="truncate text-[11px] text-[var(--color-text-muted)]">
-                              {customerName}
-                            </div>
-                          </div>
-                          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-[var(--color-primary-700)] group-hover:underline">
-                            <CalendarOutlined />
-                            <span>Bổ sung</span>
-                            <ArrowRightOutlined className="text-[10px]" />
-                          </span>
-                        </Link>
-                      );
-                    })}
+                            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-[var(--color-primary-700)] group-hover:underline">
+                              <CalendarOutlined
+                                aria-hidden="true"
+                                className="text-[14px]"
+                              />
+                              <span>Bổ sung</span>
+                            </span>
+                          </Link>
+                        );
+                      })}
+                    </div>
                   </div>
                 ),
               },
@@ -120,7 +125,7 @@ export default function CeoCalendarView() {
         {/* Trạng thái Loading hoặc Lỗi */}
         {isLoading && (
           <div className="flex h-72 items-center justify-center">
-            <Spin description="Đang tải dữ liệu lịch trình (Hoàn tất & Đã khóa)..." />
+            <Spin description={`Đang tải dữ liệu lịch trình (${SCHEDULE_STATUS_LABELS_TEXT})...`} />
           </div>
         )}
 
@@ -129,7 +134,7 @@ export default function CeoCalendarView() {
             type="error"
             showIcon
             title="Không thể tải dữ liệu hồ sơ"
-            description="Có lỗi khi lấy danh sách hồ sơ hoàn tất và đã khóa từ API. Vui lòng thử lại."
+            description={`Có lỗi khi lấy danh sách hồ sơ ${SCHEDULE_STATUS_LABELS_TEXT.toLowerCase()} từ API. Vui lòng thử lại.`}
             action={
               <Button size="small" onClick={() => refetch()}>
                 Tải lại
@@ -166,7 +171,7 @@ export default function CeoCalendarView() {
           />
         )}
 
-        {/* Thanh chú giải 4 mảng màu chuẩn & trạng thái */}
+        {/* Thanh chú giải 4 mảng màu chuẩn */}
         <CalendarLegendBar />
       </div>
     </div>

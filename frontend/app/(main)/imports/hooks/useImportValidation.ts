@@ -2,13 +2,12 @@ import { useMemo } from "react";
 import {
   FinancialReconciliation,
   ImportRow,
+  ImportRowWarningType,
   ImportSession,
   PaginatedImportRowsResponse,
 } from "@/types/import";
 
-export type ImportRowWarningType =
-  | "DUPLICATE_ACTIVE_DOSSIER"
-  | "MISSING_SCHEDULE_DATE";
+export type { ImportRowWarningType };
 
 export function collectImportRowWarnings(
   rows: ImportRow[] | undefined,
@@ -27,6 +26,15 @@ export function collectImportRowWarnings(
   });
 
   return matches;
+}
+
+export function collectLookupWarnings(
+  rows: ImportRow[] | undefined,
+): Array<{ rowNumber?: number; warning: any; rowId?: string }> {
+  return [
+    ...collectImportRowWarnings(rows, "SUPPLIER_LOOKUP_UNAVAILABLE"),
+    ...collectImportRowWarnings(rows, "DUPLICATE_CHECK_UNAVAILABLE"),
+  ];
 }
 
 export function getDuplicateWarningCount(
@@ -328,16 +336,22 @@ export function useImportValidation(previewData?: PaginatedImportRowsResponse) {
 
         const safeQuantity = line.quantity ?? 1;
         const safeMultiplier = line.multiplier ?? 1;
+        const canDivideByCounts = safeQuantity > 0 && safeMultiplier > 0;
         const sourceAmount = Number(line.sourceAmount);
         const hasSourceAmount = Number.isFinite(sourceAmount);
         const rawUnitPrice = Number(line.unitPrice);
         const hasUnitPrice = Number.isFinite(rawUnitPrice);
         const calcPrice =
           line.unitPrice === undefined ||
-          (hasSourceAmount && rawUnitPrice === 0 && sourceAmount !== 0)
-            ? (hasSourceAmount ? sourceAmount : 0) /
-              safeQuantity /
-              safeMultiplier
+          (hasSourceAmount &&
+            rawUnitPrice === 0 &&
+            sourceAmount !== 0 &&
+            canDivideByCounts)
+            ? canDivideByCounts
+              ? (hasSourceAmount ? sourceAmount : 0) /
+                safeQuantity /
+                safeMultiplier
+              : 0
             : rawUnitPrice;
         const calculatedAmount = safeQuantity * safeMultiplier * calcPrice;
         const isTamperedFormula =

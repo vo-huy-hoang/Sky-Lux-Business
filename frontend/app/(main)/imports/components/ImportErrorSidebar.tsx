@@ -13,6 +13,7 @@ import { ImportSession, PaginatedImportErrorsResponse, PaginatedImportRowsRespon
 import { themeTokens } from "@/lib/theme/tokens.config";
 import {
   collectImportRowWarnings,
+  collectLookupWarnings,
   getDuplicateWarningCount,
   useImportValidation,
 } from "../hooks/useImportValidation";
@@ -45,6 +46,33 @@ export function ImportErrorSidebar({ session, previewData, errorsData }: ImportE
     session,
     previewData?.data,
   );
+
+  const lookupWarnings = collectLookupWarnings(previewData?.data);
+  const supplierLookupWarnings = lookupWarnings.filter(
+    (item) => item.warning?.type === "SUPPLIER_LOOKUP_UNAVAILABLE",
+  );
+  const duplicateCheckWarnings = lookupWarnings.filter(
+    (item) => item.warning?.type === "DUPLICATE_CHECK_UNAVAILABLE",
+  );
+
+  const lookupWarningCards = [
+    {
+      key: "SUPPLIER_LOOKUP_UNAVAILABLE",
+      count: supplierLookupWarnings.length,
+      title: `Chưa đối soát được nhà cung cấp (${supplierLookupWarnings.length} hồ sơ)`,
+      message:
+        supplierLookupWarnings[0]?.warning?.message ||
+        "Không thể đối soát danh sách nhà cung cấp hiện có do lỗi truy vấn tạm thời. Hệ thống sẽ đối chiếu lại khi xác nhận import.",
+    },
+    {
+      key: "DUPLICATE_CHECK_UNAVAILABLE",
+      count: duplicateCheckWarnings.length,
+      title: `Chưa kiểm tra được trùng lặp hồ sơ (${duplicateCheckWarnings.length} hồ sơ)`,
+      message:
+        duplicateCheckWarnings[0]?.warning?.message ||
+        "Không thể kiểm tra trùng lặp với hồ sơ đang hoạt động do lỗi truy vấn tạm thời. Vui lòng kiểm tra thủ công trước khi xác nhận.",
+    },
+  ].filter((item) => item.count > 0);
 
   return (
     <div className="space-y-4">
@@ -176,6 +204,25 @@ export function ImportErrorSidebar({ session, previewData, errorsData }: ImportE
               </div>
             </div>
           )}
+
+          {lookupWarningCards.map((item) => (
+            <div
+              key={item.key}
+              role="alert"
+              className="p-3 rounded-lg border-l-2 border-[var(--color-warning)] bg-[var(--color-warning-soft)] text-xs text-[var(--color-text)] space-y-1"
+            >
+              <div className="font-bold flex items-center gap-1.5 text-[var(--color-text)]">
+                <WarningFilled
+                  aria-hidden="true"
+                  className="text-[var(--color-warning)] text-[14px] shrink-0"
+                />
+                <span>{item.title}</span>
+              </div>
+              <div className="text-[11px] text-[var(--color-text-muted)] leading-relaxed">
+                {item.message}
+              </div>
+            </div>
+          ))}
 
           {importErrorRowCount > 0 && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">

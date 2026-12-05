@@ -19,12 +19,16 @@ export const ScheduleStatusBadge: React.FC<ScheduleStatusBadgeProps> = ({
 
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1 rounded border font-bold ${
+      className={`inline-flex shrink-0 items-center gap-1 rounded border font-bold whitespace-nowrap ${
         compact ? 'px-1.5 py-0 text-[11px]' : 'px-1.5 py-0.5 text-[11px]'
       } ${className}`}
       style={meta.badgeStyle}
     >
-      {meta.code === 'LOCKED' ? <LockOutlined /> : <CheckCircleOutlined />}
+      {meta.code === 'LOCKED' ? (
+        <LockOutlined aria-hidden="true" />
+      ) : (
+        <CheckCircleOutlined aria-hidden="true" />
+      )}
       <span>{compact ? meta.shortLabel : meta.label}</span>
     </span>
   );

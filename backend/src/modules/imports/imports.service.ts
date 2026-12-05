@@ -45,6 +45,12 @@ import {
   CUSTOMER_BUDGET_FORMAT,
   CustomerBudgetLine,
 } from './customer-budget.parser';
+import {
+  ImportedBudgetPayload,
+  ImportedNormalizedDossierPayload,
+  ImportedRevenueLine,
+  resolveReconciliationResolution,
+} from './imported-budget-payload.types';
 import { normalizeAndValidateStagingRowSync } from './staging-row-validator';
 import {
   findMatchingReturningCustomer,
@@ -69,14 +75,49 @@ function formatVnd(amount?: number): string {
   return `${new Intl.NumberFormat('vi-VN').format(Math.round(amount))} đ`;
 }
 
-function calculateLinesGrossTotal(lines?: any[]): number {
+function calculateLinesGrossTotal(
+  lines?: Array<ImportedRevenueLine | CustomerBudgetLine>,
+): number {
   if (!lines || lines.length === 0) return 0;
   return lines.reduce(
-    (sum: number, line: any) =>
+    (sum: number, line) =>
       sum +
       calculateWorkbookGrossAmount(line) * (1 + parseVatRate(line.vatRate) / 100),
     0,
   );
+}
+
+function resolveDossierSummaryTotal(
+  lines: Array<ImportedRevenueLine | CustomerBudgetLine>,
+  sourceSummaryTotal?: number,
+  fallbackDossierTotal?: number,
+): number {
+  const linesTotal = calculateLinesGrossTotal(lines);
+  if (linesTotal) return linesTotal;
+  if (sourceSummaryTotal !== undefined) {
+    return toFiniteNumber(sourceSummaryTotal, 0);
+  }
+  if (fallbackDossierTotal !== undefined) {
+    return toFiniteNumber(fallbackDossierTotal, 0);
+  }
+  return 0;
+}
+
+function computeEstimateLineAmounts(line: {
+  quantity?: string | number | null;
+  multiplier?: string | number | null;
+  unitPrice?: string | number | null;
+  vatRate?: string | number | null;
+}) {
+  const multiplier = toFiniteNumber(line.multiplier, 1);
+  const vatRate = parseVatRate(line.vatRate);
+  const netAmount = calculateWorkbookGrossAmount({
+    quantity: line.quantity,
+    multiplier,
+    unitPrice: line.unitPrice,
+  });
+  const grossAmount = netAmount * (1 + vatRate / 100);
+  return { multiplier, vatRate, netAmount, grossAmount };
 }
 
 function normalizeCatalogName(value: string): string {
@@ -104,7 +145,8 @@ function catalogCode(value: string, prefix: string, suffix = ''): string {
 }
 
 function generateImportedDossierCode(name?: unknown): string {
-  const nameSlug = String(name || 'DOSSIER')
+  const safeName = typeof name === 'string' && name.trim() ? name : 'DOSSIER';
+  const nameSlug = safeName
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-zA-Z0-9]+/g, '-')
@@ -467,7 +509,7 @@ export class ImportsService {
       typeof effectiveUserOrStatus === 'object' &&
       effectiveUserOrStatus !== null
         ? effectiveUserOrStatus
-        : ({
+        : {
             id:
               effectiveActorUserId ??
               session.uploadedBy ??
@@ -483,7 +525,7 @@ export class ImportsService {
                   ? ['OPERATOR']
                   : ['SALES'],
             permissions: [],
-          } as CurrentUserPayload);
+          };
 
     const legacyTargetStatus: DossierStatus =
       typeof effectiveUserOrStatus === 'string'
@@ -547,6 +589,10 @@ export class ImportsService {
       for (const row of validRows) {
         if (!row.normalizedData) continue;
 
+        const normalizedData =
+          row.normalizedData as ImportedNormalizedDossierPayload;
+        const rawPayload = (row.rawData || {}) as Partial<ImportedBudgetPayload>;
+
         const {
           customerName,
           phone,
@@ -562,8 +608,13 @@ export class ImportsService {
           revenueLines = [],
           costLines = [],
           sourceSummary,
+          financialReconciliation,
+          reconciliationResolution: _stagedResolution,
           ...dossierFields
-        } = row.normalizedData;
+        } = normalizedData;
+
+        const effectiveReconciliationResolution =
+          resolveReconciliationResolution(normalizedData, rawPayload);
 
         // Customer-budget imports create one dossier per workbook row while
         // reusing a returning customer only when normalized name AND phone/email
@@ -629,7 +680,7 @@ export class ImportsService {
               transactionalEntityManager,
               organizationId,
               generatedCode,
-              customerName,
+              customerName || generatedCode,
               phone,
               email,
               dateOfBirth,
@@ -700,7 +751,7 @@ export class ImportsService {
           );
           const categoryNames: string[] = [];
           const categoryNameKeys = new Set<string>();
-          for (const line of costLines as CustomerBudgetLine[]) {
+          for (const line of costLines) {
             const categoryName = line.categoryName?.trim();
             const categoryKey = categoryName
               ? normalizeCatalogName(categoryName)
@@ -777,7 +828,7 @@ export class ImportsService {
           }
 
           for (const line of revenueLines) {
-            if (!passengerTypes.has(line.passengerTypeCode)) {
+            if (line.passengerTypeCode && !passengerTypes.has(line.passengerTypeCode)) {
               const passengerType = await transactionalEntityManager.findOne(
                 PassengerType,
                 { where: { code: line.passengerTypeCode } },
@@ -785,15 +836,20 @@ export class ImportsService {
               if (passengerType)
                 passengerTypes.set(line.passengerTypeCode, passengerType.id);
             }
-            if (!units.has(line.unitCode)) {
+            if (line.unitCode && !units.has(line.unitCode)) {
               const unit = await transactionalEntityManager.findOne(Unit, {
                 where: { code: line.unitCode },
               });
               if (unit) units.set(line.unitCode, unit.id);
             }
           }
-          for (const line of costLines) {
-            if (!serviceCategories.has(line.serviceCategoryCode)) {
+
+          const supplierIdByIndex = new Map<number, string>();
+          for (const [index, line] of costLines.entries()) {
+            if (
+              line.serviceCategoryCode &&
+              !serviceCategories.has(line.serviceCategoryCode)
+            ) {
               const serviceCategory = await transactionalEntityManager.findOne(
                 ServiceCategory,
                 { where: { code: line.serviceCategoryCode } },
@@ -844,9 +900,16 @@ export class ImportsService {
                 supplierByName.set(supplierKey, supplier);
               }
 
-              line.supplierId = supplier.id;
+              supplierIdByIndex.set(index, supplier.id);
             }
           }
+
+          const resolvedCostLines: CustomerBudgetLine[] = costLines.map(
+            (line, index) => ({
+              ...line,
+              supplierId: supplierIdByIndex.get(index) ?? line.supplierId,
+            }),
+          );
 
           estimate = await transactionalEntityManager.save(
             Estimate,
@@ -871,10 +934,10 @@ export class ImportsService {
                   `Chi phí nguồn: ${formatVnd(sourceSummary.totalCost)}`,
                 sourceSummary?.totalProfit !== undefined &&
                   `Lợi nhuận nguồn: ${formatVnd(sourceSummary.totalProfit)}`,
-                row.normalizedData.financialReconciliation &&
-                  `Đối soát tài chính: ${row.normalizedData.financialReconciliation.status} (Delta DT: ${formatVnd(row.normalizedData.financialReconciliation.revenueDelta || 0)}, Delta CP: ${formatVnd(row.normalizedData.financialReconciliation.costDelta || 0)}, Delta LN: ${formatVnd(row.normalizedData.financialReconciliation.profitDelta || 0)})`,
-                row.normalizedData.reconciliationResolution &&
-                  `Lựa chọn đối soát: ${row.normalizedData.reconciliationResolution === 'PRESERVE_EXCEL_SUMMARY' ? 'Giữ nguyên số tổng Excel' : 'Lấy theo tổng từng dòng thực tế'}`,
+                financialReconciliation &&
+                  `Đối soát tài chính: ${financialReconciliation.status} (Delta DT: ${formatVnd(financialReconciliation.revenueDelta || 0)}, Delta CP: ${formatVnd(financialReconciliation.costDelta || 0)}, Delta LN: ${formatVnd(financialReconciliation.profitDelta || 0)})`,
+                effectiveReconciliationResolution &&
+                  `Lựa chọn đối soát: ${effectiveReconciliationResolution === 'PRESERVE_EXCEL_SUMMARY' ? 'Giữ nguyên số tổng Excel' : 'Lấy theo tổng từng dòng thực tế'}`,
               ]
                 .filter(Boolean)
                 .join('\n'),
@@ -882,23 +945,19 @@ export class ImportsService {
           );
 
           for (const line of revenueLines) {
-            const multiplier = toFiniteNumber(line.multiplier, 1);
-            const vatRate = parseVatRate(line.vatRate);
-            const netAmount = calculateWorkbookGrossAmount({
-              quantity: line.quantity,
-              multiplier,
-              unitPrice: line.unitPrice,
-            });
-            const grossAmount = netAmount * (1 + vatRate / 100);
+            const { multiplier, vatRate, netAmount, grossAmount } =
+              computeEstimateLineAmounts(line);
             await transactionalEntityManager.save(
               EstimateRevenueLine,
               transactionalEntityManager.create(EstimateRevenueLine, {
                 organizationId,
                 estimateId: estimate.id,
-                passengerTypeId: passengerTypes.get(line.passengerTypeCode),
+                passengerTypeId: line.passengerTypeCode
+                  ? passengerTypes.get(line.passengerTypeCode)
+                  : undefined,
                 description: line.description,
                 quantity: line.quantity,
-                unitId: units.get(line.unitCode),
+                unitId: line.unitCode ? units.get(line.unitCode) : undefined,
                 multiplier,
                 unitPrice: line.unitPrice,
                 vatRate,
@@ -909,23 +968,17 @@ export class ImportsService {
             );
           }
 
-          for (const line of costLines) {
-            const multiplier = toFiniteNumber(line.multiplier, 1);
-            const vatRate = parseVatRate(line.vatRate);
-            const netAmount = calculateWorkbookGrossAmount({
-              quantity: line.quantity,
-              multiplier,
-              unitPrice: line.unitPrice,
-            });
-            const grossAmount = netAmount * (1 + vatRate / 100);
+          for (const line of resolvedCostLines) {
+            const { multiplier, vatRate, netAmount, grossAmount } =
+              computeEstimateLineAmounts(line);
             await transactionalEntityManager.save(
               EstimateCostLine,
               transactionalEntityManager.create(EstimateCostLine, {
                 organizationId,
                 estimateId: estimate.id,
-                serviceCategoryId: serviceCategories.get(
-                  line.serviceCategoryCode,
-                ),
+                serviceCategoryId: line.serviceCategoryCode
+                  ? serviceCategories.get(line.serviceCategoryCode)
+                  : undefined,
                 categoryTitle: line.categoryName,
                 supplierId: line.supplierId,
                 description: line.description,
@@ -956,19 +1009,16 @@ export class ImportsService {
           activeImportStatus = initResult.initialStatus;
         }
 
-        let rowRevenue = calculateLinesGrossTotal(revenueLines);
-        if (!rowRevenue && sourceSummary?.totalRevenue !== undefined) {
-          rowRevenue = Number(sourceSummary.totalRevenue);
-        } else if (!rowRevenue && dossierFields.totalRevenue !== undefined) {
-          rowRevenue = Number(dossierFields.totalRevenue);
-        }
-
-        let rowCost = calculateLinesGrossTotal(costLines);
-        if (!rowCost && sourceSummary?.totalCost !== undefined) {
-          rowCost = Number(sourceSummary.totalCost);
-        } else if (!rowCost && dossierFields.totalCost !== undefined) {
-          rowCost = Number(dossierFields.totalCost);
-        }
+        const rowRevenue = resolveDossierSummaryTotal(
+          revenueLines,
+          sourceSummary?.totalRevenue,
+          dossierFields.totalRevenue,
+        );
+        const rowCost = resolveDossierSummaryTotal(
+          costLines,
+          sourceSummary?.totalCost,
+          dossierFields.totalCost,
+        );
 
         const hasDuplicateWarning = Boolean(
           row.normalizedData?.warnings?.some(

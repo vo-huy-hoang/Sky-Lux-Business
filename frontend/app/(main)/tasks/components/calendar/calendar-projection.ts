@@ -9,10 +9,11 @@ import {
 } from './calendar-types';
 
 export interface ScheduleStatusPresentation {
-  code: 'COMPLETED' | 'LOCKED' | 'OTHER';
+  code: 'APPROVED' | 'COMPLETED' | 'LOCKED' | 'OTHER';
   label: string;
   shortLabel: string;
   tooltipDescription: string;
+  tooltipTextClass: string;
   badgeStyle: {
     backgroundColor: string;
     color: string;
@@ -64,44 +65,72 @@ export function getDossierCustomerDisplayName(
   );
 }
 
+const SCHEDULE_STATUS_CODES = ['APPROVED', 'COMPLETED', 'LOCKED'] as const;
+
+export const SCHEDULE_STATUSES: string[] = [...SCHEDULE_STATUS_CODES];
+
+const SCHEDULE_STATUS_META: Record<
+  Exclude<ScheduleStatusPresentation['code'], 'OTHER'>,
+  ScheduleStatusPresentation
+> = {
+  APPROVED: {
+    code: 'APPROVED',
+    label: 'Đã duyệt',
+    shortLabel: 'Đã duyệt',
+    tooltipDescription: 'Hồ sơ đã duyệt (APPROVED)',
+    tooltipTextClass: 'text-[var(--color-info-soft)]',
+    badgeStyle: {
+      backgroundColor: 'var(--color-info-soft)',
+      color: 'var(--color-info-strong)',
+      borderColor: 'var(--color-info-border)',
+    },
+  },
+  COMPLETED: {
+    code: 'COMPLETED',
+    label: 'Hoàn tất',
+    shortLabel: 'Hoàn tất',
+    tooltipDescription: 'Hồ sơ đã hoàn tất (COMPLETED)',
+    tooltipTextClass: 'text-[var(--color-gold-soft)]',
+    badgeStyle: {
+      backgroundColor: 'var(--color-gold-soft)',
+      color: 'var(--color-gold-strong)',
+      borderColor: 'var(--color-gold)',
+    },
+  },
+  LOCKED: {
+    code: 'LOCKED',
+    label: 'Đã khóa',
+    shortLabel: 'Đã khóa',
+    tooltipDescription: 'Hồ sơ đã khóa sổ (LOCKED)',
+    tooltipTextClass: 'text-[var(--color-success-soft)]',
+    badgeStyle: {
+      backgroundColor: 'var(--color-primary-soft)',
+      color: 'var(--color-primary-800)',
+      borderColor: 'var(--color-primary-soft-2)',
+    },
+  },
+};
+
+export const SCHEDULE_STATUS_LABELS_TEXT = SCHEDULE_STATUS_CODES.map(
+  (code) => SCHEDULE_STATUS_META[code].label,
+).join(' / ');
+
 /**
- * Semantic presentation metadata distinguishing COMPLETED vs LOCKED dossiers.
+ * Semantic presentation metadata distinguishing APPROVED, COMPLETED, and LOCKED dossiers.
  */
 export function getScheduleStatusMeta(
   status?: string | null,
 ): ScheduleStatusPresentation {
   const normalized = (status || '').toUpperCase();
-  if (normalized === 'COMPLETED') {
-    return {
-      code: 'COMPLETED',
-      label: 'Hoàn tất',
-      shortLabel: 'Hoàn tất',
-      tooltipDescription: 'Hồ sơ đã hoàn tất (COMPLETED)',
-      badgeStyle: {
-        backgroundColor: 'var(--color-gold-soft)',
-        color: 'var(--color-gold-strong)',
-        borderColor: 'var(--color-gold)',
-      },
-    };
-  }
-  if (normalized === 'LOCKED') {
-    return {
-      code: 'LOCKED',
-      label: 'Đã khóa',
-      shortLabel: 'Đã khóa',
-      tooltipDescription: 'Hồ sơ đã khóa sổ (LOCKED)',
-      badgeStyle: {
-        backgroundColor: 'var(--color-primary-soft)',
-        color: 'var(--color-primary-800)',
-        borderColor: 'var(--color-primary-soft-2)',
-      },
-    };
+  if (normalized in SCHEDULE_STATUS_META) {
+    return SCHEDULE_STATUS_META[normalized as keyof typeof SCHEDULE_STATUS_META];
   }
   return {
     code: 'OTHER',
     label: status || 'Chưa rõ',
     shortLabel: status || 'Chưa rõ',
     tooltipDescription: `Trạng thái: ${status || 'Chưa rõ'}`,
+    tooltipTextClass: 'text-[var(--color-text-soft)]',
     badgeStyle: {
       backgroundColor: 'var(--color-surface-muted)',
       color: 'var(--color-text-muted)',

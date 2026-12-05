@@ -1,123 +1,183 @@
 'use client';
 
 import React from 'react';
-import {
-  SafetyCertificateOutlined,
-  CloudServerOutlined,
-  DatabaseOutlined,
-} from '@ant-design/icons';
-import { themeTokens } from '@/lib/theme/tokens.config';
+import Link from 'next/link';
+import { ArrowRightOutlined } from '@ant-design/icons';
+import { useIsLoggedIn } from '@/hooks/use-is-logged-in';
+import { ClientSectionHeader } from './ClientSectionHeader';
+import { RevealBlock } from './RevealBlock';
+
+const trustMetrics = [
+  {
+    value: '6 Nấc',
+    label: 'Duyệt giá bất biến',
+    hint: 'Khóa giá chống gian lận',
+    accentClass: 'text-[var(--color-primary-900)]',
+  },
+  {
+    value: '100%',
+    label: 'Tự chủ hạ tầng',
+    hint: 'On-Premise hoặc Cloud riêng',
+    accentClass: 'text-[var(--color-gold)]',
+  },
+  {
+    value: '0 VNĐ',
+    label: 'Phí bên thứ ba',
+    hint: 'Vận hành độc lập hoàn toàn',
+    accentClass: 'text-[var(--color-primary-700)]',
+  },
+  {
+    value: '18,2',
+    label: 'NUMERIC(18,2)',
+    hint: 'Bảo toàn từng xu lẻ',
+    accentClass: 'text-[var(--color-success)]',
+  },
+];
+
+const architecturalPillars = [
+  {
+    num: '01',
+    title: 'Hạ tầng tự chủ riêng biệt',
+    description:
+      'Toàn bộ dữ liệu lưu trên máy chủ On-Premise hoặc Cloud riêng, toàn quyền kiểm soát và sao lưu chủ động.',
+  },
+  {
+    num: '02',
+    title: 'Bảo toàn số dư NUMERIC(18,2)',
+    description:
+      'Doanh thu, chi phí đối tác và tỷ giá ngoại tệ xử lý qua kiểu số thực chính xác cao của PostgreSQL.',
+  },
+  {
+    num: '03',
+    title: 'Phân quyền RBAC nghiêm ngặt',
+    description:
+      'Sales quản lý khách hàng phụ trách, Điều hành kiểm soát NCC, Giám đốc nắm trọn bức tranh tài chính.',
+  },
+];
 
 export function ClientTrustMetrics() {
+  const isLoggedIn = useIsLoggedIn();
+
   return (
-    <section id="trust" className="scroll-mt-24 sm:scroll-mt-28 py-24 md:py-36 bg-slate-50/70 border-t border-slate-100 select-none">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Section Heading */}
-        <div className="text-center max-w-3xl mx-auto mb-20">
-          <div className="p-1 rounded-full bg-emerald-950/[0.04] ring-1 ring-emerald-900/[0.08] inline-block mb-4 shadow-2xs">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-emerald-50 text-(--color-primary-800) text-[11px] font-black uppercase tracking-[0.16em]">
-              <span className="w-1.5 h-1.5 rounded-full bg-(--color-primary-600)" />
-              CAM KẾT NỀN TẢNG DOANH NGHIỆP
-            </div>
-          </div>
+    <section
+      id="trust"
+      className="relative scroll-mt-24 sm:scroll-mt-28 pt-24 pb-24 md:pt-32 md:pb-32 bg-[var(--color-surface)] overflow-hidden select-none"
+    >
+      <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+        <ClientSectionHeader
+          eyebrow="Cam kết nền tảng doanh nghiệp"
+          titlePrimary="Kiến trúc tự chủ 100%"
+          titleAccent="và hiệu năng vận hành bền bỉ"
+          description="Xây dựng trên nền tảng công nghệ độc lập, bảo đảm an toàn dữ liệu khách hàng và không phát sinh chi phí duy trì bên thứ ba."
+        />
 
-          <h2 className="text-3xl sm:text-4xl lg:text-[46px] font-black text-(--color-text) tracking-tight leading-[1.15]">
-            Kiến Trúc Tự Chủ 100% & <br className="hidden sm:inline" />
-            <span
-              className="bg-clip-text text-transparent bg-gradient-to-r"
-              style={{
-                backgroundImage: `linear-gradient(135deg, ${themeTokens.brand.primary[900]}, ${themeTokens.brand.primary[600]})`,
-              }}
+        {/* Pure Symmetrical Typographic Stat Strip */}
+        <RevealBlock delayMs={80}>
+          <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-[var(--color-divider)] divide-y sm:divide-y-0 lg:divide-x divide-[var(--color-divider)] mb-14 sm:mb-16">
+            {trustMetrics.map((metric) => (
+              <div key={metric.label} className="py-8 px-5 text-center">
+                <div
+                  className={`text-3xl sm:text-4xl lg:text-[48px] font-extrabold tracking-tight leading-none tabular-nums ${metric.accentClass}`}
+                >
+                  {metric.value}
+                </div>
+                <div className="text-sm font-bold text-[var(--color-text)] mt-3.5">
+                  {metric.label}
+                </div>
+                <p className="text-xs text-[var(--color-text-muted)] mt-1">
+                  {metric.hint}
+                </p>
+              </div>
+            ))}
+          </div>
+        </RevealBlock>
+
+        {/* 3 Clean Numbered Editorial Pillars (Zero Generic Icon Circles) */}
+        <RevealBlock delayMs={140}>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 sm:gap-10 pb-20 sm:pb-24 border-b border-[var(--color-divider)]">
+            {architecturalPillars.map((pillar) => (
+              <div key={pillar.num} className="space-y-3">
+                <div className="flex items-center gap-3">
+                  <span className="text-xs font-bold tabular-nums text-[var(--color-gold)]">
+                    {pillar.num}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="w-8 h-[1.5px] bg-[var(--color-gold)]/70 rounded-full"
+                  />
+                </div>
+                <h3 className="font-bold text-base sm:text-lg text-[var(--color-text)] tracking-tight">
+                  {pillar.title}
+                </h3>
+                <p className="text-sm text-[var(--color-text-muted)] leading-relaxed">
+                  {pillar.description}
+                </p>
+              </div>
+            ))}
+          </div>
+        </RevealBlock>
+
+        {/* Closing Kinetic Orbital Finale (Direct Symmetry with ClientHero) */}
+        <RevealBlock delayMs={180}>
+          <div className="relative pt-24 sm:pt-28 pb-6 text-center flex flex-col items-center overflow-hidden">
+            {/* Dot Matrix + Rotating Concentric Rings Identical in Spirit to Hero */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-[radial-gradient(#cbd4d0_1px,transparent_1px)] [background-size:26px_26px] opacity-30"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 flex items-center justify-center"
             >
-              Hiệu Năng Vận Hành Bền Bỉ
-            </span>
-          </h2>
-          <p className="mt-5 text-base sm:text-lg text-slate-600 leading-relaxed font-medium">
-            Được xây dựng trên nền tảng công nghệ độc lập, bảo đảm an toàn dữ liệu khách hàng tuyệt đối và không phát sinh chi phí duy trì hàng tháng.
-          </p>
-        </div>
-
-        {/* 4 Big Real Architectural Metric Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-6 lg:gap-8 mb-16">
-          <div className="p-1 sm:p-1.5 rounded-[1.6rem] sm:rounded-[2rem] bg-slate-900/[0.03] ring-1 ring-slate-900/[0.06] shadow-sm hover:shadow-xl transition-all duration-500">
-            <div className="rounded-[calc(1.6rem-0.25rem)] sm:rounded-[calc(2rem-0.375rem)] bg-white p-4 sm:p-7 lg:p-8 text-center h-full flex flex-col justify-center shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]">
-              <div className="text-3xl sm:text-5xl lg:text-6xl font-black text-(--color-primary-900) tracking-tight">
-                6 Nấc
+              <div className="relative w-[420px] h-[420px] sm:w-[500px] sm:h-[500px] rounded-full border border-dashed border-[var(--color-primary-900)]/[0.11] hero-orbit-ccw">
+                <span className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 rounded-full bg-[var(--color-primary-700)]/35" />
               </div>
-              <div className="text-xs sm:text-sm font-extrabold text-slate-800 mt-1 sm:mt-2">Duyệt Giá Bất Biến</div>
-              <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5 sm:mt-1 font-semibold">Khóa giá chống gian lận</p>
+              <div className="absolute w-[290px] h-[290px] sm:w-[340px] sm:h-[340px] rounded-full border border-[var(--color-primary-900)]/[0.08] hero-orbit-cw">
+                <span className="absolute top-1/2 -right-1 -translate-y-1/2 w-2 h-2 rounded-full bg-[var(--color-gold)]/85 ring-4 ring-[var(--color-gold)]/15" />
+              </div>
             </div>
-          </div>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_45%,rgba(255,255,255,0.92)_100%)]"
+            />
 
-          <div className="p-1 sm:p-1.5 rounded-[1.6rem] sm:rounded-[2rem] bg-slate-900/[0.03] ring-1 ring-slate-900/[0.06] shadow-sm hover:shadow-xl transition-all duration-500">
-            <div className="rounded-[calc(1.6rem-0.25rem)] sm:rounded-[calc(2rem-0.375rem)] bg-white p-4 sm:p-7 lg:p-8 text-center h-full flex flex-col justify-center shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]">
-              <div className="text-3xl sm:text-5xl lg:text-6xl font-black text-(--color-gold) tracking-tight">
-                100%
-              </div>
-              <div className="text-xs sm:text-sm font-extrabold text-slate-800 mt-1 sm:mt-2">Tự Chủ Hạ Tầng</div>
-              <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5 sm:mt-1 font-semibold">On-Premise / Cloud</p>
-            </div>
-          </div>
-
-          <div className="p-1 sm:p-1.5 rounded-[1.6rem] sm:rounded-[2rem] bg-slate-900/[0.03] ring-1 ring-slate-900/[0.06] shadow-sm hover:shadow-xl transition-all duration-500">
-            <div className="rounded-[calc(1.6rem-0.25rem)] sm:rounded-[calc(2rem-0.375rem)] bg-white p-4 sm:p-7 lg:p-8 text-center h-full flex flex-col justify-center shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]">
-              <div className="text-3xl sm:text-5xl lg:text-6xl font-black text-(--color-primary-700) tracking-tight">
-                0 VNĐ
-              </div>
-              <div className="text-xs sm:text-sm font-extrabold text-slate-800 mt-1 sm:mt-2">Phí Bên Thứ Ba</div>
-              <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5 sm:mt-1 font-semibold">Tự chủ hoàn toàn</p>
-            </div>
-          </div>
-
-          <div className="p-1 sm:p-1.5 rounded-[1.6rem] sm:rounded-[2rem] bg-slate-900/[0.03] ring-1 ring-slate-900/[0.06] shadow-sm hover:shadow-xl transition-all duration-500">
-            <div className="rounded-[calc(1.6rem-0.25rem)] sm:rounded-[calc(2rem-0.375rem)] bg-white p-4 sm:p-7 lg:p-8 text-center h-full flex flex-col justify-center shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]">
-              <div className="text-3xl sm:text-5xl lg:text-6xl font-black text-(--color-success) tracking-tight">
-                18,2
-              </div>
-              <div className="text-xs sm:text-sm font-extrabold text-slate-800 mt-1 sm:mt-2">NUMERIC(18,2)</div>
-              <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5 sm:mt-1 font-semibold">Bảo toàn từng xu lẻ</p>
-            </div>
-          </div>
-        </div>
-
-        {/* 3 Pillar Architectural Guarantees with Double-Bezel */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 lg:gap-8">
-          <div className="p-1 sm:p-1.5 rounded-[1.8rem] sm:rounded-[2rem] bg-slate-900/[0.03] ring-1 ring-slate-900/[0.06] shadow-2xs hover:shadow-md transition-all duration-300">
-            <div className="rounded-[calc(1.8rem-0.25rem)] sm:rounded-[calc(2rem-0.375rem)] bg-white p-5 sm:p-7 lg:p-8 space-y-3 h-full shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]">
-              <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-(--color-primary-700) flex items-center justify-center text-lg shadow-xs">
-                <CloudServerOutlined />
-              </div>
-              <h4 className="font-extrabold text-sm sm:text-base text-slate-900">Hạ Tầng Tự Chủ Riêng Biệt</h4>
-              <p className="text-xs text-slate-500 leading-relaxed font-medium">
-                Dữ liệu của công ty lữ hành được lưu trữ hoàn toàn trên máy chủ On-Premise hoặc Cloud riêng. Toàn quyền kiểm soát và sao lưu định kỳ mà không lo rò rỉ dữ liệu khách hàng.
+            <div className="relative z-10 max-w-2xl mx-auto flex flex-col items-center">
+              <span className="text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--color-primary-700)] mb-3">
+                OPTRIP · One Platform. Every Trip
+              </span>
+              <h3 className="text-2xl sm:text-4xl font-extrabold text-[var(--color-text)] tracking-tight leading-snug [text-wrap:balance]">
+                Sẵn sàng vận hành đồng bộ trên{' '}
+                <span className="text-[var(--color-primary-900)]">
+                  một nền tảng duy nhất
+                </span>
+              </h3>
+              <div
+                aria-hidden="true"
+                className="w-14 h-[2px] bg-[var(--color-gold)] rounded-full my-6"
+              />
+              <p className="text-sm sm:text-base text-[var(--color-text-muted)] mb-9 max-w-xl">
+                Kết nối xuyên suốt Sales, Điều hành, Kế toán và Ban Giám Đốc ngay hôm nay.
               </p>
+              <Link href={isLoggedIn ? '/dashboard' : '/login'}>
+                <button
+                  type="button"
+                  className="relative overflow-hidden min-h-[48px] pl-7 pr-2.5 py-2 rounded-full bg-[var(--color-primary-900)] hover:bg-[var(--color-primary-800)] text-white font-bold text-sm sm:text-[15px] shadow-sm hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] transition-all duration-200 inline-flex items-center gap-3.5 group cursor-pointer"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-700 ease-out bg-[linear-gradient(105deg,transparent_25%,rgba(255,255,255,0.16)_50%,transparent_75%)]"
+                  />
+                  <span className="relative z-10">
+                    {isLoggedIn ? 'Vào Bảng Điều Khiển' : 'Đăng ký Demo ngay'}
+                  </span>
+                  <span className="relative z-10 w-8 h-8 rounded-full bg-white/15 flex items-center justify-center transition-all duration-200 group-hover:translate-x-0.5 group-hover:bg-white/25">
+                    <ArrowRightOutlined aria-hidden="true" className="text-[13px]" />
+                  </span>
+                </button>
+              </Link>
             </div>
           </div>
-
-          <div className="p-1 sm:p-1.5 rounded-[1.8rem] sm:rounded-[2rem] bg-slate-900/[0.03] ring-1 ring-slate-900/[0.06] shadow-2xs hover:shadow-md transition-all duration-300">
-            <div className="rounded-[calc(1.8rem-0.25rem)] sm:rounded-[calc(2rem-0.375rem)] bg-white p-5 sm:p-7 lg:p-8 space-y-3 h-full shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]">
-              <div className="w-11 h-11 rounded-2xl bg-amber-50 text-(--color-gold) flex items-center justify-center text-lg shadow-xs">
-                <DatabaseOutlined />
-              </div>
-              <h4 className="font-extrabold text-sm sm:text-base text-slate-900">Bảo Toàn Số Dư NUMERIC(18,2)</h4>
-              <p className="text-xs text-slate-500 leading-relaxed font-medium">
-                Toàn bộ số tiền doanh thu, chi phí đối tác và tỷ giá ngoại tệ được xử lý qua kiểu dữ liệu số thực chính xác cao của PostgreSQL, không bao giờ xảy ra lỗi sai lệch do làm tròn.
-              </p>
-            </div>
-          </div>
-
-          <div className="p-1 sm:p-1.5 rounded-[1.8rem] sm:rounded-[2rem] bg-slate-900/[0.03] ring-1 ring-slate-900/[0.06] shadow-2xs hover:shadow-md transition-all duration-300">
-            <div className="rounded-[calc(1.8rem-0.25rem)] sm:rounded-[calc(2rem-0.375rem)] bg-white p-5 sm:p-7 lg:p-8 space-y-3 h-full shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]">
-              <div className="w-11 h-11 rounded-2xl bg-(--color-primary-soft) text-(--color-primary-700) flex items-center justify-center text-lg shadow-xs">
-                <SafetyCertificateOutlined />
-              </div>
-              <h4 className="font-extrabold text-sm sm:text-base text-slate-900">Phân Quyền RBAC Nghiêm Ngặt</h4>
-              <p className="text-xs text-slate-500 leading-relaxed font-medium">
-                Tách biệt phạm vi xem giữa Giám Đốc, Điều Hành và Sales. Sales chỉ nhìn thấy hồ sơ của mình, Điều hành kiểm soát mạng lưới đối tác, Giám đốc nắm trọn bức tranh tài chính.
-              </p>
-            </div>
-          </div>
-        </div>
+        </RevealBlock>
       </div>
     </section>
   );
