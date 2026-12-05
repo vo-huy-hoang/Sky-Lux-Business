@@ -6,6 +6,8 @@ import { CloseOutlined } from '@ant-design/icons';
 import { themeTokens } from '@/lib/theme/tokens.config';
 
 const STORAGE_KEY = 'optrip_cookie_consent_v1';
+const COOKIE_ACTION_BASE_CLASS =
+  'inline-flex min-h-[36px] cursor-pointer items-center justify-center text-xs font-bold transition-all active:scale-95';
 
 export function ClientCookieConsent() {
   const [visible, setVisible] = useState(false);
@@ -41,54 +43,56 @@ export function ClientCookieConsent() {
 
   return (
     <>
-      {/* Floating Bottom Capsule (Base.vn exact pattern with Double-Bezel) */}
-      <div className="fixed bottom-3 sm:bottom-6 left-1/2 -translate-x-1/2 w-[95%] sm:w-[92%] max-w-4xl z-50 animate-slide-up-center select-none">
-        <div className="p-1 rounded-[1.8rem] bg-slate-900/[0.04] ring-1 ring-slate-900/[0.06] backdrop-blur-2xl shadow-[0_20px_50px_rgba(0,0,0,0.12)]">
-          <div className="rounded-[calc(1.8rem-0.25rem)] bg-white/95 backdrop-blur-xl p-3.5 sm:p-5 relative shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]">
-            {/* Top-Right Close Button */}
-            <button
-              onClick={handleDecline}
-              className="absolute top-3.5 right-3.5 text-slate-400 hover:text-slate-700 transition-colors p-1 rounded-md cursor-pointer"
-              aria-label="Đóng thông báo"
-            >
-              <CloseOutlined className="text-xs" />
-            </button>
+      {/* Floating Bottom Capsule (centered via flexbox so viewport never overflows) */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-3 z-50 flex justify-center px-3 sm:bottom-6 sm:px-6">
+        <div className="pointer-events-auto relative w-full max-w-4xl animate-slide-up-center select-none rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]/95 p-4 shadow-[0_20px_50px_rgba(0,0,0,0.12)] backdrop-blur-xl sm:rounded-[1.6rem] sm:p-5">
+          {/* Top-Right Close Button */}
+          <button
+            type="button"
+            onClick={handleDecline}
+            className="absolute top-3 right-3 inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-[var(--color-text-soft)] transition-colors hover:bg-[var(--color-primary-soft)] hover:text-[var(--color-primary-900)] sm:top-3.5 sm:right-3.5"
+            aria-label="Đóng thông báo"
+          >
+            <CloseOutlined aria-hidden="true" className="text-[14px]" />
+          </button>
 
-            <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 sm:gap-4 pr-6 lg:pr-0">
-              {/* Left Content */}
-              <div className="text-left space-y-1 max-w-2xl">
-                <h4 className="font-extrabold text-xs sm:text-sm text-(--color-text)">
-                  Chúng tôi quan tâm đến sự riêng tư của bạn
-                </h4>
-                <p className="text-[11px] sm:text-xs text-slate-500 leading-relaxed font-medium">
-                  Chúng tôi sử dụng cookie trên trang web của mình để cung cấp cho bạn trải nghiệm phù hợp nhất bằng cách ghi nhớ các sở thích của bạn và truy cập lặp lại. Bằng cách nhấp vào &ldquo;Tôi đồng ý&rdquo;, bạn đồng ý với việc sử dụng TẤT CẢ các cookie.
-                </p>
-              </div>
+          <div className="flex flex-col items-start justify-between gap-3 pr-8 sm:gap-4 lg:flex-row lg:items-center lg:pr-8">
+            {/* Left Content */}
+            <div className="max-w-2xl space-y-1 text-left">
+              <h4 className="text-xs font-extrabold text-[var(--color-text)] sm:text-sm">
+                Chúng tôi quan tâm đến sự riêng tư của bạn
+              </h4>
+              <p className="text-[11px] leading-relaxed font-medium text-[var(--color-text-muted)] sm:text-xs">
+                Chúng tôi sử dụng cookie trên trang web của mình để cung cấp cho bạn trải nghiệm phù hợp nhất bằng cách ghi nhớ các sở thích của bạn và truy cập lặp lại. Bằng cách nhấp vào &ldquo;Tôi đồng ý&rdquo;, bạn đồng ý với việc sử dụng TẤT CẢ các cookie.
+              </p>
+            </div>
 
-              {/* Right Buttons */}
-              <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 self-end lg:self-center">
-                <button
-                  onClick={() => setSettingsModalOpen(true)}
-                  className="text-xs font-bold text-slate-500 hover:text-(--color-primary-700) hover:underline px-2 py-1 cursor-pointer transition-colors"
-                >
-                  Cài đặt
-                </button>
+            {/* Right Buttons */}
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 self-end sm:gap-2.5 lg:self-center">
+              <button
+                type="button"
+                onClick={() => setSettingsModalOpen(true)}
+                className={`${COOKIE_ACTION_BASE_CLASS} rounded-md px-2 py-1 text-[var(--color-text-muted)] hover:text-[var(--color-primary-700)] hover:underline`}
+              >
+                Cài đặt
+              </button>
 
-                <button
-                  onClick={handleDecline}
-                  className="text-xs font-bold px-3.5 sm:px-4 py-1.5 rounded-full border border-(--color-primary-700) text-(--color-primary-700) hover:bg-slate-50 active:scale-95 transition-all cursor-pointer"
-                >
-                  Từ chối
-                </button>
+              <button
+                type="button"
+                onClick={handleDecline}
+                className={`${COOKIE_ACTION_BASE_CLASS} rounded-full border border-[var(--color-primary-700)] px-3.5 py-1.5 text-[var(--color-primary-700)] hover:bg-[var(--color-surface-muted)] sm:px-4`}
+              >
+                Từ chối
+              </button>
 
-                <button
-                  onClick={handleAccept}
-                  className="text-xs font-bold px-4 sm:px-5 py-1.5 rounded-full text-white hover:opacity-90 active:scale-95 transition-all cursor-pointer shadow-xs"
-                  style={{ backgroundColor: themeTokens.brand.primary[900] }}
-                >
-                  Tôi đồng ý
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={handleAccept}
+                className={`${COOKIE_ACTION_BASE_CLASS} rounded-full px-4 py-1.5 text-[var(--color-surface)] shadow-xs hover:opacity-90 sm:px-5`}
+                style={{ backgroundColor: themeTokens.brand.primary[900] }}
+              >
+                Tôi đồng ý
+              </button>
             </div>
           </div>
         </div>

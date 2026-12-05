@@ -1076,11 +1076,11 @@
   @keyframes clientSlideUpCenter {
     from {
       opacity: 0;
-      transform: translate(-50%, 24px);
+      transform: translate3d(0, 24px, 0);
     }
     to {
       opacity: 1;
-      transform: translate(-50%, 0);
+      transform: translate3d(0, 0, 0);
     }
   }
 
@@ -1206,7 +1206,8 @@
     .hero-line-expand,
     .hero-orbit-cw,
     .hero-orbit-ccw,
-    .hero-scroll-drop {
+    .hero-scroll-drop,
+    .animate-slide-up-center {
       animation: none;
       opacity: 1;
       transform: none;
