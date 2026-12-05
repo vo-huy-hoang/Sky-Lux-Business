@@ -43,8 +43,14 @@ export interface ImportSession {
   updatedAt: string;
 }
 
+export type ImportRowWarningType =
+  | 'DUPLICATE_ACTIVE_DOSSIER'
+  | 'MISSING_SCHEDULE_DATE'
+  | 'SUPPLIER_LOOKUP_UNAVAILABLE'
+  | 'DUPLICATE_CHECK_UNAVAILABLE';
+
 export interface ImportRowWarning {
-  type: string;
+  type: ImportRowWarningType | (string & {});
   existingDossierId?: string;
   existingDossierCode?: string;
   message: string;

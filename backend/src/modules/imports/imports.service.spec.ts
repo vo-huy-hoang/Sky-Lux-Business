@@ -1397,5 +1397,99 @@ describe('ImportsService', () => {
       expect(createdCustomers).toHaveLength(1);
       expect(createdCustomers[0].assignedSalesId).toBe('sales-uploader-uuid');
     });
+
+    it('should resolve suppliers onto EstimateCostLine without mutating staged costLines in place and respect reconciliationResolution fallback from rawData', async () => {
+      sessionRepository.findOne.mockResolvedValue({
+        id: 'session-immutable-cost',
+        organizationId: 'org-id',
+        errorRows: 0,
+        uploadedBy: 'user-id',
+        fileName: 'immutable-budget.xlsx',
+      });
+
+      const stagedCostLine = Object.freeze({
+        description: 'Khách sạn 5 sao',
+        categoryName: 'KHÁCH SẠN',
+        supplierName: 'Vinpearl Resort',
+        serviceCategoryCode: 'HOTEL',
+        quantity: 2,
+        multiplier: 2,
+        unitPrice: 1_500_000,
+        vatRate: 10,
+        sourceAmount: 6_000_000,
+        sortOrder: 0,
+      });
+
+      rowRepository.find.mockResolvedValue([
+        {
+          id: 'row-immutable',
+          sessionId: 'session-immutable-cost',
+          status: 'VALID',
+          rawData: {
+            __importFormat: CUSTOMER_BUDGET_FORMAT,
+            __reconciliationResolution: 'PRESERVE_EXCEL_SUMMARY',
+          },
+          normalizedData: {
+            code: 'TOUR-IMMUTABLE',
+            name: 'Tour Immutable CostLines',
+            importFormat: CUSTOMER_BUDGET_FORMAT,
+            customerName: 'Khách Immutable',
+            revenueLines: [
+              {
+                description: 'Người lớn',
+                quantity: 4,
+                multiplier: 1,
+                unitPrice: 3_000_000,
+                vatRate: 0,
+                sortOrder: 0,
+              },
+            ],
+            costLines: [stagedCostLine],
+            sourceSummary: {
+              totalRevenue: 12_000_000,
+              totalCost: 6_600_000,
+              totalProfit: 5_400_000,
+            },
+          },
+        },
+      ]);
+      dossierRepository.create.mockImplementation((d: any) => d);
+
+      const savedCostLines: any[] = [];
+      const savedEstimates: any[] = [];
+      const txManager = {
+        findOne: jest.fn().mockResolvedValue(null),
+        find: jest.fn().mockResolvedValue([]),
+        create: jest.fn((_entity, data) => data),
+        save: jest.fn().mockImplementation((entity, data) => {
+          const entityName = entity?.name || 'Entity';
+          const saved = {
+            id: `${entityName.toLowerCase()}-uuid`,
+            ...data,
+          };
+          if (entityName === 'EstimateCostLine') savedCostLines.push(saved);
+          if (entityName === 'Estimate') savedEstimates.push(saved);
+          return Promise.resolve(saved);
+        }),
+        update: jest.fn(),
+      };
+      dataSource.transaction.mockImplementationOnce((cb: any) => cb(txManager));
+
+      const result = await service.confirm('org-id', 'session-immutable-cost');
+
+      expect((stagedCostLine as any).supplierId).toBeUndefined();
+      expect(savedCostLines).toHaveLength(1);
+      expect(savedCostLines[0].supplierId).toBe('supplier-uuid');
+      expect(savedEstimates).toHaveLength(1);
+      expect(savedEstimates[0].note).toContain(
+        'Lựa chọn đối soát: Giữ nguyên số tổng Excel',
+      );
+      expect(result.createdDossiers[0]).toEqual(
+        expect.objectContaining({
+          totalRevenue: 12_000_000,
+          totalCost: 6_600_000,
+        }),
+      );
+    });
   });
 });

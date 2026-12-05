@@ -1,5 +1,6 @@
 import * as xlsx from 'xlsx';
 import {
+  computeFinancialReconciliation,
   CUSTOMER_BUDGET_FORMAT,
   isCustomerBudgetWorkbook,
   parseCustomerBudgetWorkbook,
@@ -499,18 +500,22 @@ describe('customer-budget.parser', () => {
     xlsx.utils.book_append_sheet(workbook, sheet, 'DỰ TOÁN');
 
     const row = parseCustomerBudgetWorkbook(workbook);
-    const rec = row.__financialReconciliation;
+    const reconciliation = row.__financialReconciliation;
 
-    expect(rec).toBeDefined();
-    expect(rec?.calculatedRevenue).toBe(20000000);
-    expect(rec?.calculatedCost).toBe(12000000);
-    expect(rec?.calculatedGrossProfit).toBe(8000000);
-    expect(rec?.calculatedProfitMarginPercent).toBe(40);
+    expect(reconciliation).toBeDefined();
+    expect(reconciliation?.calculatedRevenue).toBe(20000000);
+    expect(reconciliation?.calculatedCost).toBe(12000000);
+    // When source profit is unset, canonical ADR-0002 net profit applies (20M/1.08 - 12M/1.08)
+    expect(reconciliation?.calculatedGrossProfit).toBeCloseTo(
+      (20000000 - 12000000) / 1.08,
+      2,
+    );
+    expect(reconciliation?.calculatedProfitMarginPercent).toBe(40);
     // Discrepancy detected because 15,000,000 in Excel != 12,000,000 calculated
-    expect(rec?.status).toBe('MISMATCH');
-    expect(rec?.costDelta).toBe(3000000);
-    expect(rec?.warnings.length).toBeGreaterThan(0);
-    expect(rec?.warnings[0]).toContain('Chênh lệch chi phí');
+    expect(reconciliation?.status).toBe('MISMATCH');
+    expect(reconciliation?.costDelta).toBe(3000000);
+    expect(reconciliation?.warnings.length).toBeGreaterThan(0);
+    expect(reconciliation?.warnings[0]).toContain('Chênh lệch chi phí');
   });
 
   it('marks reconciliation status as MATCHED when figures agree within 1 VND', () => {
@@ -542,13 +547,13 @@ describe('customer-budget.parser', () => {
     xlsx.utils.book_append_sheet(workbook, sheet, 'DỰ TOÁN');
 
     const row = parseCustomerBudgetWorkbook(workbook);
-    const rec = row.__financialReconciliation;
+    const reconciliation = row.__financialReconciliation;
 
-    expect(rec?.status).toBe('MATCHED');
-    expect(rec?.revenueDelta).toBe(0);
-    expect(rec?.costDelta).toBe(0);
-    expect(rec?.profitDelta).toBe(0);
-    expect(rec?.warnings).toHaveLength(0);
+    expect(reconciliation?.status).toBe('MATCHED');
+    expect(reconciliation?.revenueDelta).toBe(0);
+    expect(reconciliation?.costDelta).toBe(0);
+    expect(reconciliation?.profitDelta).toBe(0);
+    expect(reconciliation?.warnings).toHaveLength(0);
   });
 
   it('extracts native Excel Date cells with schedule labels without hijacking customer dob', () => {
@@ -601,5 +606,339 @@ describe('customer-budget.parser', () => {
     const singleRow = parseCustomerBudgetWorkbook(singleWb);
     expect(singleRow['Ngày bắt đầu']).toBe('2026-12-15');
     expect(singleRow['Ngày kết thúc']).toBe('2026-12-15');
+  });
+
+  it('preserves explicit zero quantities on revenue/cost lines and canonical unset VAT=0 during financial reconciliation', () => {
+    const reconciliation = computeFinancialReconciliation(
+      [
+        { quantity: 0, unitPrice: 2000000 },
+        { quantity: 2, unitPrice: 5400000 },
+      ],
+      [
+        { quantity: 0, multiplier: 2, unitPrice: 1500000 },
+        { quantity: 1, multiplier: 1, unitPrice: 5000000 },
+      ],
+      {
+        totalRevenue: 10800000,
+        totalCost: 5000000,
+        totalProfit: 5000000,
+      },
+    );
+
+    expect(reconciliation.calculatedRevenue).toBe(10800000);
+    expect(reconciliation.calculatedCost).toBe(5000000);
+    expect(reconciliation.revenueDelta).toBe(0);
+    expect(reconciliation.costDelta).toBe(0);
+    expect(reconciliation.profitDelta).toBe(0);
+    expect(reconciliation.status).toBe('MATCHED');
+    expect(reconciliation.warnings).toHaveLength(0);
+  });
+
+  it('guards missing-unitPrice cost rows against zero division when quantity or multiplier is zero', () => {
+    const sheet = xlsx.utils.aoa_to_sheet([]);
+    sheet['A9'] = { v: 'DỰ TRÙ', t: 's' };
+    sheet['D9'] = { v: 'TOUR CHẶN CHIA 0', t: 's' };
+    sheet['A18'] = { v: 'STT', t: 's' };
+    sheet['B18'] = { v: 'NỘI DUNG', t: 's' };
+    sheet['D18'] = { v: 'SL', t: 's' };
+    sheet['E18'] = { v: 'ĐVT', t: 's' };
+    sheet['F18'] = { v: 'ĐƠN GIÁ', t: 's' };
+    sheet['G18'] = { v: 'THÀNH TIỀN', t: 's' };
+
+    sheet['B19'] = { v: 'Phí SL bằng 0 lệch công thức', t: 's' };
+    sheet['D19'] = { v: 0, t: 'n' };
+    sheet['E19'] = { v: 1, t: 'n' };
+    sheet['G19'] = { v: 500000, t: 'n' };
+
+    sheet['B20'] = { v: 'Phí HS bằng 0 đều 0', t: 's' };
+    sheet['D20'] = { v: 2, t: 'n' };
+    sheet['E20'] = { v: 0, t: 'n' };
+    sheet['G20'] = { v: 0, t: 'n' };
+
+    const wb = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(wb, sheet, 'DỰ TOÁN');
+
+    const row = parseCustomerBudgetWorkbook(wb);
+    expect(row.__costLines).toHaveLength(2);
+
+    expect(Number.isFinite(row.__costLines[0].unitPrice)).toBe(true);
+    expect(row.__costLines[0].unitPrice).toBe(0);
+    expect(row.__costLines[0].calculatedAmount).toBe(0);
+    expect(row.__costLines[0].isTamperedFormula).toBe(true);
+
+    expect(Number.isFinite(row.__costLines[1].unitPrice)).toBe(true);
+    expect(row.__costLines[1].unitPrice).toBe(0);
+    expect(row.__costLines[1].calculatedAmount).toBe(0);
+    expect(row.__costLines[1].isTamperedFormula).toBe(false);
+  });
+
+  it('resolves shifted revenue tables by explicit revenue header labels (SL, ĐƠN GIÁ, THÀNH TIỀN) regardless of column offset', () => {
+    const sheet = xlsx.utils.aoa_to_sheet([]);
+    sheet['A9'] = { v: 'DỰ TRÙ', t: 's' };
+    sheet['D9'] = { v: 'TOUR DỊCH CỘT DOANH THU', t: 's' };
+
+    // Revenue table shifted right to cols H..K (cols 7..10), with swapped/non-legacy columns
+    sheet['H11'] = { v: 'ĐỐI TƯỢNG', t: 's' };
+    sheet['I11'] = { v: 'SL', t: 's' };
+    sheet['J11'] = { v: 'THÀNH TIỀN', t: 's' };
+    sheet['K11'] = { v: 'ĐƠN GIÁ', t: 's' };
+
+    // Row 12: all 3 values supplied; unitPrice in col K (10) < totalAmount in col J (9)
+    sheet['H12'] = { v: 'Người lớn', t: 's' };
+    sheet['I12'] = { v: 10, t: 'n' };
+    sheet['J12'] = { v: 55000000, t: 'n' };
+    sheet['K12'] = { v: 5500000, t: 'n' };
+
+    // Row 13: ĐƠN GIÁ omitted, only SL + THÀNH TIỀN provided (col J < col K)
+    sheet['H13'] = { v: 'Trẻ em 70%', t: 's' };
+    sheet['I13'] = { v: 2, t: 'n' };
+    sheet['J13'] = { v: 7700000, t: 'n' };
+
+    // Row 14: Trẻ em miễn phí with 0 price
+    sheet['H14'] = { v: 'Trẻ em miễn phí', t: 's' };
+    sheet['I14'] = { v: 1, t: 'n' };
+    sheet['K14'] = { v: 0, t: 'n' };
+
+    // Cost table at standard cols A..G
+    sheet['A18'] = { v: 'STT', t: 's' };
+    sheet['B18'] = { v: 'NỘI DUNG', t: 's' };
+    sheet['D18'] = { v: 'SL', t: 's' };
+    sheet['E18'] = { v: 'HỆ SỐ', t: 's' };
+    sheet['F18'] = { v: 'ĐƠN GIÁ', t: 's' };
+    sheet['G18'] = { v: 'THÀNH TIỀN', t: 's' };
+    sheet['A19'] = { v: 'I', t: 's' };
+    sheet['B19'] = { v: 'CHI PHÍ CÓ VAT', t: 's' };
+    sheet['B20'] = { v: 'Khách sạn', t: 's' };
+    sheet['D20'] = { v: 5, t: 'n' };
+    sheet['E20'] = { v: 1, t: 'n' };
+    sheet['F20'] = { v: 2000000, t: 'n' };
+    sheet['G20'] = { v: 10000000, t: 'n' };
+
+    const wb = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(wb, sheet, 'DỰ TOÁN');
+
+    const row = parseCustomerBudgetWorkbook(wb);
+    expect(row.__revenueLines).toHaveLength(3);
+    expect(row.__revenueLines[0]).toEqual(
+      expect.objectContaining({
+        description: 'Người lớn',
+        quantity: 10,
+        unitPrice: 5500000,
+      }),
+    );
+    expect(row.__revenueLines[1]).toEqual(
+      expect.objectContaining({
+        description: 'Trẻ em 70%',
+        quantity: 2,
+        unitPrice: 3850000,
+      }),
+    );
+    expect(row.__revenueLines[2]).toEqual(
+      expect.objectContaining({
+        description: 'Trẻ em miễn phí',
+        quantity: 1,
+        unitPrice: 0,
+      }),
+    );
+  });
+
+  it('disambiguates headerless 2-cell revenue rows against TỔNG DOANH THU when shifted left or right or sharing one convention', () => {
+    // Case A: Shifted left (cols C & D, < 6) with totalAmount as 2nd cell
+    const leftSheet = xlsx.utils.aoa_to_sheet([]);
+    leftSheet['A9'] = { v: 'DỰ TRÙ', t: 's' };
+    leftSheet['D9'] = { v: 'TOUR DỊCH TRÁI TỔNG TIỀN', t: 's' };
+    leftSheet['B12'] = { v: 'Người lớn', t: 's' };
+    leftSheet['C12'] = { v: 10, t: 'n' };
+    leftSheet['D12'] = { v: 50000000, t: 'n' }; // totalAmount in col D (index 3)
+    leftSheet['B13'] = { v: 'Trẻ em 70%', t: 's' };
+    leftSheet['C13'] = { v: 2, t: 'n' };
+    leftSheet['D13'] = { v: 7000000, t: 'n' }; // totalAmount in col D (index 3)
+    leftSheet['B15'] = { v: 'TỔNG DOANH THU', t: 's' };
+    leftSheet['C15'] = { v: 57000000, t: 'n' };
+    leftSheet['A18'] = { v: 'STT', t: 's' };
+    leftSheet['B18'] = { v: 'NỘI DUNG', t: 's' };
+
+    const leftWb = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(leftWb, leftSheet, 'DỰ TOÁN');
+    const leftRow = parseCustomerBudgetWorkbook(leftWb);
+
+    expect(leftRow.__revenueLines).toHaveLength(2);
+    expect(leftRow.__revenueLines[0]).toEqual(
+      expect.objectContaining({ quantity: 10, unitPrice: 5000000 }),
+    );
+    expect(leftRow.__revenueLines[1]).toEqual(
+      expect.objectContaining({ quantity: 2, unitPrice: 3500000 }),
+    );
+
+    // Case B: Shifted right (cols H & I, >= 6) with unitPrice as 2nd cell
+    const rightSheet = xlsx.utils.aoa_to_sheet([]);
+    rightSheet['A9'] = { v: 'DỰ TRÙ', t: 's' };
+    rightSheet['D9'] = { v: 'TOUR DỊCH PHẢI ĐƠN GIÁ', t: 's' };
+    rightSheet['B12'] = { v: 'Người lớn', t: 's' };
+    rightSheet['H12'] = { v: 10, t: 'n' };
+    rightSheet['I12'] = { v: 5000000, t: 'n' }; // unitPrice in col I (index 8 >= 6)
+    rightSheet['B13'] = { v: 'Trẻ em 50%', t: 's' };
+    rightSheet['H13'] = { v: 4, t: 'n' };
+    rightSheet['I13'] = { v: 2500000, t: 'n' }; // unitPrice in col I (index 8 >= 6)
+    rightSheet['B15'] = { v: 'TỔNG DOANH THU', t: 's' };
+    rightSheet['C15'] = { v: 60000000, t: 'n' };
+    rightSheet['A18'] = { v: 'STT', t: 's' };
+    rightSheet['B18'] = { v: 'NỘI DUNG', t: 's' };
+
+    const rightWb = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(rightWb, rightSheet, 'DỰ TOÁN');
+    const rightRow = parseCustomerBudgetWorkbook(rightWb);
+
+    expect(rightRow.__revenueLines).toHaveLength(2);
+    expect(rightRow.__revenueLines[0]).toEqual(
+      expect.objectContaining({ quantity: 10, unitPrice: 5000000 }),
+    );
+    expect(rightRow.__revenueLines[1]).toEqual(
+      expect.objectContaining({ quantity: 4, unitPrice: 2500000 }),
+    );
+  });
+
+  it('disambiguates mixed 2-cell revenue rows against TỔNG DOANH THU within 1000 VND tolerance', () => {
+    const sheet = xlsx.utils.aoa_to_sheet([]);
+    sheet['A9'] = { v: 'DỰ TRÙ', t: 's' };
+    sheet['D9'] = { v: 'TOUR MIXED 2-CELL', t: 's' };
+    // Row 12 supplies unitPrice (10 * 5,000,000 = 50,000,000)
+    sheet['B12'] = { v: 'Người lớn', t: 's' };
+    sheet['C12'] = { v: 10, t: 'n' };
+    sheet['D12'] = { v: 5000000, t: 'n' };
+    // Row 13 supplies totalAmount (3 * 3,333,333 ~= 10,000,000, within rounding tolerance)
+    sheet['B13'] = { v: 'Trẻ em 70%', t: 's' };
+    sheet['C13'] = { v: 3, t: 'n' };
+    sheet['D13'] = { v: 10000000, t: 'n' };
+    // Declared total revenue = 60,000,500 (500 VND rounding diff <= 1000 VND tolerance)
+    sheet['B15'] = { v: 'TỔNG DOANH THU', t: 's' };
+    sheet['C15'] = { v: 60000500, t: 'n' };
+    sheet['A18'] = { v: 'STT', t: 's' };
+    sheet['B18'] = { v: 'NỘI DUNG', t: 's' };
+
+    const wb = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(wb, sheet, 'DỰ TOÁN');
+    const row = parseCustomerBudgetWorkbook(wb);
+
+    expect(row.__revenueLines).toHaveLength(2);
+    expect(row.__revenueLines[0]).toEqual(
+      expect.objectContaining({
+        description: 'Người lớn',
+        quantity: 10,
+        unitPrice: 5000000,
+      }),
+    );
+    expect(row.__revenueLines[1]).toEqual(
+      expect.objectContaining({
+        description: 'Trẻ em 70%',
+        quantity: 3,
+        unitPrice: 3333333,
+      }),
+    );
+  });
+
+  it('uses dynamically mapped cost-table colPrice/colAmount in Priority 3 without hardcoded column letters (>= 6 or col F)', () => {
+    const sheet = xlsx.utils.aoa_to_sheet([]);
+    sheet['A9'] = { v: 'DỰ TRÙ', t: 's' };
+    sheet['D9'] = { v: 'TOUR PRIORITY 3 SHIFTED', t: 's' };
+
+    // No revenue header and no TỔNG DOANH THU.
+    // Cost table is shifted right: ĐƠN GIÁ at col I (8), THÀNH TIỀN at col J (9).
+    // Row 12: 2-cell revenue with 2nd cell in col G (6 < colPrice=8): must stay unitPrice (not divided because c >= 6!)
+    sheet['B12'] = { v: 'Người lớn', t: 's' };
+    sheet['C12'] = { v: 10, t: 'n' };
+    sheet['G12'] = { v: 4500000, t: 'n' };
+
+    // Row 13: 2-cell revenue with 2nd cell in col J (9 === colAmount): must divide by quantity
+    sheet['B13'] = { v: 'Trẻ em 70%', t: 's' };
+    sheet['C13'] = { v: 2, t: 'n' };
+    sheet['J13'] = { v: 6300000, t: 'n' };
+
+    // Row 14: 3-cell revenue with non-matching total and shifted ĐƠN GIÁ at col I (8): must resolve from colPrice=8
+    sheet['B14'] = { v: 'Trẻ em 50%', t: 's' };
+    sheet['C14'] = { v: 2, t: 'n' };
+    sheet['F14'] = { v: 999, t: 'n' }; // Legacy col F should NOT win over dynamic colPrice=8
+    sheet['I14'] = { v: 2250000, t: 'n' };
+    sheet['J14'] = { v: 4600000, t: 'n' }; // Intentionally != 2 * 2,250,000 so fallback to colPrice triggers
+
+    sheet['A18'] = { v: 'STT', t: 's' };
+    sheet['B18'] = { v: 'NỘI DUNG', t: 's' };
+    sheet['C18'] = { v: 'NHÀ CUNG CẤP', t: 's' };
+    sheet['F18'] = { v: 'SL', t: 's' };
+    sheet['G18'] = { v: 'HỆ SỐ', t: 's' };
+    sheet['I18'] = { v: 'ĐƠN GIÁ', t: 's' };
+    sheet['J18'] = { v: 'THÀNH TIỀN', t: 's' };
+
+    const wb = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(wb, sheet, 'DỰ TOÁN');
+    const row = parseCustomerBudgetWorkbook(wb);
+
+    expect(row.__revenueLines).toHaveLength(3);
+    expect(row.__revenueLines[0]).toEqual(
+      expect.objectContaining({
+        description: 'Người lớn',
+        quantity: 10,
+        unitPrice: 4500000,
+      }),
+    );
+    expect(row.__revenueLines[1]).toEqual(
+      expect.objectContaining({
+        description: 'Trẻ em 70%',
+        quantity: 2,
+        unitPrice: 3150000,
+      }),
+    );
+    expect(row.__revenueLines[2]).toEqual(
+      expect.objectContaining({
+        description: 'Trẻ em 50%',
+        quantity: 2,
+        unitPrice: 2250000,
+      }),
+    );
+  });
+
+  it('falls back cleanly rather than dropping revenue rows when header maps SL+ĐƠN GIÁ but a row writes THÀNH TIỀN outside mapped header columns', () => {
+    const sheet = xlsx.utils.aoa_to_sheet([]);
+    sheet['A9'] = { v: 'DỰ TRÙ', t: 's' };
+    sheet['D9'] = { v: 'TOUR FALLBACK HEADER', t: 's' };
+
+    // Header maps only SL (col C) and ĐƠN GIÁ (col E), no THÀNH TIỀN header
+    sheet['C10'] = { v: 'SL', t: 's' };
+    sheet['E10'] = { v: 'ĐƠN GIÁ', t: 's' };
+
+    // Row 11 follows header (col C & col E)
+    sheet['B11'] = { v: 'Người lớn', t: 's' };
+    sheet['C11'] = { v: 10, t: 'n' };
+    sheet['E11'] = { v: 3000000, t: 'n' };
+
+    // Row 12 omits col E (ĐƠN GIÁ) and writes total in col G alongside TỔNG DOANH THU = 34,000,000
+    sheet['B12'] = { v: 'Trẻ em 70%', t: 's' };
+    sheet['C12'] = { v: 2, t: 'n' };
+    sheet['G12'] = { v: 4000000, t: 'n' };
+    sheet['B13'] = { v: 'TỔNG DOANH THU', t: 's' };
+    sheet['G13'] = { v: 34000000, t: 'n' };
+
+    sheet['A18'] = { v: 'STT', t: 's' };
+    sheet['B18'] = { v: 'NỘI DUNG', t: 's' };
+
+    const wb = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(wb, sheet, 'DỰ TOÁN');
+    const row = parseCustomerBudgetWorkbook(wb);
+
+    expect(row.__revenueLines).toHaveLength(2);
+    expect(row.__revenueLines[0]).toEqual(
+      expect.objectContaining({
+        description: 'Người lớn',
+        quantity: 10,
+        unitPrice: 3000000,
+      }),
+    );
+    expect(row.__revenueLines[1]).toEqual(
+      expect.objectContaining({
+        description: 'Trẻ em 70%',
+        quantity: 2,
+        unitPrice: 2000000,
+      }),
+    );
   });
 });

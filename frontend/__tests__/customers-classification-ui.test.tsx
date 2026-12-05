@@ -68,7 +68,7 @@ describe('Ticket 03: Corporate customer classification & filter across UI', () =
     });
   });
 
-  it('classifies COMPANY and ORGANIZATION as Doanh nghiệp in table and fallback KPI, and sends customerTypeGroup on filter selection', async () => {
+  it('classifies COMPANY and ORGANIZATION as Doanh nghiệp in table, and sends customerTypeGroup on filter selection', async () => {
     mockGetCustomers.mockResolvedValue({
       data: [
         {
@@ -131,18 +131,7 @@ describe('Ticket 03: Corporate customer classification & filter across UI', () =
     expect(orgRow).toHaveTextContent('Doanh nghiệp');
     expect(individualRow).toHaveTextContent('Cá nhân');
 
-    // Fallback KPI summary counts 2 corporate (COMPANY + ORGANIZATION) and 1 individual
-    await waitFor(() => {
-      const kpiCards = document.querySelectorAll('.skylux-kpi');
-      const businessKpiCard = Array.from(kpiCards).find((card) =>
-        card.textContent?.includes('Doanh nghiệp'),
-      );
-      const individualKpiCard = Array.from(kpiCards).find((card) =>
-        card.textContent?.includes('Cá nhân'),
-      );
-      expect(businessKpiCard).toHaveTextContent('2');
-      expect(individualKpiCard).toHaveTextContent('1');
-    });
+    expect(document.querySelectorAll('.skylux-kpi')).toHaveLength(0);
 
     // Open "Loại khách hàng" Select filter and choose "Doanh nghiệp"
     const typeSelect = screen.getAllByRole('combobox')[0];
