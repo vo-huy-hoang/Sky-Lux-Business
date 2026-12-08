@@ -8,7 +8,11 @@ import {
   Min,
   IsOptional,
 } from 'class-validator';
-import { KpiMetric, KpiPeriodType } from '../../../common/enums';
+import {
+  KpiMetric,
+  KpiPeriodType,
+  KpiTargetSource,
+} from '../../../common/enums';
 import { Type } from 'class-transformer';
 
 export class CreateKpiTargetDto {
@@ -32,10 +36,15 @@ export class CreateKpiTargetDto {
   @IsDateString()
   periodEnd: string;
 
-  @ApiProperty()
-  @IsNotEmpty()
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsUUID('4')
-  userId: string;
+  userId?: string;
+
+  @ApiPropertyOptional({ enum: KpiTargetSource })
+  @IsOptional()
+  @IsEnum(KpiTargetSource)
+  source?: KpiTargetSource;
 
   @ApiProperty()
   @IsNotEmpty()

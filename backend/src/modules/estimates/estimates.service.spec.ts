@@ -27,10 +27,12 @@ import { UpdateEstimateDto } from './dto/update-estimate.dto';
 import { EstimateStatus, DossierStatus } from '../../common/enums';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { DossierWorkflowService } from '../approvals/dossier-workflow.service';
+import { KpisService } from '../kpis/kpis.service';
 
 describe('EstimatesService', () => {
   let service: EstimatesService;
   let mockWorkflowService: any;
+  let mockKpisService: { syncLiveKpisForSalesUser: jest.Mock };
   let estimateRepository: jest.Mocked<Repository<Estimate>>;
   let revenueLineRepository: jest.Mocked<Repository<EstimateRevenueLine>>;
   let costLineRepository: jest.Mocked<Repository<EstimateCostLine>>;
@@ -119,6 +121,10 @@ describe('EstimatesService', () => {
       }),
       delete: jest.fn(),
       save: jest.fn((entity: any) => estimateRepository.save(entity)),
+    };
+
+    mockKpisService = {
+      syncLiveKpisForSalesUser: jest.fn().mockResolvedValue(undefined),
     };
 
     const mockDataSource = {
@@ -213,6 +219,10 @@ describe('EstimatesService', () => {
               }),
             ),
           },
+        },
+        {
+          provide: KpisService,
+          useValue: mockKpisService,
         },
       ],
     }).compile();
@@ -967,6 +977,58 @@ describe('EstimatesService', () => {
           version: 1,
         } as UpdateEstimateDto),
       ).rejects.toThrow('Transaction rolled back: workflow history failure');
+    });
+
+    it('syncs live KPIs for both update date and prior dossier.createdAt when updating an approved estimate (Bug Spec #3)', async () => {
+      const priorCreatedAt = new Date('2026-11-20T09:00:00Z');
+      estimateRepository.findOne.mockResolvedValue({
+        ...mockEstimate,
+        status: EstimateStatus.APPROVED,
+        version: 1,
+        dossier: {
+          id: 'dossier-uuid',
+          status: DossierStatus.APPROVED,
+          salesUserId: 'sales-uuid',
+          createdAt: priorCreatedAt,
+        },
+        revenueLines: [],
+        costLines: [],
+      } as unknown as Estimate);
+
+      mockQueryBuilder.getOne.mockResolvedValueOnce({
+        ...mockEstimate,
+        status: EstimateStatus.APPROVED,
+        version: 1,
+      });
+
+      mockDossierRepository.createQueryBuilder.mockReturnValueOnce({
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue({
+          id: 'dossier-uuid',
+          organizationId: 'org-uuid',
+          salesUserId: 'sales-uuid',
+          createdAt: priorCreatedAt,
+          status: DossierStatus.APPROVED,
+          version: 1,
+        }),
+      });
+
+      estimateRepository.save.mockImplementation((entity: any) =>
+        Promise.resolve({ ...entity, status: EstimateStatus.SUBMITTED } as any),
+      );
+
+      await service.update(mockUserPayload, 'est-uuid', {
+        status: EstimateStatus.SUBMITTED,
+        version: 1,
+      } as UpdateEstimateDto);
+
+      expect(mockKpisService.syncLiveKpisForSalesUser).toHaveBeenCalledWith(
+        'org-uuid',
+        'sales-uuid',
+        [expect.any(Date), priorCreatedAt],
+      );
     });
   });
 });

@@ -114,6 +114,9 @@ describe('DossierWorkflowService', () => {
         u.roles?.some((r: string) => ['SUPER_ADMIN', 'CEO_ADMIN'].includes(r)),
       ),
     };
+    const kpisService = {
+      syncLiveKpisForSalesUser: jest.fn().mockResolvedValue(undefined),
+    };
     return {
       service: new DossierWorkflowService(
         dataSource,
@@ -121,6 +124,7 @@ describe('DossierWorkflowService', () => {
         dossierAccessPolicy as any,
         notificationsService as any,
         redisService as any,
+        kpisService as any,
       ),
       dossierRepository,
       estimateRepository,
@@ -129,6 +133,7 @@ describe('DossierWorkflowService', () => {
       notificationsService,
       auditLogsService,
       redisService,
+      kpisService,
     };
   }
 
@@ -1316,6 +1321,49 @@ describe('DossierWorkflowService', () => {
       await expect(
         serviceWithoutPolicy.findOneApproval(salesA, 'appr-sales-a-unassigned'),
       ).rejects.toThrow(NotFoundException);
+    });
+
+    it('syncs live KPIs for both approval date and prior dossier.createdAt when approving a dossier (Bug Spec #3)', async () => {
+      const context = createService();
+      const createdAtNov = new Date('2026-11-25T08:00:00Z');
+      const submittedDossier = {
+        ...dossier,
+        status: DossierStatus.SUBMITTED,
+        createdAt: createdAtNov,
+      };
+      const submittedEstimate = {
+        ...estimate,
+        status: EstimateStatus.SUBMITTED,
+      };
+      const pendingApproval = {
+        id: 'approval-req-kpi-1',
+        dossierId: dossier.id,
+        estimateId: estimate.id,
+        organizationId: user.organizationId,
+        status: ApprovalStatus.PENDING,
+      };
+
+      context.dossierRepository.findOne.mockResolvedValue(submittedDossier);
+      context.dossierRepository.save.mockImplementation((val) => val);
+      context.estimateRepository.findOne.mockResolvedValue(submittedEstimate);
+      context.estimateRepository.save.mockImplementation((val) => val);
+      context.approvalRepository.findOne.mockResolvedValue(pendingApproval);
+      context.approvalRepository.save.mockImplementation((val) => val);
+
+      const operatorUser = {
+        ...user,
+        id: 'operator-assigned-id',
+        roles: ['OPERATOR'],
+        permissions: ['dossier.approve', 'dossier.view.all'],
+      };
+
+      await context.service.approve(operatorUser, dossier.id, {});
+
+      expect(context.kpisService.syncLiveKpisForSalesUser).toHaveBeenCalledWith(
+        user.organizationId,
+        submittedDossier.salesUserId,
+        [expect.any(Date), createdAtNov],
+      );
     });
   });
 });

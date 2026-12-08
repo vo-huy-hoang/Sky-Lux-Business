@@ -29,6 +29,7 @@ export function mapBackendType(
     case 'DOSSIER':
     case 'ESTIMATE':
     case 'TASK':
+    case 'KPI':
     case 'SYSTEM':
     case 'CHAT':
     default:

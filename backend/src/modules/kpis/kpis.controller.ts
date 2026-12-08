@@ -14,12 +14,15 @@ import {
   ApiResponse,
   ApiBearerAuth,
 } from '@nestjs/swagger';
-import { KpisService } from './kpis.service';
+import { KpisService, KpiAccessContext } from './kpis.service';
 import { QueryMyKpiDto } from './dto/query-my-kpi.dto';
 import { QueryKpisDto } from './dto/query-kpis.dto';
 import { CreateKpiTargetDto } from './dto/create-kpi-target.dto';
 import { UpdateKpiTargetDto } from './dto/update-kpi-target.dto';
-import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import {
+  CurrentUser,
+  type CurrentUserPayload,
+} from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 
 @ApiTags('KPIs')
@@ -78,24 +81,36 @@ export class KpisController {
     });
   }
 
+  private toActorContext(currentUser: CurrentUserPayload): KpiAccessContext {
+    return {
+      userId: currentUser.id,
+      departmentId: currentUser.departmentId,
+      fullName: currentUser.fullName,
+      roles: currentUser.roles,
+      permissions: currentUser.permissions,
+    };
+  }
+
   @Get('assignees')
   @RequirePermissions('kpi.manage')
   @ApiOperation({ summary: 'Lấy danh sách Sales có thể giao KPI' })
-  findAssignableUsers(@CurrentUser('organizationId') organizationId: string) {
-    return this.kpisService.findAssignableUsers(organizationId);
+  findAssignableUsers(@CurrentUser() currentUser: CurrentUserPayload) {
+    return this.kpisService.findAssignableUsers(
+      currentUser.organizationId,
+      this.toActorContext(currentUser),
+    );
   }
 
   @Post('targets')
   @RequirePermissions('kpi.manage')
   @ApiOperation({ summary: 'Tạo target KPI mới (API-KPI-003)' })
   createKpiTarget(
-    @CurrentUser('organizationId') organizationId: string,
-    @CurrentUser('id') creatorId: string,
+    @CurrentUser() currentUser: CurrentUserPayload,
     @Body() createDto: CreateKpiTargetDto,
   ) {
     return this.kpisService.createKpiTarget(
-      organizationId,
-      creatorId,
+      currentUser.organizationId,
+      this.toActorContext(currentUser),
       createDto,
     );
   }
@@ -104,10 +119,15 @@ export class KpisController {
   @RequirePermissions('kpi.manage')
   @ApiOperation({ summary: 'Cập nhật target KPI (API-KPI-004)' })
   updateKpiTarget(
-    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser() currentUser: CurrentUserPayload,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() updateDto: UpdateKpiTargetDto,
   ) {
-    return this.kpisService.updateKpiTarget(organizationId, id, updateDto);
+    return this.kpisService.updateKpiTarget(
+      currentUser.organizationId,
+      id,
+      updateDto,
+      this.toActorContext(currentUser),
+    );
   }
 }

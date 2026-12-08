@@ -28,6 +28,7 @@ import { DossierStatus, EstimateStatus } from '../../common/enums';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { DossierWorkflowService } from '../approvals/dossier-workflow.service';
 import { RedisService } from '../../common/redis/redis.service';
+import { KpisService } from '../kpis/kpis.service';
 import {
   AuditAction,
   AuditEntityType,
@@ -76,6 +77,8 @@ export class EstimatesService {
     private readonly dossierWorkflowService?: DossierWorkflowService,
     @Optional()
     private readonly redisService?: RedisService,
+    @Optional()
+    private readonly kpisService?: KpisService,
   ) {}
 
   private async validateSuppliersOwnership(
@@ -118,7 +121,11 @@ export class EstimatesService {
       .where('estimate.organizationId = :organizationId', { organizationId })
       .andWhere('dossier.organizationId = :organizationId', { organizationId });
 
-    this.dossierAccessPolicy.applyVisibilityScope(queryBuilder, 'dossier', user);
+    this.dossierAccessPolicy.applyVisibilityScope(
+      queryBuilder,
+      'dossier',
+      user,
+    );
 
     if (dossierId) {
       queryBuilder.andWhere('estimate.dossierId = :dossierId', { dossierId });
@@ -259,7 +266,9 @@ export class EstimatesService {
         .getOne();
 
       if (!lockedDossier) {
-        throw new NotFoundException(`Không tìm thấy hồ sơ với ID "${dossierId}"`);
+        throw new NotFoundException(
+          `Không tìm thấy hồ sơ với ID "${dossierId}"`,
+        );
       }
 
       // Compute next monotonic revision number under parent Dossier lock
@@ -343,10 +352,7 @@ export class EstimatesService {
       version: expectedVersion,
     } = updateEstimateDto;
 
-    if (
-      expectedVersion !== undefined &&
-      estimate.version !== expectedVersion
-    ) {
+    if (expectedVersion !== undefined && estimate.version !== expectedVersion) {
       throw new ConflictException(
         'Bản báo giá đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
       );
@@ -363,246 +369,251 @@ export class EstimatesService {
     }
 
     // Wrap validation, line sync, and estimate save in an atomic database transaction with pessimistic_write locks
-    const { updatedEstimate, dossierStatus, revisedDossierStatus, wasApproved } =
-      await this.dataSource.transaction(async (manager) => {
-        const txDossierRepo = manager.getRepository(Dossier);
-        const revRepo = manager.getRepository(EstimateRevenueLine);
-        const costRepo = manager.getRepository(EstimateCostLine);
-        const estRepo = manager.getRepository(Estimate);
+    const {
+      updatedEstimate,
+      dossierStatus,
+      revisedDossierStatus,
+      wasApproved,
+      salesUserId,
+      dossierCreatedAt,
+    } = await this.dataSource.transaction(async (manager) => {
+      const txDossierRepo = manager.getRepository(Dossier);
+      const revRepo = manager.getRepository(EstimateRevenueLine);
+      const costRepo = manager.getRepository(EstimateCostLine);
+      const estRepo = manager.getRepository(Estimate);
 
-        let lockedDossier: Dossier | null = null;
-        if (estimate.dossierId) {
-          lockedDossier = await txDossierRepo
-            .createQueryBuilder('dossier')
-            .setLock('pessimistic_write')
-            .where('dossier.id = :dossierId', {
-              dossierId: estimate.dossierId,
-            })
-            .andWhere('dossier.organizationId = :organizationId', {
-              organizationId,
-            })
-            .getOne();
-          if (!lockedDossier) {
-            throw new NotFoundException(
-              `Không tìm thấy hồ sơ với ID "${estimate.dossierId}"`,
-            );
-          }
-        }
-
-        const lockedEstimate = await estRepo
-          .createQueryBuilder('estimate')
+      let lockedDossier: Dossier | null = null;
+      if (estimate.dossierId) {
+        lockedDossier = await txDossierRepo
+          .createQueryBuilder('dossier')
           .setLock('pessimistic_write')
-          .where('estimate.id = :id', { id })
-          .andWhere('estimate.organizationId = :organizationId', {
+          .where('dossier.id = :dossierId', {
+            dossierId: estimate.dossierId,
+          })
+          .andWhere('dossier.organizationId = :organizationId', {
             organizationId,
           })
           .getOne();
-        if (!lockedEstimate) {
-          throw new NotFoundException(`Không tìm thấy bản báo giá với ID "${id}"`);
-        }
-
-        if (
-          expectedVersion !== undefined &&
-          lockedEstimate.version !== expectedVersion
-        ) {
-          throw new ConflictException(
-            'Bản báo giá đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
+        if (!lockedDossier) {
+          throw new NotFoundException(
+            `Không tìm thấy hồ sơ với ID "${estimate.dossierId}"`,
           );
         }
+      }
 
-        if (
-          estimate.version !== undefined &&
-          lockedEstimate.version !== undefined &&
-          lockedEstimate.version !== estimate.version
-        ) {
-          throw new ConflictException(
-            'Bản báo giá đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
-          );
-        }
-
-        const currentDossierStatus =
-          lockedDossier?.status ?? estimate.dossier?.status;
-        const currentStatus = lockedEstimate.status;
-        const { isApprovedEstimate, nextStatus } = this.resolveUpdateTransition(
-          currentStatus,
-          currentDossierStatus,
-          status ?? currentStatus,
+      const lockedEstimate = await estRepo
+        .createQueryBuilder('estimate')
+        .setLock('pessimistic_write')
+        .where('estimate.id = :id', { id })
+        .andWhere('estimate.organizationId = :organizationId', {
+          organizationId,
+        })
+        .getOne();
+      if (!lockedEstimate) {
+        throw new NotFoundException(
+          `Không tìm thấy bản báo giá với ID "${id}"`,
         );
+      }
 
-        if (nextStatus !== currentStatus) {
-          estimate.status = nextStatus;
-          if (nextStatus === EstimateStatus.APPROVED) {
-            estimate.approvedBy = user.id;
-            estimate.approvedAt = new Date();
-          } else if (nextStatus === EstimateStatus.SUBMITTED) {
-            estimate.submittedBy = user.id;
-            estimate.submittedAt = new Date();
-          }
+      if (
+        expectedVersion !== undefined &&
+        lockedEstimate.version !== expectedVersion
+      ) {
+        throw new ConflictException(
+          'Bản báo giá đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
+        );
+      }
+
+      if (
+        estimate.version !== undefined &&
+        lockedEstimate.version !== undefined &&
+        lockedEstimate.version !== estimate.version
+      ) {
+        throw new ConflictException(
+          'Bản báo giá đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
+        );
+      }
+
+      const currentDossierStatus =
+        lockedDossier?.status ?? estimate.dossier?.status;
+      const currentStatus = lockedEstimate.status;
+      const { isApprovedEstimate, nextStatus } = this.resolveUpdateTransition(
+        currentStatus,
+        currentDossierStatus,
+        status ?? currentStatus,
+      );
+
+      if (nextStatus !== currentStatus) {
+        estimate.status = nextStatus;
+        if (nextStatus === EstimateStatus.APPROVED) {
+          estimate.approvedBy = user.id;
+          estimate.approvedAt = new Date();
+        } else if (nextStatus === EstimateStatus.SUBMITTED) {
+          estimate.submittedBy = user.id;
+          estimate.submittedAt = new Date();
+        }
+      }
+
+      if (note !== undefined) estimate.note = note;
+      if (currency !== undefined) estimate.currency = currency;
+
+      // Sync revenue lines
+      if (revenueLines) {
+        const inputIds = revenueLines
+          .map((l) => l.id)
+          .filter(Boolean) as string[];
+        const existingIds = estimate.revenueLines.map((l) => l.id);
+
+        // Remove lines not in input
+        const idsToDelete = existingIds.filter(
+          (eid) => !inputIds.includes(eid),
+        );
+        if (idsToDelete.length > 0) {
+          await revRepo.delete(idsToDelete);
         }
 
-        if (note !== undefined) estimate.note = note;
-        if (currency !== undefined) estimate.currency = currency;
+        // Update or create input lines
+        estimate.revenueLines = revenueLines.map((line) => {
+          const netAmount = calculateLineNetAmount(line);
+          const grossAmount = calculateLineGrossAmount(line);
 
-        // Sync revenue lines
-        if (revenueLines) {
-          const inputIds = revenueLines
-            .map((l) => l.id)
-            .filter(Boolean) as string[];
-          const existingIds = estimate.revenueLines.map((l) => l.id);
-
-          // Remove lines not in input
-          const idsToDelete = existingIds.filter(
-            (eid) => !inputIds.includes(eid),
-          );
-          if (idsToDelete.length > 0) {
-            await revRepo.delete(idsToDelete);
+          if (line.id) {
+            const existing = estimate.revenueLines.find(
+              (el) => el.id === line.id,
+            );
+            return Object.assign(existing || new EstimateRevenueLine(), {
+              ...line,
+              netAmount,
+              grossAmount,
+            });
+          } else {
+            return revRepo.create({
+              ...line,
+              organizationId,
+              estimateId: id,
+              netAmount,
+              grossAmount,
+            });
           }
+        });
+      }
 
-          // Update or create input lines
-          estimate.revenueLines = revenueLines.map((line) => {
-            const netAmount = calculateLineNetAmount(line);
-            const grossAmount = calculateLineGrossAmount(line);
+      // Sync cost lines
+      if (costLines) {
+        const inputIds = costLines.map((l) => l.id).filter(Boolean) as string[];
+        const existingIds = estimate.costLines.map((l) => l.id);
 
-            if (line.id) {
-              const existing = estimate.revenueLines.find(
-                (el) => el.id === line.id,
+        // Remove lines not in input
+        const idsToDelete = existingIds.filter(
+          (eid) => !inputIds.includes(eid),
+        );
+        if (idsToDelete.length > 0) {
+          await costRepo.delete(idsToDelete);
+        }
+
+        // Update or create input lines
+        estimate.costLines = costLines.map((line) => {
+          const netAmount = calculateLineNetAmount(line);
+          const grossAmount = calculateLineGrossAmount(line);
+
+          if (line.id) {
+            const existing = estimate.costLines.find((el) => el.id === line.id);
+            const sourceAmount =
+              line.sourceAmount === null
+                ? null
+                : (line.sourceAmount ?? existing?.sourceAmount ?? null);
+            const note =
+              sourceAmount === null
+                ? removeSourceAmountNote(line.note ?? existing?.note)
+                : line.note;
+            return Object.assign(existing || new EstimateCostLine(), {
+              ...line,
+              sourceAmount,
+              note,
+              netAmount,
+              grossAmount,
+            });
+          } else {
+            return costRepo.create({
+              ...line,
+              organizationId,
+              estimateId: id,
+              sourceAmount: line.sourceAmount ?? null,
+              netAmount,
+              grossAmount,
+            });
+          }
+        });
+      }
+
+      estimate.updatedAt = new Date();
+
+      try {
+        const saved = await estRepo.save(estimate);
+
+        // Atomic revision transition inside the transaction (Ticket 05)
+        let revisedDossierStatus: DossierStatus | undefined;
+        if (
+          lockedDossier &&
+          (isApprovedEstimate || currentDossierStatus === DossierStatus.EDITING)
+        ) {
+          if (this.dossierWorkflowService) {
+            const revisionResult =
+              await this.dossierWorkflowService.reviseApprovedEstimateInTx(
+                manager,
+                {
+                  user,
+                  dossier: lockedDossier,
+                  estimate: saved,
+                  wasApproved: isApprovedEstimate,
+                  targetEstimateStatus: saved.status,
+                },
               );
-              return Object.assign(existing || new EstimateRevenueLine(), {
-                ...line,
-                netAmount,
-                grossAmount,
-              });
-            } else {
-              return revRepo.create({
-                ...line,
-                organizationId,
-                estimateId: id,
-                netAmount,
-                grossAmount,
-              });
-            }
-          });
-        }
-
-        // Sync cost lines
-        if (costLines) {
-          const inputIds = costLines
-            .map((l) => l.id)
-            .filter(Boolean) as string[];
-          const existingIds = estimate.costLines.map((l) => l.id);
-
-          // Remove lines not in input
-          const idsToDelete = existingIds.filter(
-            (eid) => !inputIds.includes(eid),
-          );
-          if (idsToDelete.length > 0) {
-            await costRepo.delete(idsToDelete);
-          }
-
-          // Update or create input lines
-          estimate.costLines = costLines.map((line) => {
-            const netAmount = calculateLineNetAmount(line);
-            const grossAmount = calculateLineGrossAmount(line);
-
-            if (line.id) {
-              const existing = estimate.costLines.find(
-                (el) => el.id === line.id,
-              );
-              const sourceAmount =
-                line.sourceAmount === null
-                  ? null
-                  : (line.sourceAmount ?? existing?.sourceAmount ?? null);
-              const note =
-                sourceAmount === null
-                  ? removeSourceAmountNote(line.note ?? existing?.note)
-                  : line.note;
-              return Object.assign(existing || new EstimateCostLine(), {
-                ...line,
-                sourceAmount,
-                note,
-                netAmount,
-                grossAmount,
-              });
-            } else {
-              return costRepo.create({
-                ...line,
-                organizationId,
-                estimateId: id,
-                sourceAmount: line.sourceAmount ?? null,
-                netAmount,
-                grossAmount,
-              });
-            }
-          });
-        }
-
-        estimate.updatedAt = new Date();
-
-        try {
-          const saved = await estRepo.save(estimate);
-
-          // Atomic revision transition inside the transaction (Ticket 05)
-          let revisedDossierStatus: DossierStatus | undefined;
-          if (
-            lockedDossier &&
-            (isApprovedEstimate ||
-              currentDossierStatus === DossierStatus.EDITING)
-          ) {
-            if (this.dossierWorkflowService) {
-              const revisionResult =
-                await this.dossierWorkflowService.reviseApprovedEstimateInTx(
-                  manager,
-                  {
-                    user,
-                    dossier: lockedDossier,
-                    estimate: saved,
-                    wasApproved: isApprovedEstimate,
-                    targetEstimateStatus: saved.status,
-                  },
-                );
-              revisedDossierStatus = revisionResult.targetDossierStatus;
-            } else {
-              // Direct transactional fallback
-              if (
-                currentDossierStatus !== DossierStatus.COMPLETED ||
+            revisedDossierStatus = revisionResult.targetDossierStatus;
+          } else {
+            // Direct transactional fallback
+            if (
+              currentDossierStatus !== DossierStatus.COMPLETED ||
+              saved.status === EstimateStatus.SUBMITTED
+            ) {
+              const targetDossierStatus =
                 saved.status === EstimateStatus.SUBMITTED
-              ) {
-                const targetDossierStatus =
-                  saved.status === EstimateStatus.SUBMITTED
-                    ? DossierStatus.RESUBMITTED
-                    : DossierStatus.EDITING;
-                if (currentDossierStatus !== targetDossierStatus) {
-                  lockedDossier.status = targetDossierStatus;
-                  await manager.save(Dossier, lockedDossier);
-                  revisedDossierStatus = targetDossierStatus;
-                }
+                  ? DossierStatus.RESUBMITTED
+                  : DossierStatus.EDITING;
+              if (currentDossierStatus !== targetDossierStatus) {
+                lockedDossier.status = targetDossierStatus;
+                await manager.save(Dossier, lockedDossier);
+                revisedDossierStatus = targetDossierStatus;
               }
             }
           }
-
-          return {
-            updatedEstimate: saved,
-            dossierStatus: currentDossierStatus,
-            revisedDossierStatus,
-            wasApproved: isApprovedEstimate,
-          };
-        } catch (err) {
-          if (err instanceof OptimisticLockVersionMismatchError) {
-            throw new ConflictException(
-              'Bản báo giá đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
-            );
-          }
-          throw err;
         }
-      });
+
+        return {
+          updatedEstimate: saved,
+          dossierStatus: currentDossierStatus,
+          revisedDossierStatus,
+          wasApproved: isApprovedEstimate,
+          salesUserId:
+            lockedDossier?.salesUserId ?? estimate.dossier?.salesUserId,
+          dossierCreatedAt:
+            lockedDossier?.createdAt ?? estimate.dossier?.createdAt,
+        };
+      } catch (err) {
+        if (err instanceof OptimisticLockVersionMismatchError) {
+          throw new ConflictException(
+            'Bản báo giá đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
+          );
+        }
+        throw err;
+      }
+    });
 
     // Invalidate dashboard analytics cache and record audit log on revision
     if (wasApproved || dossierStatus === DossierStatus.EDITING) {
       if (this.redisService) {
         try {
-          await this.redisService.delByPattern(
-            `dashboard:*${organizationId}*`,
-          );
+          await this.redisService.delByPattern(`dashboard:*${organizationId}*`);
         } catch (cacheErr: any) {
           // ignore cache error
         }
@@ -617,6 +628,21 @@ export class EstimatesService {
           beforeData: { status: dossierStatus },
           afterData: { status: revisedDossierStatus },
         });
+      }
+    }
+    if (
+      this.kpisService &&
+      salesUserId &&
+      (wasApproved || updatedEstimate.status === EstimateStatus.APPROVED)
+    ) {
+      try {
+        await this.kpisService.syncLiveKpisForSalesUser(
+          organizationId,
+          salesUserId,
+          [new Date(), dossierCreatedAt],
+        );
+      } catch {
+        // Non-blocking KPI sync after estimate update
       }
     }
     const afterData = this.auditSnapshot(updatedEstimate);
