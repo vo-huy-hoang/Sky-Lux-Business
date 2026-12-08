@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import dayjs from 'dayjs';
 import {
   App,
@@ -33,20 +32,21 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   authService,
-  AuthMeResponse,
   UpdateUserSettingsPayload,
 } from '@/services/auth.service';
 import { kpisService } from '@/services/kpis.service';
-import { KpiResultData } from '@/types/kpi';
+import { dashboardsService } from '@/services/dashboards.service';
+import { KpiPeriodType, KpiResultData } from '@/types/kpi';
 import { dossiersService } from '@/services/dossiers.service';
 import { normalizeProfile, teardownSession } from '@/lib/session-manager';
 import { DossierItem } from '@/types/dossier';
 import { themeTokens } from '@/lib/theme/tokens.config';
-import { UserProfile } from '@/types/auth';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { queryKeys } from '@/lib/query-keys';
 import { formatCurrency } from '@/lib/financial-calculations';
 import { getStrongPasswordFormRules } from '@/lib/password-policy';
+import { resolveKpiPeriodBounds } from '@/lib/kpi-period';
+import { projectProfileKpiSummary } from '@/lib/profile-kpi-projection';
 
 const { Text } = Typography;
 
@@ -64,13 +64,11 @@ const notificationSettingDefinitions = [
   ['periodicReports', 'Báo cáo định kỳ', 'Nhận báo cáo hiệu suất định kỳ'],
 ] as const;
 
-function formatPercent(value: number | undefined) {
+function formatPercent(value: number | undefined): string {
   if (value === undefined || Number.isNaN(Number(value))) return '-';
-  return `${Number(value).toFixed(0)}%`;
-}
-
-function getKpiMetric(items: KpiResultData[], metricCode: string) {
-  return items.find((item) => item.target?.metricCode === metricCode);
+  const rounded = Math.round(Number(value));
+  if (rounded >= 1000) return '999%+';
+  return `${rounded.toLocaleString('vi-VN')}%`;
 }
 
 function activityStatus(status: string) {
@@ -88,21 +86,23 @@ function activityStatus(status: string) {
 
 export default function ProfilePage() {
   const { message } = App.useApp();
-  const router = useRouter();
   const queryClient = useQueryClient();
   const [profileForm] = Form.useForm();
   const [passwordForm] = Form.useForm();
   const passwordSectionRef = useRef<HTMLDivElement>(null);
   const [isProfileEditing, setIsProfileEditing] = useState(false);
-  const [notificationSettings, setNotificationSettings] = useState(defaultNotificationSettings);
+  const [notificationOverrides, setNotificationOverrides] = useState<
+    Partial<typeof defaultNotificationSettings>
+  >({});
   const user = useAuthStore((state) => state.user);
   const setUser = useAuthStore((state) => state.setUser);
   const setAuth = useAuthStore((state) => state.setAuth);
-  const logout = useAuthStore((state) => state.logout);
   const isOperator = useAuthStore((state) => state.isOperator());
   const isSuperAdmin = useAuthStore((state) => state.isPlatformSuperAdmin());
   const canViewMyKpi =
     useAuthStore((state) => state.hasPermission('kpi.view')) && !isSuperAdmin;
+  const canViewSalesDashboard =
+    useAuthStore((state) => state.hasPermission('dashboard.sales')) && !isSuperAdmin;
   const canViewDossiers =
     useAuthStore((state) => state.canViewDossiers()) && !isSuperAdmin;
 
@@ -115,6 +115,15 @@ export default function ProfilePage() {
   const profile = useMemo(
     () => (meData && meData.id === user?.id ? normalizeProfile(meData) : user),
     [meData, user],
+  );
+
+  const notificationSettings = useMemo(
+    () => ({
+      ...defaultNotificationSettings,
+      ...(meData?.notificationPreferences || {}),
+      ...notificationOverrides,
+    }),
+    [meData?.notificationPreferences, notificationOverrides],
   );
 
   useEffect(() => {
@@ -132,10 +141,6 @@ export default function ProfilePage() {
     ) {
       setUser(normalized);
     }
-    setNotificationSettings({
-      ...defaultNotificationSettings,
-      ...(meData.notificationPreferences || {}),
-    });
   }, [meData, setUser]);
 
   useEffect(() => {
@@ -147,9 +152,17 @@ export default function ProfilePage() {
     });
   }, [isProfileEditing, profile, profileForm]);
 
-  const { data: kpiData } = useQuery({
-    queryKey: queryKeys.kpis.me({ periodType: 'MONTHLY' }),
-    queryFn: ({ signal }) => kpisService.getKpiMe({ periodType: 'MONTHLY' }, { signal }),
+  const monthlyKpiParams = useMemo(
+    () => ({
+      periodType: KpiPeriodType.MONTHLY,
+      ...resolveKpiPeriodBounds(KpiPeriodType.MONTHLY),
+    }),
+    [],
+  );
+
+  const { data: kpiData, isLoading: isKpiLoading } = useQuery({
+    queryKey: queryKeys.kpis.me(monthlyKpiParams),
+    queryFn: ({ signal }) => kpisService.getKpiMe(monthlyKpiParams, { signal }),
     enabled: !!profile?.id && canViewMyKpi,
   });
 
@@ -157,6 +170,13 @@ export default function ProfilePage() {
     queryKey: queryKeys.dossiers.list({ page: 1, limit: 4 }),
     queryFn: ({ signal }) => dossiersService.getDossiers({ page: 1, limit: 4 }, { signal }),
     enabled: !!profile?.id && canViewDossiers,
+  });
+
+  const { data: salesDashboardData } = useQuery({
+    queryKey: queryKeys.dashboards.sales({ periodType: 'MONTHLY' }),
+    queryFn: ({ signal }) =>
+      dashboardsService.getSalesDashboard({ periodType: 'MONTHLY' }, { signal }),
+    enabled: !!profile?.id && canViewSalesDashboard,
   });
 
 
@@ -213,8 +233,7 @@ export default function ProfilePage() {
   const updateSettingsMutation = useMutation({
     mutationFn: authService.updateSettings,
     onSuccess: (updatedProfile) => {
-      setNotificationSettings({
-        ...defaultNotificationSettings,
+      setNotificationOverrides({
         ...(updatedProfile.notificationPreferences || {}),
       });
       queryClient.setQueryData(queryKeys.users.me(updatedProfile.id), updatedProfile);
@@ -225,11 +244,23 @@ export default function ProfilePage() {
     },
   });
 
-  const kpiItems = kpiData?.data || (Array.isArray(kpiData) ? kpiData : []);
+  const kpiItems: KpiResultData[] = useMemo(
+    () => (kpiData?.data || (Array.isArray(kpiData) ? kpiData : [])),
+    [kpiData],
+  );
+  const kpiSummary = useMemo(() => projectProfileKpiSummary(kpiItems), [kpiItems]);
+  const personalRevenueActual =
+    kpiSummary.revenue?.actualValue ??
+    (canViewSalesDashboard ? salesDashboardData?.revenue : undefined);
+  const processedDossiersActual =
+    kpiSummary.dossierCount !== undefined
+      ? kpiSummary.dossierCount.actualValue
+      : canViewSalesDashboard && salesDashboardData?.dossiersBreakdown
+      ? salesDashboardData.dossiersBreakdown
+          .filter((item) => ['APPROVED', 'COMPLETED', 'LOCKED'].includes(item.status))
+          .reduce((sum, item) => sum + Number(item.count || 0), 0)
+      : dossierData?.meta?.total ?? 0;
   const dossierItems: DossierItem[] = dossierData?.data || [];
-  const revenueKpi = getKpiMetric(kpiItems, 'REVENUE');
-  const closeRateKpi = getKpiMetric(kpiItems, 'CLOSE_RATE');
-  const dossierCountKpi = getKpiMetric(kpiItems, 'DOSSIER_COUNT');
 
   const scrollToPassword = () => {
     window.setTimeout(() => {
@@ -316,22 +347,43 @@ export default function ProfilePage() {
                 <SafetyCertificateOutlined />
               </span>
               <div>
-                <Text className="text-sm text-slate-600">KPI tháng</Text>
-                <Statistic
-                  value={formatPercent(closeRateKpi?.actualValue)}
-                  styles={{ content: { color: themeTokens.brand.primary[800], fontSize: 27, fontWeight: 700 } }}
-                />
-                <div className="mt-4 h-2 overflow-hidden rounded-full bg-slate-100">
+                <Text className="text-sm text-[var(--color-text-muted)]">KPI tháng</Text>
+                <div
+                  title={
+                    kpiSummary.overallAchievementRate !== undefined
+                      ? `${Math.round(kpiSummary.overallAchievementRate).toLocaleString('vi-VN')}%`
+                      : undefined
+                  }
+                >
+                  <Statistic
+                    value={formatPercent(kpiSummary.overallAchievementRate)}
+                    styles={{
+                      content: {
+                        color: themeTokens.brand.primary[800],
+                        fontSize: 27,
+                        fontWeight: 700,
+                        fontVariantNumeric: 'tabular-nums',
+                      },
+                    }}
+                  />
+                </div>
+                <div className="mt-4 h-2 overflow-hidden rounded-full bg-[var(--color-divider)]">
                   <div
                     className="h-full rounded-full"
                     style={{
                       backgroundColor: themeTokens.brand.gold.main,
-                      width: `${Math.min(closeRateKpi?.achievementRate || 0, 100)}%`,
+                      width: `${Math.max(0, Math.min(kpiSummary.overallAchievementRate || 0, 100))}%`,
                     }}
                   />
                 </div>
-                <Text className="mt-2 block text-xs text-slate-500">
-                  {closeRateKpi ? 'Theo dữ liệu KPI hiện tại' : 'Chưa thiết lập mục tiêu'}
+                <Text className="mt-2 block text-xs text-[var(--color-text-muted)]">
+                  {!canViewMyKpi
+                    ? 'Không gắn KPI cá nhân'
+                    : isKpiLoading
+                    ? 'Đang tải dữ liệu KPI...'
+                    : kpiSummary.hasTargets
+                    ? `${kpiSummary.targetCount} chỉ tiêu đang theo dõi`
+                    : 'Chưa thiết lập mục tiêu'}
                 </Text>
               </div>
             </div>
@@ -345,13 +397,28 @@ export default function ProfilePage() {
                 <span className="text-3xl font-semibold">₫</span>
               </span>
               <div>
-                <Text className="text-sm text-slate-600">Doanh thu cá nhân</Text>
+                <Text className="text-sm text-[var(--color-text-muted)]">Doanh thu cá nhân</Text>
                 <Statistic
-                  value={formatCurrency(revenueKpi?.actualValue, { fallback: '-' })}
-                  styles={{ content: { color: themeTokens.brand.primary[800], fontSize: 24, fontWeight: 700 } }}
+                  value={formatCurrency(personalRevenueActual, { fallback: '-' })}
+                  styles={{
+                    content: {
+                      color: themeTokens.brand.primary[800],
+                      fontSize: 24,
+                      fontWeight: 700,
+                      fontVariantNumeric: 'tabular-nums',
+                    },
+                  }}
                 />
                 <Text className="mt-3 block text-xs" style={{ color: themeTokens.brand.primary[700] }}>
-                  {revenueKpi ? 'Theo KPI tháng hiện tại' : 'Chưa có dữ liệu doanh thu'}
+                  {!canViewMyKpi && !canViewSalesDashboard
+                    ? 'Chỉ tiêu áp dụng cho Sales'
+                    : kpiSummary.revenue
+                    ? `Chỉ tiêu: ${formatCurrency(kpiSummary.revenue.target.targetValue)}`
+                    : kpiSummary.profit
+                    ? `Lợi nhuận mục tiêu: ${formatCurrency(kpiSummary.profit.target.targetValue)}`
+                    : salesDashboardData !== undefined
+                    ? 'Doanh thu đã duyệt tháng này'
+                    : 'Chưa có dữ liệu doanh thu'}
                 </Text>
               </div>
             </div>
@@ -365,13 +432,26 @@ export default function ProfilePage() {
                 <FolderOpenOutlined />
               </span>
               <div>
-                <Text className="text-sm text-slate-600">Hồ sơ đã xử lý</Text>
+                <Text className="text-sm text-[var(--color-text-muted)]">Hồ sơ đã xử lý</Text>
                 <Statistic
-                  value={dossierCountKpi?.actualValue ?? 0}
-                  styles={{ content: { color: themeTokens.brand.primary[800], fontSize: 27, fontWeight: 700 } }}
+                  value={processedDossiersActual}
+                  styles={{
+                    content: {
+                      color: themeTokens.brand.primary[800],
+                      fontSize: 27,
+                      fontWeight: 700,
+                      fontVariantNumeric: 'tabular-nums',
+                    },
+                  }}
                 />
                 <Text className="mt-3 block text-xs" style={{ color: themeTokens.brand.primary[700] }}>
-                  {dossierCountKpi ? 'Theo KPI tháng hiện tại' : 'Chưa thiết lập KPI'}
+                  {!canViewMyKpi && !canViewSalesDashboard
+                    ? 'Tổng hồ sơ phụ trách'
+                    : kpiSummary.dossierCount
+                    ? `Chỉ tiêu: ${kpiSummary.dossierCount.target.targetValue} hồ sơ`
+                    : canViewSalesDashboard
+                    ? 'Hồ sơ đã duyệt trong tháng'
+                    : 'Chưa thiết lập KPI'}
                 </Text>
               </div>
             </div>

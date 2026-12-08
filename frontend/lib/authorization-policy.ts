@@ -345,21 +345,21 @@ export const ROUTE_POLICY_DEFINITIONS: RoutePolicyDefinition[] = [
     key: '/tasks',
     path: '/tasks',
     label: (ctx) =>
-      ctx.isCeoAdmin
+      isExecutiveAdmin(ctx)
         ? 'Lịch trình điều hành'
-        : ctx.isOperator
+        : isOperator(ctx)
         ? 'Công việc điều hành'
         : 'Công việc của tôi',
     title: (ctx) =>
-      ctx.isCeoAdmin
+      isExecutiveAdmin(ctx)
         ? 'Lịch trình điều hành'
-        : ctx.isOperator
+        : isOperator(ctx)
         ? 'Công việc điều hành'
         : 'Công việc của tôi',
     subtitle: (ctx) =>
-      ctx.isCeoAdmin
+      isExecutiveAdmin(ctx)
         ? 'Theo dõi lịch trình các đoàn tour và dịch vụ toàn công ty'
-        : ctx.isOperator
+        : isOperator(ctx)
         ? 'Theo dõi và quản lý công việc xử lý hồ sơ'
         : 'Quản lý danh sách đầu việc cần thực hiện',
     requiredPermissions: ['task.manage'],
@@ -419,10 +419,25 @@ export const ROUTE_POLICY_DEFINITIONS: RoutePolicyDefinition[] = [
   {
     key: '/kpi',
     path: '/kpi',
-    label: 'KPI Sales',
-    title: 'KPI Sales',
-    subtitle: 'Theo dõi hiệu suất đội ngũ kinh doanh toàn công ty',
-    allowedRoles: ['SUPER_ADMIN', 'CEO_ADMIN'],
+    label: (ctx) =>
+      isExecutiveAdmin(ctx) || isOperator(ctx)
+        ? 'KPI Sales'
+        : hasPermission(ctx.permissions, 'kpi.view.all') ||
+          hasPermission(ctx.permissions, 'kpi.view.team')
+        ? 'Bảng điều khiển KPI'
+        : 'KPI cá nhân',
+    title: (ctx) =>
+      isExecutiveAdmin(ctx) || isOperator(ctx)
+        ? 'KPI Sales'
+        : hasPermission(ctx.permissions, 'kpi.view.all') ||
+          hasPermission(ctx.permissions, 'kpi.view.team')
+        ? 'Bảng điều khiển KPI'
+        : 'KPI cá nhân',
+    subtitle: (ctx) =>
+      isExecutiveAdmin(ctx) || isOperator(ctx)
+        ? 'Theo dõi hiệu suất đội ngũ kinh doanh toàn công ty'
+        : 'Theo dõi chỉ tiêu KPI được giao và mục tiêu cá nhân',
+    requiredPermissions: ['kpi.view'],
     hideFromNavigationRoles: ['CEO_ADMIN'],
     hubKey: '/reports',
     order: 60,
@@ -673,6 +688,7 @@ export function getRouteMetaPolicy(
 export function getActiveMenuKeyPolicy(
   pathname: string | null,
   routes: RoutePolicyDefinition[] = ROUTE_POLICY_DEFINITIONS,
+  ctx?: UserContext,
 ): string {
   if (
     !pathname ||
@@ -692,5 +708,18 @@ export function getActiveMenuKeyPolicy(
     .sort((a, b) => b.path.length - a.path.length)[0];
 
   if (!matched) return normalized;
-  return matched.hubKey || matched.key;
+  if (!matched.hubKey) return matched.key;
+
+  if (ctx) {
+    const hubRoute = routes.find((r) => r.key === matched.hubKey);
+    const isHubVisibleInNav =
+      Boolean(hubRoute) &&
+      canAccessRoutePolicy(hubRoute!, ctx) &&
+      !hubRoute!.hideFromNavigationRoles?.some((role) => ctx.roles?.includes(role));
+    if (!isHubVisibleInNav) {
+      return matched.key;
+    }
+  }
+
+  return matched.hubKey;
 }

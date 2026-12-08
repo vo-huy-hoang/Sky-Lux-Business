@@ -61,8 +61,8 @@ export function MainSidebar({ userCtx }: MainSidebarProps) {
   }, [prefetchRoute, userCtx]);
 
   const selectedKey = useMemo(() => {
-    return getActiveMenuKey(pathname);
-  }, [pathname]);
+    return getActiveMenuKey(pathname, userCtx);
+  }, [pathname, userCtx]);
 
   const handleMenuClick: MenuProps['onClick'] = ({ key }) => {
     if (key && key !== pathname) {

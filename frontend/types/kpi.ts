@@ -13,6 +13,11 @@ export enum KpiPeriodType {
   YEARLY = 'YEARLY',
 }
 
+export enum KpiTargetSource {
+  COMPANY_ASSIGNED = 'COMPANY_ASSIGNED',
+  SELF_SET = 'SELF_SET',
+}
+
 export interface KpiTarget {
   id: string;
   organizationId: string;
@@ -22,6 +27,8 @@ export interface KpiTarget {
   periodStart: string;
   periodEnd: string;
   targetValue: number;
+  source?: KpiTargetSource;
+  createdBy?: string;
   createdAt: string;
   updatedAt: string;
   user?: {
@@ -36,6 +43,7 @@ export interface KpiResultData {
   target: KpiTarget;
   actualValue: number;
   achievementRate: number;
+  isLocked?: boolean;
 }
 
 export interface KpiAssignee {
@@ -73,7 +81,8 @@ export interface CreateKpiTargetDto {
   periodType: KpiPeriodType;
   periodStart: string;
   periodEnd: string;
-  userId: string;
+  userId?: string;
+  source?: KpiTargetSource;
   targetValue: number;
 }
 
@@ -83,5 +92,6 @@ export interface UpdateKpiTargetDto {
   periodStart?: string;
   periodEnd?: string;
   userId?: string;
+  source?: KpiTargetSource;
   targetValue?: number;
 }

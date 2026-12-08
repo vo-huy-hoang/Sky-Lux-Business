@@ -45,7 +45,7 @@ export class KpiResult extends BaseEntity {
   @Column({
     name: 'achievement_rate',
     type: 'numeric',
-    precision: 5,
+    precision: 10,
     scale: 2,
     default: 0,
   })

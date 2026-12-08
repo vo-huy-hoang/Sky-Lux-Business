@@ -6,6 +6,7 @@ import { CheckCircleOutlined, DownloadOutlined, QuestionCircleOutlined, RiseOutl
 import dayjs from 'dayjs';
 import { useOperatorSalesSummary } from '@/hooks/dashboards';
 import { useFilterStore } from '@/lib/stores/filter-store';
+import { useAuthStore } from '@/lib/stores/auth-store';
 import { OperatorSalesSummaryItem } from '@/types/dashboard';
 import { formatCurrency } from '@/lib/financial-calculations';
 import { themeTokens } from '@/lib/theme/tokens.config';
@@ -227,38 +228,57 @@ function SalesPerformance() {
 }
 
 export default function KpiPage() {
+  const isExecutiveAdmin = useAuthStore((state) => Boolean(state.isExecutiveAdmin?.()));
+  const isOperator = useAuthStore((state) => Boolean(state.isOperator?.()));
+  const canViewTeam = useAuthStore((state) =>
+    Boolean(state.hasPermission?.('kpi.view.team') || state.hasPermission?.('kpi.view.all')),
+  );
+  const canViewOperatorRanking = useAuthStore((state) =>
+    Boolean(state.hasPermission?.('dashboard.operator')),
+  );
+  const showManagementView =
+    isExecutiveAdmin || isOperator || canViewTeam || canViewOperatorRanking;
+
   return (
     <div className="space-y-6">
-      {/* Trung tâm Báo cáo & Tài chính Navigation */}
-      <FinancialReportingHubNav />
+      {/* Trung tâm Báo cáo & Tài chính Navigation (Chỉ dành cho Ban Giám Đốc / Quản trị) */}
+      {isExecutiveAdmin && <FinancialReportingHubNav />}
 
       {/* Header Banner */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
         <div>
           <Title level={3} style={{ marginBottom: 2, color: themeTokens.neutral.text }}>
-            Bảng điều khiển KPI (KPI Dashboard)
+            {showManagementView
+              ? 'Bảng điều khiển KPI (KPI Dashboard)'
+              : 'KPI cá nhân của tôi'}
           </Title>
           <Text type="secondary" className="text-sm">
-            Theo dõi, phân tích tiến độ hoàn thành mục tiêu KPI của cá nhân và phòng ban.
+            {showManagementView
+              ? 'Theo dõi, phân tích tiến độ hoàn thành mục tiêu KPI của cá nhân và phòng ban.'
+              : 'Theo dõi chỉ tiêu KPI được giao và mục tiêu cá nhân theo từng kỳ.'}
           </Text>
         </div>
       </div>
 
-      <Tabs 
-        defaultActiveKey="1" 
-        items={[
-          {
-            key: '1',
-            label: 'Bảng điều khiển KPI',
-            children: <KpiDashboard />
-          },
-          {
-            key: '2',
-            label: 'Xếp hạng hiệu suất Sales',
-            children: <SalesPerformance />
-          }
-        ]} 
-      />
+      {canViewOperatorRanking ? (
+        <Tabs
+          defaultActiveKey="1"
+          items={[
+            {
+              key: '1',
+              label: 'Bảng điều khiển KPI',
+              children: <KpiDashboard />,
+            },
+            {
+              key: '2',
+              label: 'Xếp hạng hiệu suất Sales',
+              children: <SalesPerformance />,
+            },
+          ]}
+        />
+      ) : (
+        <KpiDashboard />
+      )}
     </div>
   );
 }

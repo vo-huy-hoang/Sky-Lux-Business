@@ -7,10 +7,14 @@ import { WorkflowHistory } from './entities/workflow-history.entity';
 import { DossierChangeRequest } from './entities/dossier-change-request.entity';
 import { Dossier } from '../dossiers/entities/dossier.entity';
 import { Estimate } from '../estimates/entities/estimate.entity';
-import { DossierWorkflowService, DossierLifecycleService } from './dossier-workflow.service';
+import {
+  DossierWorkflowService,
+  DossierLifecycleService,
+} from './dossier-workflow.service';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { AuditLogsModule } from '../audit-logs/audit-logs.module';
 import { DossierAccessModule } from '../dossiers/dossier-access.module';
+import { KpisModule } from '../kpis/kpis.module';
 
 @Module({
   imports: [
@@ -24,6 +28,7 @@ import { DossierAccessModule } from '../dossiers/dossier-access.module';
     DossierAccessModule,
     NotificationsModule,
     AuditLogsModule,
+    KpisModule,
   ],
   controllers: [ApprovalsController],
   providers: [

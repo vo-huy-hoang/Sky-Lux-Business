@@ -1,11 +1,14 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Not, Repository } from 'typeorm';
+import { In, Not, Repository } from 'typeorm';
 import { QueryMyKpiDto } from './dto/query-my-kpi.dto';
 import { QueryKpisDto } from './dto/query-kpis.dto';
 import { CreateKpiTargetDto } from './dto/create-kpi-target.dto';
@@ -20,23 +23,29 @@ import { User } from '../users/entities/user.entity';
 import {
   KpiMetric,
   KpiPeriodType,
+  KpiTargetSource,
   DossierStatus,
 } from '../../common/enums';
 import {
+  DEFAULT_BUSINESS_TIMEZONE,
   resolveCalendarBounds,
   resolvePeriodRange,
 } from '../../common/utils/period-range.util';
 import { FinancialReadModelService } from '../financials/financial-read-model.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
-interface KpiAccessContext {
+export interface KpiAccessContext {
   userId: string;
   departmentId?: string;
+  fullName?: string;
   roles?: string[];
   permissions?: string[];
 }
 
 @Injectable()
 export class KpisService {
+  private readonly logger = new Logger(KpisService.name);
+
   constructor(
     @InjectRepository(KpiTarget)
     private readonly targetRepository: Repository<KpiTarget>,
@@ -53,6 +62,8 @@ export class KpisService {
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
     private readonly financialReadModel: FinancialReadModelService,
+    @Optional()
+    private readonly notificationsService?: NotificationsService,
   ) {}
 
   async findMyKpi(
@@ -68,7 +79,6 @@ export class KpisService {
       queryDto.date,
     );
 
-    // 1. Fetch all KPI Targets for this period
     const targets = await this.targetRepository.find({
       where: {
         organizationId,
@@ -79,99 +89,21 @@ export class KpisService {
       },
     });
 
-    const resultsList: any[] = [];
-
-    // 2. Loop targets and calculate actualValues dynamically
-    for (const target of targets) {
-      let actualValue = 0;
-
-      switch (target.metricCode) {
-        case KpiMetric.REVENUE:
-          actualValue = await this.calculateLiveRevenue(
-            organizationId,
-            userId,
-            periodStart,
-            periodEnd,
-          );
-          break;
-        case KpiMetric.PROFIT:
-          actualValue = await this.calculateLiveProfit(
-            organizationId,
-            userId,
-            periodStart,
-            periodEnd,
-          );
-          break;
-        case KpiMetric.DOSSIER_COUNT:
-          actualValue = await this.calculateLiveDossierCount(
-            organizationId,
-            userId,
-            periodStart,
-            periodEnd,
-          );
-          break;
-        case KpiMetric.CLOSE_RATE:
-          actualValue = await this.calculateLiveCloseRate(
-            organizationId,
-            userId,
-            periodStart,
-            periodEnd,
-          );
-          break;
-      }
-
-      // Compute achievementRate
-      const targetVal = Number(target.targetValue) || 0;
-      const achievementRate =
-        targetVal > 0
-          ? Number(((actualValue / targetVal) * 100).toFixed(2))
-          : 0;
-
-      // 3. Upsert KpiResult in DB (Caching)
-      let result = await this.resultRepository.findOne({
-        where: {
-          organizationId,
-          userId,
-          metricCode: target.metricCode,
-          periodType,
-          periodStart,
-          periodEnd,
-        },
-      });
-
-      if (!result) {
-        result = this.resultRepository.create({
-          organizationId,
-          userId,
-          metricCode: target.metricCode,
-          periodType,
-          periodStart,
-          periodEnd,
-        });
-      }
-
-      result.actualValue = actualValue;
-      result.achievementRate = achievementRate;
-      const savedResult = await this.resultRepository.save(result);
-
-      resultsList.push({
-        target,
-        actualValue: savedResult.actualValue,
-        achievementRate: savedResult.achievementRate,
-      });
-    }
+    const data = await this.evaluateTargetsWithLiveResults(
+      organizationId,
+      targets,
+      periodType,
+      periodStart,
+      periodEnd,
+    );
 
     return {
-      data: resultsList.map((item) => ({
-        target: this.mapTarget(item.target),
-        actualValue: Number(item.actualValue),
-        achievementRate: Number(item.achievementRate),
-      })),
+      data,
       meta: {
         page: 1,
-        pageSize: resultsList.length,
-        total: resultsList.length,
-        totalPages: resultsList.length > 0 ? 1 : 0,
+        pageSize: data.length,
+        total: data.length,
+        totalPages: data.length > 0 ? 1 : 0,
       },
     };
   }
@@ -217,7 +149,13 @@ export class KpisService {
     const canViewAll =
       access?.roles?.some((role) =>
         ['SUPER_ADMIN', 'CEO_ADMIN'].includes(role),
-      ) || access?.permissions?.includes('kpi.view.all');
+      ) ||
+      access?.permissions?.includes('*') ||
+      access?.permissions?.includes('kpi.view.all') ||
+      Boolean(
+        access?.roles?.includes('OPERATOR') &&
+        access?.permissions?.includes('dashboard.operator'),
+      );
     const canViewTeam =
       canViewAll || access?.permissions?.includes('kpi.view.team');
 
@@ -227,10 +165,19 @@ export class KpisService {
       });
     }
 
-    if (!canViewAll && canViewTeam && access?.departmentId) {
-      query.andWhere('user.departmentId = :accessDepartmentId', {
-        accessDepartmentId: access.departmentId,
-      });
+    if (!canViewAll && canViewTeam) {
+      if (access?.departmentId) {
+        query.andWhere('user.departmentId = :accessDepartmentId', {
+          accessDepartmentId: access.departmentId,
+        });
+      } else if (access?.userId) {
+        // Fail closed to own KPI records when team manager lacks departmentId
+        query.andWhere('target.userId = :accessUserId', {
+          accessUserId: access.userId,
+        });
+      } else {
+        query.andWhere('1 = 0');
+      }
     } else if (!canViewTeam && access?.userId) {
       query.andWhere('target.userId = :accessUserId', {
         accessUserId: access.userId,
@@ -250,32 +197,13 @@ export class KpisService {
 
     const [items, total] = await query.getManyAndCount();
 
-    // Lấy kèm results tương ứng để return (thực tế nên sync job, nhưng ở đây có thể query theo list items)
-    // Tạm thời fetch result list để đính kèm
-    const results = await this.resultRepository.find({
-      where: {
-        organizationId,
-        periodType,
-        periodStart,
-        periodEnd,
-      },
-    });
-
-    const resultMap = new Map(
-      results.map((result) => [
-        `${result.userId}:${result.metricCode}`,
-        result,
-      ]),
+    const data = await this.evaluateTargetsWithLiveResults(
+      organizationId,
+      items,
+      periodType,
+      periodStart,
+      periodEnd,
     );
-
-    const data = items.map((target) => {
-      const result = resultMap.get(`${target.userId}:${target.metricCode}`);
-      return {
-        target: this.mapTarget(target),
-        actualValue: Number(result?.actualValue || 0),
-        achievementRate: Number(result?.achievementRate || 0),
-      };
-    });
 
     return {
       data,
@@ -288,6 +216,404 @@ export class KpisService {
     };
   }
 
+  private async evaluateTargetsWithLiveResults(
+    organizationId: string,
+    targets: KpiTarget[],
+    periodType: KpiPeriodType,
+    periodStart: string,
+    periodEnd: string,
+  ) {
+    if (targets.length === 0) {
+      return [];
+    }
+
+    const uniqueUserIds = Array.from(new Set(targets.map((t) => t.userId)));
+
+    const batchResults =
+      typeof this.resultRepository.find === 'function'
+        ? await this.resultRepository.find({
+            where: {
+              organizationId,
+              userId:
+                uniqueUserIds.length === 1
+                  ? uniqueUserIds[0]
+                  : In(uniqueUserIds),
+              periodType,
+              periodStart,
+              periodEnd,
+            },
+          })
+        : undefined;
+
+    const buildScopeKey = (
+      userId: string,
+      metricCode: KpiMetric,
+      pType: KpiPeriodType,
+      pStart: string,
+      pEnd: string,
+    ) => `${userId}:${metricCode}:${pType}:${pStart}:${pEnd}`;
+
+    const resultMap = new Map<string, KpiResult>();
+    if (Array.isArray(batchResults)) {
+      for (const row of batchResults) {
+        resultMap.set(
+          buildScopeKey(
+            row.userId,
+            row.metricCode,
+            row.periodType,
+            row.periodStart,
+            row.periodEnd,
+          ),
+          row,
+        );
+      }
+    }
+
+    // Nhóm theo khóa kỳ+chỉ số để tính live 1 lần/chỉ số và ưu tiên COMPANY_ASSIGNED khi lưu achievementRate vào cache
+    const primaryTargetByKey = new Map<string, KpiTarget>();
+    for (const target of targets) {
+      const key = buildScopeKey(
+        target.userId,
+        target.metricCode,
+        periodType,
+        periodStart,
+        periodEnd,
+      );
+      const existing = primaryTargetByKey.get(key);
+      const existingSource =
+        existing?.source || KpiTargetSource.COMPANY_ASSIGNED;
+      const targetSource = target.source || KpiTargetSource.COMPANY_ASSIGNED;
+      if (
+        !existing ||
+        (existingSource === KpiTargetSource.SELF_SET &&
+          targetSource === KpiTargetSource.COMPANY_ASSIGNED)
+      ) {
+        primaryTargetByKey.set(key, target);
+      }
+    }
+
+    const financialTotalsCache = new Map<
+      string,
+      { revenueNet: number; profit: number }
+    >();
+    const syncedStateByKey = new Map<
+      string,
+      { actualValue: number; isLocked: boolean }
+    >();
+
+    for (const [key, primaryTarget] of primaryTargetByKey.entries()) {
+      let existingResult = resultMap.get(key);
+      if (
+        !existingResult &&
+        typeof this.resultRepository.findOne === 'function' &&
+        (!Array.isArray(batchResults) || batchResults.length === 0)
+      ) {
+        existingResult =
+          (await this.resultRepository.findOne({
+            where: {
+              organizationId,
+              userId: primaryTarget.userId,
+              metricCode: primaryTarget.metricCode,
+              periodType,
+              periodStart,
+              periodEnd,
+            },
+          })) ?? undefined;
+      }
+
+      if (existingResult?.isLocked) {
+        syncedStateByKey.set(key, {
+          actualValue: Number(existingResult.actualValue || 0),
+          isLocked: true,
+        });
+        continue;
+      }
+
+      const actualValue = await this.evaluateLiveMetric(
+        organizationId,
+        primaryTarget.userId,
+        primaryTarget.metricCode,
+        periodStart,
+        periodEnd,
+        financialTotalsCache,
+      );
+
+      const primaryTargetVal = Number(primaryTarget.targetValue) || 0;
+      const primaryAchievementRate =
+        primaryTargetVal > 0
+          ? Number(((actualValue / primaryTargetVal) * 100).toFixed(2))
+          : 0;
+
+      const savedResult = await this.saveResultWithConflictRecovery({
+        organizationId,
+        existingResult,
+        userId: primaryTarget.userId,
+        metricCode: primaryTarget.metricCode,
+        periodType,
+        periodStart,
+        periodEnd,
+        actualValue,
+        achievementRate: primaryAchievementRate,
+      });
+
+      syncedStateByKey.set(key, {
+        actualValue: Number(savedResult?.actualValue ?? actualValue),
+        isLocked: Boolean(savedResult?.isLocked),
+      });
+    }
+
+    return targets.map((target) => {
+      const key = buildScopeKey(
+        target.userId,
+        target.metricCode,
+        periodType,
+        periodStart,
+        periodEnd,
+      );
+      const state = syncedStateByKey.get(key) ?? {
+        actualValue: 0,
+        isLocked: false,
+      };
+      const targetVal = Number(target.targetValue) || 0;
+      const achievementRate =
+        targetVal > 0
+          ? Number(((state.actualValue / targetVal) * 100).toFixed(2))
+          : 0;
+
+      return {
+        target: this.mapTarget(target),
+        actualValue: state.actualValue,
+        achievementRate,
+        isLocked: state.isLocked,
+      };
+    });
+  }
+
+  private async applyResultUpdateIfChanged(
+    row: KpiResult,
+    actualValue: number,
+    achievementRate: number,
+  ): Promise<KpiResult> {
+    if (
+      Number(row.actualValue) !== actualValue ||
+      Number(row.achievementRate) !== achievementRate
+    ) {
+      row.actualValue = actualValue;
+      row.achievementRate = achievementRate;
+      return this.resultRepository.save(row);
+    }
+    return row;
+  }
+
+  private async saveResultWithConflictRecovery(params: {
+    organizationId: string;
+    existingResult?: KpiResult;
+    userId: string;
+    metricCode: KpiMetric;
+    periodType: KpiPeriodType;
+    periodStart: string;
+    periodEnd: string;
+    actualValue: number;
+    achievementRate: number;
+  }): Promise<KpiResult> {
+    if (params.existingResult) {
+      return this.applyResultUpdateIfChanged(
+        params.existingResult,
+        params.actualValue,
+        params.achievementRate,
+      );
+    }
+
+    const created = this.resultRepository.create({
+      organizationId: params.organizationId,
+      userId: params.userId,
+      metricCode: params.metricCode,
+      periodType: params.periodType,
+      periodStart: params.periodStart,
+      periodEnd: params.periodEnd,
+      actualValue: params.actualValue,
+      achievementRate: params.achievementRate,
+    });
+
+    try {
+      return await this.resultRepository.save(created);
+    } catch (error: unknown) {
+      if (!this.isUniqueViolation(error)) {
+        throw error;
+      }
+
+      const concurrentRow =
+        typeof this.resultRepository.findOne === 'function'
+          ? await this.resultRepository.findOne({
+              where: {
+                organizationId: params.organizationId,
+                userId: params.userId,
+                metricCode: params.metricCode,
+                periodType: params.periodType,
+                periodStart: params.periodStart,
+                periodEnd: params.periodEnd,
+              },
+            })
+          : null;
+
+      if (!concurrentRow) {
+        throw error;
+      }
+      if (concurrentRow.isLocked) {
+        return concurrentRow;
+      }
+
+      return this.applyResultUpdateIfChanged(
+        concurrentRow,
+        params.actualValue,
+        params.achievementRate,
+      );
+    }
+  }
+
+  async syncLiveKpisForSalesUser(
+    organizationId: string,
+    salesUserId: string,
+    referenceDates?: Array<Date | string | undefined> | Date | string,
+  ): Promise<void> {
+    if (!salesUserId) {
+      return;
+    }
+
+    const rawDates = Array.isArray(referenceDates)
+      ? referenceDates
+      : referenceDates
+        ? [referenceDates]
+        : [new Date()];
+    const formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: DEFAULT_BUSINESS_TIMEZONE,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    const activeDates = Array.from(
+      new Set(
+        rawDates
+          .filter((value): value is Date | string => Boolean(value))
+          .map((value) => new Date(value))
+          .filter((date) => !Number.isNaN(date.getTime()))
+          .map((date) => formatter.format(date)),
+      ),
+    );
+    if (activeDates.length === 0) {
+      activeDates.push(formatter.format(new Date()));
+    }
+
+    const targets = await this.targetRepository.find({
+      where: { organizationId, userId: salesUserId },
+    });
+
+    const activeTargets = targets.filter((target) =>
+      activeDates.some(
+        (activeDate) =>
+          target.periodStart <= activeDate && target.periodEnd >= activeDate,
+      ),
+    );
+
+    if (activeTargets.length === 0) {
+      return;
+    }
+
+    const targetsByPeriod = new Map<string, KpiTarget[]>();
+    for (const target of activeTargets) {
+      const periodKey = `${target.periodType}:${target.periodStart}:${target.periodEnd}`;
+      const bucket = targetsByPeriod.get(periodKey) || [];
+      bucket.push(target);
+      targetsByPeriod.set(periodKey, bucket);
+    }
+
+    for (const groupTargets of targetsByPeriod.values()) {
+      const sample = groupTargets[0];
+      await this.evaluateTargetsWithLiveResults(
+        organizationId,
+        groupTargets,
+        sample.periodType,
+        sample.periodStart,
+        sample.periodEnd,
+      );
+    }
+  }
+
+  private async evaluateLiveMetric(
+    organizationId: string,
+    userId: string,
+    metricCode: KpiMetric,
+    periodStart: string,
+    periodEnd: string,
+    financialTotalsCache: Map<string, { revenueNet: number; profit: number }>,
+  ): Promise<number> {
+    if (metricCode === KpiMetric.REVENUE || metricCode === KpiMetric.PROFIT) {
+      const cacheKey = `${userId}:${periodStart}:${periodEnd}`;
+      let totals = financialTotalsCache.get(cacheKey);
+      if (!totals) {
+        totals = await this.calculateLiveFinancialTotals(
+          organizationId,
+          userId,
+          periodStart,
+          periodEnd,
+        );
+        financialTotalsCache.set(cacheKey, totals);
+      }
+      return metricCode === KpiMetric.REVENUE
+        ? totals.revenueNet
+        : totals.profit;
+    }
+
+    if (metricCode === KpiMetric.DOSSIER_COUNT) {
+      return this.calculateLiveDossierCount(
+        organizationId,
+        userId,
+        periodStart,
+        periodEnd,
+      );
+    }
+
+    if (metricCode === KpiMetric.CLOSE_RATE) {
+      return this.calculateLiveCloseRate(
+        organizationId,
+        userId,
+        periodStart,
+        periodEnd,
+      );
+    }
+
+    return 0;
+  }
+
+  private async calculateLiveFinancialTotals(
+    organizationId: string,
+    userId: string,
+    start: string,
+    end: string,
+  ): Promise<{ revenueNet: number; profit: number }> {
+    const { startUtc, endUtc } = resolveCalendarBounds(start, end);
+    const estimateIds =
+      await this.financialReadModel.getLatestApprovedEstimateIds({
+        organizationId,
+        salesUserId: userId,
+        startUtc,
+        endUtc,
+      });
+
+    if (estimateIds.length === 0) {
+      return { revenueNet: 0, profit: 0 };
+    }
+
+    const totals = await this.financialReadModel.getValuedTotalsForEstimates(
+      organizationId,
+      estimateIds,
+    );
+    return {
+      revenueNet: totals.revenueNet,
+      profit: totals.profit,
+    };
+  }
+
   async findSalesKpis(
     organizationId: string,
     queryDto: QueryKpisDto,
@@ -296,8 +622,16 @@ export class KpisService {
     return this.findKpis(organizationId, queryDto, access, true);
   }
 
-  async findAssignableUsers(organizationId: string) {
-    const users = await this.userRepository
+  async findAssignableUsers(organizationId: string, access?: KpiAccessContext) {
+    this.assertValidActor(access);
+    const { isGlobalManager, isManager } = this.getWriteScope(access!);
+    if (!isManager) {
+      throw new ForbiddenException(
+        'Chỉ quản lý mới có quyền xem danh sách nhân sự giao KPI',
+      );
+    }
+
+    const query = this.userRepository
       .createQueryBuilder('user')
       .innerJoin('user.roles', 'role', 'role.code = :roleCode', {
         roleCode: 'SALES',
@@ -305,8 +639,19 @@ export class KpisService {
       .where('user.organizationId = :organizationId', { organizationId })
       .andWhere('user.status = :status', { status: 'ACTIVE' })
       .select(['user.id', 'user.fullName', 'user.email', 'user.employeeCode'])
-      .orderBy('user.fullName', 'ASC')
-      .getMany();
+      .orderBy('user.fullName', 'ASC');
+
+    if (!isGlobalManager) {
+      if (access?.departmentId) {
+        query.andWhere('user.departmentId = :departmentId', {
+          departmentId: access.departmentId,
+        });
+      } else {
+        query.andWhere('1 = 0');
+      }
+    }
+
+    const users = await query.getMany();
 
     return {
       data: users,
@@ -316,36 +661,53 @@ export class KpisService {
 
   async createKpiTarget(
     organizationId: string,
-    creatorId: string,
+    actor: KpiAccessContext,
     createDto: CreateKpiTargetDto,
   ) {
-    await this.ensureSalesUser(organizationId, createDto.userId);
+    this.assertValidActor(actor);
+    const { isGlobalManager, isManager } = this.getWriteScope(actor);
+    const { targetUserId, source } = this.resolveCreateIntent(
+      actor,
+      isManager,
+      createDto,
+    );
+
+    const targetUser = await this.ensureSalesUser(organizationId, targetUserId);
+    this.assertDepartmentScope(isGlobalManager, isManager, actor, targetUser);
     this.validatePeriodRange(createDto.periodStart, createDto.periodEnd);
 
-    const existing = await this.targetRepository.findOne({
-      where: {
-        organizationId,
-        userId: createDto.userId,
-        metricCode: createDto.metricCode,
-        periodType: createDto.periodType,
-        periodStart: createDto.periodStart,
-        periodEnd: createDto.periodEnd,
-      },
+    await this.assertPeriodUnlocked(organizationId, {
+      userId: targetUserId,
+      metricCode: createDto.metricCode,
+      periodType: createDto.periodType,
+      periodStart: createDto.periodStart,
+      periodEnd: createDto.periodEnd,
     });
 
-    if (existing) {
-      throw new ConflictException(
-        'KPI target đã tồn tại cho nhân viên này trong kỳ được chọn',
-      );
-    }
+    await this.assertNoDuplicateTarget({
+      organizationId,
+      userId: targetUserId,
+      metricCode: createDto.metricCode,
+      periodType: createDto.periodType,
+      periodStart: createDto.periodStart,
+      periodEnd: createDto.periodEnd,
+      source,
+    });
 
     const newTarget = this.targetRepository.create({
       organizationId,
-      createdBy: creatorId,
-      ...createDto,
+      createdBy: actor.userId,
+      metricCode: createDto.metricCode,
+      periodType: createDto.periodType,
+      periodStart: createDto.periodStart,
+      periodEnd: createDto.periodEnd,
+      targetValue: createDto.targetValue,
+      userId: targetUserId,
+      source,
     });
 
-    const saved = await this.targetRepository.save(newTarget);
+    const saved = await this.saveTargetWithConflictMapping(newTarget);
+    await this.notifyKpiTargetChange(organizationId, saved, actor, 'CREATED');
     return { data: this.mapTarget(saved), meta: {} };
   }
 
@@ -353,7 +715,9 @@ export class KpisService {
     organizationId: string,
     id: string,
     updateDto: UpdateKpiTargetDto,
+    actor: KpiAccessContext,
   ) {
+    this.assertValidActor(actor);
     const target = await this.targetRepository.findOne({
       where: { id, organizationId },
     });
@@ -362,51 +726,76 @@ export class KpisService {
       throw new NotFoundException('Không tìm thấy KPI target');
     }
 
+    const { isGlobalManager, isManager } = this.getWriteScope(actor);
+    const currentSource = target.source || KpiTargetSource.COMPANY_ASSIGNED;
+    this.assertCanUpdateExistingTarget(
+      actor,
+      isManager,
+      target,
+      currentSource,
+      updateDto,
+    );
+
     const nextTarget = {
       metricCode: updateDto.metricCode ?? target.metricCode,
       periodType: updateDto.periodType ?? target.periodType,
       periodStart: updateDto.periodStart ?? target.periodStart,
       periodEnd: updateDto.periodEnd ?? target.periodEnd,
-      userId: updateDto.userId ?? target.userId,
+      userId: isManager ? (updateDto.userId ?? target.userId) : actor.userId,
+      source: isManager
+        ? (updateDto.source ?? currentSource)
+        : KpiTargetSource.SELF_SET,
     };
 
+    if (
+      isManager &&
+      nextTarget.source === KpiTargetSource.SELF_SET &&
+      nextTarget.userId !== actor.userId
+    ) {
+      throw new ForbiddenException('Chỉ có thể lập KPI tự đặt cho chính mình');
+    }
+
     this.validatePeriodRange(nextTarget.periodStart, nextTarget.periodEnd);
-    await this.ensureSalesUser(organizationId, nextTarget.userId);
+    const targetUser = await this.ensureSalesUser(
+      organizationId,
+      nextTarget.userId,
+    );
+    this.assertDepartmentScope(isGlobalManager, isManager, actor, targetUser);
 
-    const lockedResult = await this.resultRepository.findOne({
-      where: {
-        organizationId,
-        userId: target.userId,
-        metricCode: target.metricCode,
-        periodType: target.periodType,
-        periodStart: target.periodStart,
-        periodEnd: target.periodEnd,
-        isLocked: true,
-      },
-    });
-    if (lockedResult) {
-      throw new ConflictException('KPI đã khóa và không thể cập nhật');
+    await this.assertPeriodUnlocked(organizationId, target);
+    if (
+      nextTarget.userId !== target.userId ||
+      nextTarget.metricCode !== target.metricCode ||
+      nextTarget.periodType !== target.periodType ||
+      nextTarget.periodStart !== target.periodStart ||
+      nextTarget.periodEnd !== target.periodEnd
+    ) {
+      await this.assertPeriodUnlocked(organizationId, nextTarget);
     }
 
-    const duplicate = await this.targetRepository.findOne({
-      where: {
-        organizationId,
-        userId: nextTarget.userId,
-        metricCode: nextTarget.metricCode,
-        periodType: nextTarget.periodType,
-        periodStart: nextTarget.periodStart,
-        periodEnd: nextTarget.periodEnd,
-        id: Not(id),
-      },
+    await this.assertNoDuplicateTarget({
+      organizationId,
+      userId: nextTarget.userId,
+      metricCode: nextTarget.metricCode,
+      periodType: nextTarget.periodType,
+      periodStart: nextTarget.periodStart,
+      periodEnd: nextTarget.periodEnd,
+      source: nextTarget.source,
+      excludeId: id,
     });
-    if (duplicate) {
-      throw new ConflictException(
-        'KPI target đã tồn tại cho nhân viên này trong kỳ được chọn',
-      );
+
+    target.metricCode = nextTarget.metricCode;
+    target.periodType = nextTarget.periodType;
+    target.periodStart = nextTarget.periodStart;
+    target.periodEnd = nextTarget.periodEnd;
+    target.userId = nextTarget.userId;
+    target.source = nextTarget.source;
+    if (updateDto.targetValue !== undefined) {
+      target.targetValue = updateDto.targetValue;
     }
 
-    Object.assign(target, updateDto);
-    const updated = await this.targetRepository.save(target);
+    const updated = await this.saveTargetWithConflictMapping(target);
+    await this.notifyKpiTargetChange(organizationId, updated, actor, 'UPDATED');
 
     return { data: this.mapTarget(updated), meta: {} };
   }
@@ -429,17 +818,323 @@ export class KpisService {
     };
   }
 
+  private isValidCalendarDate(dateStr: string): boolean {
+    const match = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) {
+      return false;
+    }
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const utcDate = new Date(Date.UTC(year, month - 1, day));
+    return (
+      utcDate.getUTCFullYear() === year &&
+      utcDate.getUTCMonth() === month - 1 &&
+      utcDate.getUTCDate() === day
+    );
+  }
+
   private validatePeriodRange(periodStart: string, periodEnd: string) {
     if (
-      new Date(`${periodStart}T00:00:00Z`) > new Date(`${periodEnd}T00:00:00Z`)
+      !this.isValidCalendarDate(periodStart) ||
+      !this.isValidCalendarDate(periodEnd)
     ) {
+      throw new BadRequestException(
+        'periodStart và periodEnd phải là ngày hợp lệ (YYYY-MM-DD)',
+      );
+    }
+    if (Date.parse(periodStart) > Date.parse(periodEnd)) {
       throw new BadRequestException(
         'periodStart phải nhỏ hơn hoặc bằng periodEnd',
       );
     }
   }
 
-  private async ensureSalesUser(organizationId: string, userId: string) {
+  private assertValidActor(actor?: KpiAccessContext) {
+    if (!actor?.userId) {
+      throw new ForbiddenException(
+        'Không xác định được người thực hiện thao tác KPI',
+      );
+    }
+  }
+
+  private resolveCreateIntent(
+    actor: KpiAccessContext,
+    isManager: boolean,
+    createDto: CreateKpiTargetDto,
+  ) {
+    if (!isManager) {
+      if (createDto.userId && createDto.userId !== actor.userId) {
+        throw new ForbiddenException(
+          'Sales chỉ được phép tự lập KPI cho chính mình',
+        );
+      }
+      if (createDto.source === KpiTargetSource.COMPANY_ASSIGNED) {
+        throw new ForbiddenException('Sales không có quyền giao KPI công ty');
+      }
+      return {
+        targetUserId: actor.userId,
+        source: KpiTargetSource.SELF_SET,
+      };
+    }
+
+    const source = createDto.source ?? KpiTargetSource.COMPANY_ASSIGNED;
+    if (!createDto.userId) {
+      throw new BadRequestException('Vui lòng chọn nhân viên Sales');
+    }
+    if (
+      source === KpiTargetSource.SELF_SET &&
+      createDto.userId !== actor.userId
+    ) {
+      throw new ForbiddenException('Chỉ có thể lập KPI tự đặt cho chính mình');
+    }
+    return {
+      targetUserId: createDto.userId,
+      source,
+    };
+  }
+
+  private assertCanUpdateExistingTarget(
+    actor: KpiAccessContext,
+    isManager: boolean,
+    target: KpiTarget,
+    currentSource: KpiTargetSource,
+    updateDto: UpdateKpiTargetDto,
+  ) {
+    if (!isManager) {
+      if (
+        currentSource !== KpiTargetSource.SELF_SET ||
+        target.userId !== actor.userId
+      ) {
+        throw new ForbiddenException(
+          'Sales chỉ được phép chỉnh sửa KPI cá nhân tự lập của mình',
+        );
+      }
+      if (updateDto.userId && updateDto.userId !== actor.userId) {
+        throw new ForbiddenException(
+          'Sales không thể chuyển KPI sang nhân viên khác',
+        );
+      }
+      if (updateDto.source === KpiTargetSource.COMPANY_ASSIGNED) {
+        throw new ForbiddenException(
+          'Sales không thể chuyển đổi nguồn KPI sang Công ty giao',
+        );
+      }
+      return;
+    }
+
+    if (
+      currentSource === KpiTargetSource.SELF_SET &&
+      target.userId !== actor.userId
+    ) {
+      throw new ForbiddenException(
+        'Không thể chỉnh sửa KPI cá nhân tự lập của nhân viên khác',
+      );
+    }
+  }
+
+  private getWriteScope(actor: KpiAccessContext) {
+    const isGlobalManager =
+      actor.roles?.some((role) =>
+        ['SUPER_ADMIN', 'CEO_ADMIN'].includes(role),
+      ) ||
+      actor.permissions?.includes('*') ||
+      actor.permissions?.includes('kpi.view.all');
+    const isManager =
+      isGlobalManager || actor.permissions?.includes('kpi.view.team');
+
+    return {
+      isGlobalManager: Boolean(isGlobalManager),
+      isManager: Boolean(isManager),
+    };
+  }
+
+  private assertDepartmentScope(
+    isGlobalManager: boolean,
+    isManager: boolean,
+    actor: KpiAccessContext,
+    targetUser: User,
+  ) {
+    if (
+      !isGlobalManager &&
+      isManager &&
+      (!actor.departmentId || targetUser.departmentId !== actor.departmentId)
+    ) {
+      throw new ForbiddenException(
+        'Bạn chỉ có thể giao hoặc sửa KPI cho nhân viên trong phòng ban của mình',
+      );
+    }
+  }
+
+  private async assertPeriodUnlocked(
+    organizationId: string,
+    scope: Pick<
+      KpiTarget,
+      'userId' | 'metricCode' | 'periodType' | 'periodStart' | 'periodEnd'
+    >,
+  ) {
+    const lockedResult = await this.resultRepository.findOne({
+      where: {
+        organizationId,
+        userId: scope.userId,
+        metricCode: scope.metricCode,
+        periodType: scope.periodType,
+        periodStart: scope.periodStart,
+        periodEnd: scope.periodEnd,
+        isLocked: true,
+      },
+    });
+    if (lockedResult) {
+      throw new ConflictException('KPI đã khóa và không thể cập nhật');
+    }
+  }
+
+  private async assertNoDuplicateTarget(params: {
+    organizationId: string;
+    userId: string;
+    metricCode: KpiMetric;
+    periodType: KpiPeriodType;
+    periodStart: string;
+    periodEnd: string;
+    source: KpiTargetSource;
+    excludeId?: string;
+  }) {
+    const duplicate = await this.targetRepository.findOne({
+      where: {
+        organizationId: params.organizationId,
+        userId: params.userId,
+        metricCode: params.metricCode,
+        periodType: params.periodType,
+        periodStart: params.periodStart,
+        periodEnd: params.periodEnd,
+        source: params.source,
+        ...(params.excludeId ? { id: Not(params.excludeId) } : {}),
+      },
+    });
+    if (duplicate) {
+      throw new ConflictException(
+        'KPI target đã tồn tại cho nhân viên này trong kỳ được chọn',
+      );
+    }
+  }
+
+  private isUniqueViolation(error: unknown): boolean {
+    if (!error || typeof error !== 'object') {
+      return false;
+    }
+    const candidate = error as {
+      code?: string;
+      driverError?: { code?: string };
+    };
+    return (
+      candidate.code === '23505' || candidate.driverError?.code === '23505'
+    );
+  }
+
+  private async saveTargetWithConflictMapping(
+    target: KpiTarget,
+  ): Promise<KpiTarget> {
+    try {
+      return await this.targetRepository.save(target);
+    } catch (error: unknown) {
+      if (this.isUniqueViolation(error)) {
+        throw new ConflictException(
+          'KPI target đã tồn tại cho nhân viên này trong kỳ được chọn',
+        );
+      }
+      throw error;
+    }
+  }
+
+  private formatMetricLabel(metricCode: KpiMetric): string {
+    switch (metricCode) {
+      case KpiMetric.REVENUE:
+        return 'Doanh thu';
+      case KpiMetric.PROFIT:
+        return 'Lợi nhuận';
+      case KpiMetric.DOSSIER_COUNT:
+        return 'Số lượng hồ sơ';
+      case KpiMetric.CLOSE_RATE:
+        return 'Tỉ lệ chốt';
+      default:
+        return metricCode;
+    }
+  }
+
+  private formatTargetValue(
+    metricCode: KpiMetric,
+    targetValue: number,
+  ): string {
+    const numeric = Number(targetValue) || 0;
+    if (metricCode === KpiMetric.REVENUE || metricCode === KpiMetric.PROFIT) {
+      return `${numeric.toLocaleString('vi-VN')} đ`;
+    }
+    if (metricCode === KpiMetric.CLOSE_RATE) {
+      return `${numeric}%`;
+    }
+    return `${numeric}`;
+  }
+
+  private async notifyKpiTargetChange(
+    organizationId: string,
+    target: KpiTarget,
+    actor: KpiAccessContext,
+    action: 'CREATED' | 'UPDATED',
+  ) {
+    const source = target.source || KpiTargetSource.COMPANY_ASSIGNED;
+    if (
+      !this.notificationsService ||
+      source !== KpiTargetSource.COMPANY_ASSIGNED ||
+      actor.userId === target.userId
+    ) {
+      return;
+    }
+
+    const metricLabel = this.formatMetricLabel(target.metricCode);
+    const formattedValue = this.formatTargetValue(
+      target.metricCode,
+      target.targetValue,
+    );
+    const actorName = actor.fullName || 'Quản lý';
+    const title =
+      action === 'CREATED'
+        ? `KPI mới được giao: ${metricLabel}`
+        : `Chỉ tiêu KPI đã cập nhật: ${metricLabel}`;
+    const content =
+      action === 'CREATED'
+        ? `${actorName} đã giao chỉ tiêu ${metricLabel} (${formattedValue}) cho kỳ ${target.periodStart} - ${target.periodEnd}.`
+        : `${actorName} đã cập nhật chỉ tiêu ${metricLabel} (${formattedValue}) cho kỳ ${target.periodStart} - ${target.periodEnd}.`;
+
+    try {
+      await this.notificationsService.notify({
+        organizationId,
+        userId: target.userId,
+        title,
+        content,
+        type: 'KPI',
+        linkUrl: '/kpi',
+        metadata: {
+          targetId: target.id,
+          metricCode: target.metricCode,
+          periodType: target.periodType,
+          periodStart: target.periodStart,
+          periodEnd: target.periodEnd,
+          source,
+          action,
+        },
+      });
+    } catch (error: unknown) {
+      const reason = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `Không thể gửi thông báo KPI tới ${target.userId}: ${reason}`,
+      );
+    }
+  }
+
+  private async ensureSalesUser(
+    organizationId: string,
+    userId: string,
+  ): Promise<User> {
     const user = await this.userRepository.findOne({
       where: { id: userId, organizationId },
       relations: { roles: true },
@@ -452,6 +1147,8 @@ export class KpisService {
     if (!user.roles?.some((role) => role.code === 'SALES')) {
       throw new BadRequestException('Chỉ có thể giao KPI cho nhân viên Sales');
     }
+
+    return user;
   }
 
   private mapTarget(target: KpiTarget) {
@@ -464,6 +1161,8 @@ export class KpisService {
       periodStart: target.periodStart,
       periodEnd: target.periodEnd,
       targetValue: Number(target.targetValue),
+      source: target.source || KpiTargetSource.COMPANY_ASSIGNED,
+      createdBy: target.createdBy,
       createdAt: target.createdAt,
       updatedAt: target.updatedAt,
       user: target.user
@@ -475,60 +1174,6 @@ export class KpisService {
           }
         : undefined,
     };
-  }
-
-  private async calculateLiveRevenue(
-    organizationId: string,
-    userId: string,
-    start: string,
-    end: string,
-  ): Promise<number> {
-    const { startUtc, endUtc } = resolveCalendarBounds(start, end);
-    const estimateIds = await this.financialReadModel.getLatestApprovedEstimateIds(
-      {
-        organizationId,
-        salesUserId: userId,
-        startUtc,
-        endUtc,
-      },
-    );
-
-    if (estimateIds.length === 0) {
-      return 0;
-    }
-
-    const totals = await this.financialReadModel.getValuedTotalsForEstimates(
-      organizationId,
-      estimateIds,
-    );
-    return totals.revenueNet;
-  }
-
-  private async calculateLiveProfit(
-    organizationId: string,
-    userId: string,
-    start: string,
-    end: string,
-  ): Promise<number> {
-    const { startUtc, endUtc } = resolveCalendarBounds(start, end);
-    const estimateIds = await this.financialReadModel.getLatestApprovedEstimateIds(
-      {
-        organizationId,
-        salesUserId: userId,
-        startUtc,
-        endUtc,
-      },
-    );
-
-    if (estimateIds.length === 0) {
-      return 0;
-    }
-
-    const totals = await this.financialReadModel.getValuedTotalsForEstimates(
-      organizationId,
-      estimateIds,
-    );
-    return totals.profit;
   }
 
   private async calculateLiveDossierCount(

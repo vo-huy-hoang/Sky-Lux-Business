@@ -12,6 +12,7 @@ import { DossierAccessModule } from '../dossiers/dossier-access.module';
 import { AuditLogsModule } from '../audit-logs/audit-logs.module';
 import { FinancialsModule } from '../financials/financials.module';
 import { ApprovalsModule } from '../approvals/approvals.module';
+import { KpisModule } from '../kpis/kpis.module';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { ApprovalsModule } from '../approvals/approvals.module';
     AuditLogsModule,
     FinancialsModule,
     ApprovalsModule,
+    KpisModule,
   ],
   controllers: [EstimatesController],
   providers: [EstimatesService],

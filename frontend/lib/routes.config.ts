@@ -144,6 +144,6 @@ export function getRouteMeta(
 /**
  * Xác định chính xác key của menu đang được chọn (highlight).
  */
-export function getActiveMenuKey(pathname: string | null): string {
-  return getActiveMenuKeyPolicy(pathname, ROUTE_POLICY_DEFINITIONS);
+export function getActiveMenuKey(pathname: string | null, ctx?: UserContext): string {
+  return getActiveMenuKeyPolicy(pathname, ROUTE_POLICY_DEFINITIONS, ctx);
 }

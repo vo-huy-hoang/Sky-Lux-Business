@@ -8,7 +8,7 @@ import { notificationsService } from '@/services/notifications.service';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { useUIStore } from '@/lib/stores/ui-store';
 import { NotificationItem, NotificationQuery } from '@/types/notification';
-import { calculateBackoffWithJitter, calculateSseBackoffWithJitter } from '@/lib/backoff';
+import { calculateSseBackoffWithJitter } from '@/lib/backoff';
 
 /**
  * Hook kết nối luồng Server-Sent Events (SSE) nhận thông báo thời gian thực
@@ -79,6 +79,14 @@ export function useNotificationsRealtime(options?: { enabled?: boolean }) {
 
             if (newNotif.type === 'TASK') {
               queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
+            }
+            if (newNotif.type === 'KPI' || newNotif.type === 'DOSSIER') {
+              queryClient.invalidateQueries({ queryKey: queryKeys.kpis.all });
+              if (newNotif.type === 'DOSSIER') {
+                queryClient.invalidateQueries({
+                  queryKey: queryKeys.dashboards.all,
+                });
+              }
             }
 
             const dossierId = newNotif.metadata?.dossierId;

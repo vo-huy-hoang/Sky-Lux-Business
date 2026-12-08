@@ -2,7 +2,11 @@ import { Entity, Column, ManyToOne, JoinColumn } from 'typeorm';
 import { BaseEntity } from '../../../common/entities/base.entity';
 import { Organization } from '../../organizations/entities/organization.entity';
 import { User } from '../../users/entities/user.entity';
-import { KpiMetric, KpiPeriodType } from '../../../common/enums';
+import {
+  KpiMetric,
+  KpiPeriodType,
+  KpiTargetSource,
+} from '../../../common/enums';
 
 @Entity('kpi_targets')
 export class KpiTarget extends BaseEntity {
@@ -35,6 +39,14 @@ export class KpiTarget extends BaseEntity {
 
   @Column({ name: 'target_value', type: 'numeric', precision: 18, scale: 2 })
   targetValue: number;
+
+  @Column({
+    name: 'source',
+    type: 'enum',
+    enum: KpiTargetSource,
+    default: KpiTargetSource.COMPANY_ASSIGNED,
+  })
+  source: KpiTargetSource;
 
   @Column({ name: 'created_by', type: 'uuid', nullable: true })
   createdBy?: string;

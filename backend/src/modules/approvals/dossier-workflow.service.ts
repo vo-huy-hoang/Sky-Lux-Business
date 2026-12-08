@@ -40,6 +40,7 @@ import {
 } from '../audit-logs/audit-event.constants';
 import { RedisService } from '../../common/redis/redis.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
+import { KpisService } from '../kpis/kpis.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import {
   applyApprovalVisibilityScope,
@@ -74,6 +75,8 @@ export class DossierWorkflowService {
     private readonly notificationsService?: NotificationsService,
     @Optional()
     private readonly redisService?: RedisService,
+    @Optional()
+    private readonly kpisService?: KpisService,
   ) {}
 
   private assertTenantAccess(organizationId?: string): void {
@@ -401,6 +404,24 @@ export class DossierWorkflowService {
       }
     }
 
+    if (
+      this.kpisService &&
+      ['APPROVE', 'COMPLETE', 'LOCK'].includes(action) &&
+      result.savedDossier.salesUserId
+    ) {
+      try {
+        await this.kpisService.syncLiveKpisForSalesUser(
+          user.organizationId,
+          result.savedDossier.salesUserId,
+          [new Date(), result.savedDossier.createdAt],
+        );
+      } catch (kpiErr: any) {
+        this.logger.warn(
+          `Không thể đồng bộ KPI sau ${action} hồ sơ ${dossierId}: ${kpiErr?.message}`,
+        );
+      }
+    }
+
     await this.auditLogsService.record({
       organizationId: user.organizationId,
       actorUserId: user.id,
@@ -651,7 +672,9 @@ export class DossierWorkflowService {
             dossierId: dossier.id,
             estimateId: estimate.id,
             stepNo: 1,
-            stepCode: user.roles?.includes('OPERATOR') ? 'OPERATOR_REVIEW' : 'EXECUTIVE_APPROVAL',
+            stepCode: user.roles?.includes('OPERATOR')
+              ? 'OPERATOR_REVIEW'
+              : 'EXECUTIVE_APPROVAL',
             reviewerUserId: user.id,
             status: ApprovalStatus.APPROVED,
             decidedAt: new Date(),
@@ -958,12 +981,18 @@ export class DossierWorkflowService {
   async findAllApprovals(
     user: CurrentUserPayload,
     query: WorkflowListQueryDto,
-  ): Promise<{ data: ReturnType<DossierWorkflowService['approvalItemResponse']>[]; meta: { page: number; pageSize: number; total: number; totalPages: number } }>;
+  ): Promise<{
+    data: ReturnType<DossierWorkflowService['approvalItemResponse']>[];
+    meta: { page: number; pageSize: number; total: number; totalPages: number };
+  }>;
   async findAllApprovals(
     organizationId: string,
     userId: string,
     query: WorkflowListQueryDto,
-  ): Promise<{ data: ReturnType<DossierWorkflowService['approvalItemResponse']>[]; meta: { page: number; pageSize: number; total: number; totalPages: number } }>;
+  ): Promise<{
+    data: ReturnType<DossierWorkflowService['approvalItemResponse']>[];
+    meta: { page: number; pageSize: number; total: number; totalPages: number };
+  }>;
   async findAllApprovals(
     userOrOrgId: CurrentUserPayload | string,
     userIdOrQuery: string | WorkflowListQueryDto,
@@ -1008,12 +1037,16 @@ export class DossierWorkflowService {
   async findOneApproval(
     user: CurrentUserPayload,
     id: string,
-  ): Promise<{ data: ReturnType<DossierWorkflowService['approvalItemResponse']> }>;
+  ): Promise<{
+    data: ReturnType<DossierWorkflowService['approvalItemResponse']>;
+  }>;
   async findOneApproval(
     organizationId: string,
     userId: string,
     id: string,
-  ): Promise<{ data: ReturnType<DossierWorkflowService['approvalItemResponse']> }>;
+  ): Promise<{
+    data: ReturnType<DossierWorkflowService['approvalItemResponse']>;
+  }>;
   async findOneApproval(
     userOrOrgId: CurrentUserPayload | string,
     userIdOrId: string,
@@ -1023,7 +1056,8 @@ export class DossierWorkflowService {
       userOrOrgId,
       typeof userOrOrgId === 'string' ? userIdOrId : undefined,
     );
-    const id = typeof userOrOrgId === 'string' ? (maybeId as string) : userIdOrId;
+    const id =
+      typeof userOrOrgId === 'string' ? (maybeId as string) : userIdOrId;
 
     this.assertTenantAccess(actor.organizationId);
     const qb = this.dataSource

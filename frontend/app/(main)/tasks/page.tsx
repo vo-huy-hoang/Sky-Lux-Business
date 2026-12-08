@@ -21,7 +21,10 @@ import TaskSidePanel from './components/TaskSidePanel';
 import TaskDetailDrawer from './components/TaskDetailDrawer';
 import TaskCreateModal from './components/TaskCreateModal';
 import CeoCalendarView from './components/CeoCalendarView';
-import { CalendarOutlined, AppstoreOutlined } from '@ant-design/icons';
+import {
+  CalendarOutlined,
+  AppstoreOutlined,
+} from '@ant-design/icons';
 
 export default function TasksPage() {
   const currentUserId = useAuthStore((state) => state.user?.id);

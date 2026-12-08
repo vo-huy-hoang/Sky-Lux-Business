@@ -140,3 +140,8 @@ export enum KpiPeriodType {
   QUARTERLY = 'QUARTERLY',
   YEARLY = 'YEARLY',
 }
+
+export enum KpiTargetSource {
+  COMPANY_ASSIGNED = 'COMPANY_ASSIGNED',
+  SELF_SET = 'SELF_SET',
+}

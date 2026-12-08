@@ -10,6 +10,7 @@ import { EstimateRevenueLine } from '../estimates/entities/estimate-revenue-line
 import { EstimateCostLine } from '../estimates/entities/estimate-cost-line.entity';
 import { User } from '../users/entities/user.entity';
 import { FinancialsModule } from '../financials/financials.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { FinancialsModule } from '../financials/financials.module';
       User,
     ]),
     FinancialsModule,
+    NotificationsModule,
   ],
   controllers: [KpisController],
   providers: [KpisService],

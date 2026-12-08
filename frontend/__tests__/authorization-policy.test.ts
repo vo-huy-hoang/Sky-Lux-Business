@@ -7,10 +7,6 @@ import {
   hasPermission,
   isPlatformSuperAdmin,
   isExecutiveAdmin,
-  isOperator,
-  isSales,
-  isAccountant,
-  isCeoAdmin,
   hasExactRole,
   canApproveDossier,
   canManageUsers,
@@ -558,6 +554,89 @@ describe('AuthorizationPolicy Module', () => {
       expect(store.isSales()).toBe(false);
       expect(store.isOperator()).toBe(false);
       expect(store.canAccessFinancialHub()).toBe(true);
+    });
+  });
+
+  describe('Sales KPI access & pure /tasks separation policy', () => {
+    it('allows /kpi for users with kpi.view or kpi.manage while blocking users without KPI permission', () => {
+      const kpiRoute = ROUTE_POLICY_DEFINITIONS.find((r) => r.path === '/kpi')!;
+      const salesWithKpi: UserContext = {
+        roles: ['SALES'],
+        permissions: ['kpi.manage', 'task.manage'],
+        isSales: true,
+      };
+      const userWithoutKpi: UserContext = {
+        roles: ['ACCOUNTANT'],
+        permissions: ['finance.manage', 'report.view'],
+      };
+
+      expect(canAccessRoutePolicy(kpiRoute, salesWithKpi)).toBe(true);
+      expect(isPathAccessiblePolicy('/kpi', salesWithKpi)).toBe(true);
+      expect(canAccessRoutePolicy(kpiRoute, userWithoutKpi)).toBe(false);
+      expect(isPathAccessiblePolicy('/kpi', userWithoutKpi)).toBe(false);
+    });
+
+    it('keeps /tasks as "Công việc của tôi" for Sales while /kpi handles personal KPIs', () => {
+      const salesWithTasks: UserContext = {
+        roles: ['SALES'],
+        permissions: ['task.manage', 'kpi.view'],
+        isSales: true,
+        isOperator: false,
+        isCeoAdmin: false,
+      };
+      const opWithTasks: UserContext = {
+        roles: ['OPERATOR'],
+        permissions: ['task.manage'],
+        isOperator: true,
+        isCeoAdmin: false,
+      };
+      const ceoCtx: UserContext = {
+        roles: ['CEO_ADMIN'],
+        permissions: ['*'],
+        isCeoAdmin: true,
+      };
+
+      expect(getRouteMetaPolicy('/tasks', salesWithTasks).title).toBe('Công việc của tôi');
+      expect(getRouteMetaPolicy('/kpi', salesWithTasks).title).toBe('KPI cá nhân');
+      expect(getRouteMetaPolicy('/tasks', opWithTasks).title).toBe('Công việc điều hành');
+      expect(getRouteMetaPolicy('/tasks', ceoCtx).title).toBe('Lịch trình điều hành');
+      expect(getRouteMetaPolicy('/kpi', { roles: ['OPERATOR'], isOperator: true }).title).toBe(
+        'KPI Sales',
+      );
+      expect(
+        getRouteMetaPolicy('/kpi', {
+          roles: ['TEAM_LEAD'],
+          permissions: ['kpi.view', 'kpi.view.team', 'kpi.manage'],
+        }).title,
+      ).toBe('Bảng điều khiển KPI');
+      expect(
+        getRouteMetaPolicy('/tasks', {
+          roles: ['DOCUMENT_STAFF'],
+          permissions: ['task.manage', 'kpi.view'],
+        }).title,
+      ).toBe('Công việc của tôi');
+    });
+
+    it('highlights /kpi directly for Sales and Operator when /reports is not visible in sidebar, while collapsing to /reports for CEO', () => {
+      const salesCtx: UserContext = {
+        roles: ['SALES'],
+        permissions: ['kpi.view', 'task.manage'],
+        isSales: true,
+      };
+      const operatorCtx: UserContext = {
+        roles: ['OPERATOR'],
+        permissions: ['kpi.view', 'kpi.view.team', 'dashboard.operator'],
+        isOperator: true,
+      };
+      const ceoCtx: UserContext = {
+        roles: ['CEO_ADMIN'],
+        permissions: ['*'],
+        isCeoAdmin: true,
+      };
+
+      expect(getActiveMenuKeyPolicy('/kpi', ROUTE_POLICY_DEFINITIONS, salesCtx)).toBe('/kpi');
+      expect(getActiveMenuKeyPolicy('/kpi', ROUTE_POLICY_DEFINITIONS, operatorCtx)).toBe('/kpi');
+      expect(getActiveMenuKeyPolicy('/kpi', ROUTE_POLICY_DEFINITIONS, ceoCtx)).toBe('/reports');
     });
   });
 });
