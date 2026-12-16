@@ -1,14 +1,13 @@
-import {
-  DossierStatus,
-  DOSSIER_STATUS_METADATA,
-  getDossierStatusMeta,
-} from '@/lib/dossier-status-metadata';
+import { DossierStatus, getDossierStatusMeta } from '@/lib/dossier-status-metadata';
 import {
   formatDate,
   formatDateTime,
+  formatDateTimeWithSeconds,
+  formatDateTimeLocale,
   compactDate,
   formatDateOnly,
   formatVND,
+  formatPreviewAmount,
   formatCurrency,
 } from '@/lib/formatters';
 import {
@@ -137,6 +136,42 @@ describe('Ticket 04: Canonical Dossier Metadata, Formatters & Shared Policies', 
       it('handles null and undefined gracefully', () => {
         expect(formatCurrency(null, 'VND')).toBe('0 đ');
         expect(formatCurrency(undefined, { fallback: 'Chưa có' })).toBe('Chưa có');
+      });
+    });
+
+    describe('formatDateTimeWithSeconds & formatDateTimeLocale & formatPreviewAmount', () => {
+      it('formats audit-log timestamps with seconds and guards invalid inputs', () => {
+        const expected = new Date('2026-08-19T14:05:09Z').toLocaleString('vi-VN', {
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        });
+        expect(formatDateTimeWithSeconds('2026-08-19T14:05:09Z')).toBe(expected);
+        expect(formatDateTimeWithSeconds(null)).toBe('-');
+        expect(formatDateTimeWithSeconds('not-a-date', 'N/A')).toBe('N/A');
+      });
+
+      it('formats change-request timestamps preserving locale formatting and empty fallback', () => {
+        const iso = '2026-08-19T14:05:09Z';
+        expect(formatDateTimeLocale(iso, '')).toBe(
+          new Date(iso).toLocaleString('vi-VN'),
+        );
+        expect(formatDateTimeLocale(null, '')).toBe('');
+        expect(formatDateTimeLocale('invalid', '')).toBe('');
+      });
+
+      it('formats preview numeric cells without symbol while preserving non-numeric labels', () => {
+        expect(formatPreviewAmount(null)).toBe('-');
+        expect(formatPreviewAmount(undefined)).toBe('-');
+        expect(formatPreviewAmount('')).toBe('-');
+        expect(formatPreviewAmount(1500000)).toMatch(/1[.,]500[.,]000/);
+        expect(formatPreviewAmount('145.800.000')).toMatch(/145[.,]800[.,]000/);
+        expect(formatPreviewAmount('Ghi chú tự do')).toBe('Ghi chú tự do');
+        expect(formatPreviewAmount('Tour 3N2Đ')).toBe('Tour 3N2Đ');
+        expect(formatVND('145.800.000')).toMatch(/145[.,]800[.,]000\s*₫/);
       });
     });
   });

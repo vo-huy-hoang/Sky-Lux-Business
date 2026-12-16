@@ -10,6 +10,7 @@ import {
   WarningFilled,
 } from "@ant-design/icons";
 import { ImportSession, PaginatedImportErrorsResponse, PaginatedImportRowsResponse } from "@/types/import";
+import { UPLOAD_POLICY_CONFIG } from "@/lib/upload-policy";
 import { themeTokens } from "@/lib/theme/tokens.config";
 import {
   collectImportRowWarnings,
@@ -25,7 +26,7 @@ export interface ImportErrorSidebarProps {
 }
 
 const CHECKLIST_ITEMS = [
-  "File phải có định dạng .xlsx",
+  `File hỗ trợ .xlsx, .xls, .csv (tối đa ${UPLOAD_POLICY_CONFIG.import.maxFileSizeMb}MB)`,
   "Đúng cấu trúc theo mẫu (không thêm/xóa cột)",
   "Dòng tiêu đề ở dòng đầu tiên",
   "SL, Đơn giá, VAT phải là số",

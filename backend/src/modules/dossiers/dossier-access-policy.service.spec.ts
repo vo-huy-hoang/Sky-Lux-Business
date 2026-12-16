@@ -285,6 +285,29 @@ describe('DossierAccessPolicyService', () => {
       expect(() =>
         policy.assertCanMutate(adminUser, activeDossier, 'dos-mutate'),
       ).not.toThrow();
+
+      // Wildcard * / .manage permission parity via hasPermission when custom allowedPermissions passed
+      const wildcardOwner: CurrentUserPayload = {
+        ...baseUser,
+        roles: [],
+        permissions: ['dossier.view.own', '*'],
+      };
+      expect(() =>
+        policy.assertCanMutate(wildcardOwner, activeDossier, 'dos-mutate', {
+          allowedPermissions: ['estimate.update', 'dossier.manage.own'],
+        }),
+      ).not.toThrow();
+
+      const manageViewUser: CurrentUserPayload = {
+        ...baseUser,
+        roles: [],
+        permissions: ['dossier.view.own', 'estimate.manage'],
+      };
+      expect(() =>
+        policy.assertCanMutate(manageViewUser, activeDossier, 'dos-mutate', {
+          allowedPermissions: ['estimate.view'],
+        }),
+      ).not.toThrow();
     });
   });
 

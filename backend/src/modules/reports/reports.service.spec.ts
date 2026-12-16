@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import * as XLSX from 'xlsx';
 import { ReportsService } from './reports.service';
 import { ReportDateBasis } from './dto/report-query.dto';
 import { SavedReport } from './entities/report.entity';
@@ -271,6 +272,84 @@ describe('ReportsService', () => {
       expect(summary.costNet).toBe(74_074_074);
       expect(summary.profit).toBe(18_518_519);
       expect(summary.customerOutstanding).toBe(40_000_000);
+    });
+
+    it('restricts dossier financial & supplier cost queries to countable post-approval dossier statuses', () => {
+      const qbMock: any = {
+        leftJoin: jest.fn().mockReturnThis(),
+        innerJoin: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+      };
+      (service as any).dossierRepository = {
+        createQueryBuilder: jest.fn(() => qbMock),
+      };
+      (service as any).costLineRepository = {
+        createQueryBuilder: jest.fn(() => qbMock),
+      };
+
+      (service as any).createDossierFinancialQuery('org-1', {});
+      expect(qbMock.andWhere).toHaveBeenCalledWith(
+        'dossier.status IN (:...countableDossierStatuses)',
+        {
+          countableDossierStatuses: ['APPROVED', 'COMPLETED', 'LOCKED'],
+        },
+      );
+
+      qbMock.andWhere.mockClear();
+      (service as any).createSupplierCostQuery('org-1', {});
+      expect(qbMock.andWhere).toHaveBeenCalledWith(
+        'dossier.status IN (:...countableDossierStatuses)',
+        {
+          countableDossierStatuses: ['APPROVED', 'COMPLETED', 'LOCKED'],
+        },
+      );
+    });
+
+    it('neutralizes CSV and XLSX formula-injection prefixes (=, +, -, @, tab, CR) while preserving numeric cells', async () => {
+      jest
+        .spyOn(service as never, 'buildRevenueReport' as never)
+        .mockResolvedValue({
+          data: [
+            {
+              dossierCode: '=cmd|/c calc',
+              dossierName: '+SUM(1,2)',
+              customerName: '-1+1',
+              notes: '@IMPORTXML',
+              tabPayload: '\t=1+1',
+              crPayload: '\r+cmd',
+              revenueNet: 1000000,
+              delta: -500,
+            },
+          ],
+        } as never);
+
+      const csvResult = await service.exportReport('org-id', 'user-id', {
+        reportType: 'revenue',
+        format: 'CSV',
+      });
+      const csvText = csvResult.buffer.toString('utf8');
+      expect(csvText).toContain("'=cmd|/c calc");
+      expect(csvText).toContain("'+SUM(1,2)");
+      expect(csvText).toContain("'-1+1");
+      expect(csvText).toContain("'@IMPORTXML");
+      expect(csvText).toContain("'\t=1+1");
+      expect(csvText).toContain("'\r+cmd");
+      expect(csvText).toContain('-500');
+
+      const xlsxResult = await service.exportReport('org-id', 'user-id', {
+        reportType: 'revenue',
+        format: 'XLSX',
+      });
+      const wb = XLSX.read(xlsxResult.buffer, { type: 'buffer' });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const parsedRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet);
+      expect(parsedRows[0].dossierCode).toBe("'=cmd|/c calc");
+      expect(parsedRows[0].dossierName).toBe("'+SUM(1,2)");
+      expect(parsedRows[0].customerName).toBe("'-1+1");
+      expect(parsedRows[0].notes).toBe("'@IMPORTXML");
+      expect(parsedRows[0].revenueNet).toBe(1000000);
+      expect(parsedRows[0].delta).toBe(-500);
     });
   });
 });

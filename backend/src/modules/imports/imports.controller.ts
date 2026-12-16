@@ -27,6 +27,7 @@ import { QueryImportDto } from './dto/query-import.dto';
 import { UpdateImportRowDto } from './dto/update-import-row.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
+import { createUploadMulterOptions } from '../../shared/storage/file-validation.util';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 
 @ApiTags('Imports')
@@ -38,9 +39,7 @@ export class ImportsController {
 
   @Post()
   @UseInterceptors(
-    FileInterceptor('file', {
-      limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
-    }),
+    FileInterceptor('file', createUploadMulterOptions('import')),
   )
   @ApiConsumes('multipart/form-data')
   @ApiOperation({

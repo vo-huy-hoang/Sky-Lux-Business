@@ -30,6 +30,7 @@ import {
   PlusOutlined,
 } from '@ant-design/icons';
 import type { UploadFile } from 'antd/es/upload/interface';
+import { UPLOAD_POLICY_CONFIG } from '@/lib/upload-policy';
 import {
   useDossierDocuments,
   useUploadDossierDocument,
@@ -416,12 +417,19 @@ export default function DossierDocumentsTab({
           <Form.Item
             label="Chọn tệp"
             required
-            tooltip="Hỗ trợ các định dạng PDF, Excel, Word, Hình ảnh (Tối đa 50MB)"
+            tooltip={`Hỗ trợ PDF, Word, Excel, PowerPoint, Ảnh (Tối đa ${UPLOAD_POLICY_CONFIG.document.maxFileSizeMb}MB)`}
           >
             <Upload.Dragger
               maxCount={1}
+              accept={UPLOAD_POLICY_CONFIG.document.accept}
               fileList={fileList}
               beforeUpload={(file) => {
+                if (file.size > UPLOAD_POLICY_CONFIG.document.maxFileSizeBytes) {
+                  message.error(
+                    `Tệp "${file.name}" vượt quá giới hạn ${UPLOAD_POLICY_CONFIG.document.maxFileSizeMb}MB`,
+                  );
+                  return Upload.LIST_IGNORE;
+                }
                 setFileList([file]);
                 return false;
               }}
@@ -555,8 +563,15 @@ export default function DossierDocumentsTab({
           <Form.Item label="Chọn tệp phiên bản mới" required>
             <Upload
               maxCount={1}
+              accept={UPLOAD_POLICY_CONFIG.document.accept}
               fileList={versionFileList}
               beforeUpload={(file) => {
+                if (file.size > UPLOAD_POLICY_CONFIG.document.maxFileSizeBytes) {
+                  message.error(
+                    `Tệp "${file.name}" vượt quá giới hạn ${UPLOAD_POLICY_CONFIG.document.maxFileSizeMb}MB`,
+                  );
+                  return Upload.LIST_IGNORE;
+                }
                 setVersionFileList([file]);
                 return false;
               }}

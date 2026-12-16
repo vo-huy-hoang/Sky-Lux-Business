@@ -10,6 +10,10 @@ import { CreateTaskInput, TaskPriority, TaskStatus } from '@/types/task';
 import { usersService } from '@/services/users.service';
 import type { UserItem } from '@/types/user';
 import { useAuthStore } from '@/lib/stores/auth-store';
+import {
+  canAssignTaskToUser,
+  formatTaskAssigneeRolesLabel,
+} from '@/lib/authorization-policy';
 import TaskKpiTargetSelect from './TaskKpiTargetSelect';
 import { priorityMeta, statusMeta } from '../helpers';
 
@@ -71,18 +75,11 @@ export default function TaskCreateModal({
   });
 
   const assigneeOptions = (usersData?.data || [])
-    .filter((user: UserItem) =>
-      user.roles?.some((role) => ['SALES', 'OPERATOR'].includes(role.code)),
-    )
-    .map((user: UserItem) => {
-      const roleLabels = user.roles
-        ?.filter((role) => ['SALES', 'OPERATOR'].includes(role.code))
-        .map((role) => (role.code === 'SALES' ? 'Sales' : 'Điều hành'));
-      return {
-        value: user.id,
-        label: `${user.fullName} · ${roleLabels?.join(', ')}`,
-      };
-    });
+    .filter((user: UserItem) => canAssignTaskToUser(user))
+    .map((user: UserItem) => ({
+      value: user.id,
+      label: `${user.fullName} · ${formatTaskAssigneeRolesLabel(user)}`,
+    }));
 
   useEffect(() => {
     if (open) {

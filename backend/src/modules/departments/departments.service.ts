@@ -6,6 +6,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Department } from './entities/department.entity';
+import { User } from '../users/entities/user.entity';
 import { CreateDepartmentDto } from './dto/create-department.dto';
 import { UpdateDepartmentDto } from './dto/update-department.dto';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
@@ -72,7 +73,31 @@ export class DepartmentsService {
       relations: { users: true },
     });
     if (!department) throw new NotFoundException('Không tìm thấy phòng ban');
-    return { data: department };
+    return {
+      data: {
+        ...department,
+        users: (department.users ?? []).map((member) =>
+          this.serializeDepartmentMember(member),
+        ),
+      },
+    };
+  }
+
+  private serializeDepartmentMember(user: User) {
+    return {
+      id: user.id,
+      organizationId: user.organizationId,
+      departmentId: user.departmentId ?? null,
+      employeeCode: user.employeeCode,
+      fullName: user.fullName,
+      email: user.email,
+      phone: user.phone ?? null,
+      avatarUrl: user.avatarUrl ?? null,
+      status: user.status,
+      lastLoginAt: user.lastLoginAt ?? null,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+    };
   }
 
   async update(

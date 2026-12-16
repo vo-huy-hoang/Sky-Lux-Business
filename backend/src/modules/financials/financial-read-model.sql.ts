@@ -1,3 +1,5 @@
+import { ObjectLiteral, SelectQueryBuilder } from 'typeorm';
+import { DossierStatus } from '../../common/enums';
 import { EXCEL_VAT_DIVISOR } from '../../common/utils/estimate-valuation.util';
 
 /**
@@ -6,8 +8,29 @@ import { EXCEL_VAT_DIVISOR } from '../../common/utils/estimate-valuation.util';
  *
  * Single source of truth for:
  * 1. Latest non-deleted APPROVED estimate per dossier (zero multi-revision double-counting)
- * 2. Canonical Excel 1.08 VAT valuation in PostgreSQL matching EstimateValuation 1:1
+ * 2. Post-approval dossier statuses eligible for realized revenue/cost/KPI counts
+ * 3. Canonical Excel 1.08 VAT valuation in PostgreSQL matching EstimateValuation 1:1
  */
+
+export const COUNTABLE_POST_APPROVAL_DOSSIER_STATUSES = [
+  DossierStatus.APPROVED,
+  DossierStatus.COMPLETED,
+  DossierStatus.LOCKED,
+] as const;
+
+export function applyCountablePostApprovalDossierFilter<
+  T extends ObjectLiteral,
+>(
+  qb: SelectQueryBuilder<T>,
+  dossierAlias = 'dossier',
+): SelectQueryBuilder<T> {
+  return qb.andWhere(
+    `${dossierAlias}.status IN (:...countableDossierStatuses)`,
+    {
+      countableDossierStatuses: [...COUNTABLE_POST_APPROVAL_DOSSIER_STATUSES],
+    },
+  );
+}
 
 export const LATEST_APPROVED_ESTIMATE_SUBQUERY = `(
   SELECT latest.id

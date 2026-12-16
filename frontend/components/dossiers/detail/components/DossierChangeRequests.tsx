@@ -24,6 +24,7 @@ import {
   useRespondToDossierChangeRequest,
 } from '@/hooks/dossiers';
 import { useAuthStore } from '@/lib/stores/auth-store';
+import { formatDateTimeLocale } from '@/lib/formatters';
 
 const { Paragraph, Text } = Typography;
 const { TextArea } = Input;
@@ -34,7 +35,7 @@ interface DossierChangeRequestsProps {
 }
 
 const formatDateTime = (value?: string | null) =>
-  value ? new Date(value).toLocaleString('vi-VN') : '';
+  formatDateTimeLocale(value, '');
 
 export function DossierChangeRequests({
   dossierId,

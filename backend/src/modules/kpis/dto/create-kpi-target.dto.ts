@@ -5,6 +5,7 @@ import {
   IsDateString,
   IsUUID,
   IsNumber,
+  Max,
   Min,
   IsOptional,
   IsString,
@@ -15,6 +16,7 @@ import {
 import { Transform, Type } from 'class-transformer';
 import { KpiPeriodType, KpiTargetSource } from '../../../common/enums';
 import { KpiScopeFiltersDto } from './kpi-scope-filters.dto';
+import { MAX_KPI_NUMERIC_VALUE } from '../kpi-bounds.constants';
 
 export class CreateKpiTargetDto {
   @ApiProperty({ example: 'REVENUE' })
@@ -64,6 +66,9 @@ export class CreateKpiTargetDto {
   @IsNotEmpty()
   @IsNumber()
   @Min(0)
+  @Max(MAX_KPI_NUMERIC_VALUE, {
+    message: `Chỉ tiêu mục tiêu không được vượt quá ${MAX_KPI_NUMERIC_VALUE}`,
+  })
   @Type(() => Number)
   targetValue: number;
 }

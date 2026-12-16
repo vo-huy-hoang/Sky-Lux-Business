@@ -16,6 +16,12 @@ import UserRoleModal from './components/UserRoleModal';
 import UserModal from './components/UserModal';
 import UserDetailDrawer from './components/UserDetailDrawer';
 import { useAuthStore } from '@/lib/stores/auth-store';
+import {
+  SYSTEM_ROLE_CODES,
+  canSelectAssignableRole,
+  countExecutiveUsers,
+  countUsersByRole,
+} from '@/lib/authorization-policy';
 import { useQuery } from '@tanstack/react-query';
 import { usersService } from '@/services/users.service';
 import { queryKeys } from '@/lib/query-keys';
@@ -76,19 +82,17 @@ export default function UsersAndRbacPage() {
   // Metric counts derived from users list
   const activeUsers = visibleUsers.filter((user) => user.status === 'ACTIVE').length;
   const lockedUsers = visibleUsers.filter((user) => user.status === 'LOCKED').length;
-  const countRole = (code: string) =>
-    visibleUsers.filter((user) => user.roles?.some((role) => role.code === code)).length;
-  const ceoAdminUsers = visibleUsers.filter((user) =>
-    user.roles?.some((role) => ['CEO_ADMIN', 'SUPER_ADMIN'].includes(role.code)),
-  ).length;
+  const actor = useAuthStore((s) => s.user);
+  const countRole = (code: string) => countUsersByRole(visibleUsers, code);
+  const ceoAdminUsers = countExecutiveUsers(visibleUsers);
 
   // 2. Fetch Roles for Filter and Roles Tab via Deep Hook
   const { data: rolesData, isLoading: isRolesLoading } = useUserRoles(
     debouncedRoleSearch,
     { enabled: !isSuperAdmin },
   );
-  const roles = (rolesData || []).filter(
-    (role) => isSuperAdmin || role.code !== 'SUPER_ADMIN',
+  const roles = (rolesData || []).filter((role) =>
+    canSelectAssignableRole(actor ?? { isSuperAdmin }, role.code),
   );
 
   return (
@@ -97,8 +101,8 @@ export default function UsersAndRbacPage() {
       <UserSummaryCards
         totalUsers={visibleTotal}
         activeUsers={activeUsers}
-        salesUsers={countRole('SALES')}
-        operatorUsers={countRole('OPERATOR')}
+        salesUsers={countRole(SYSTEM_ROLE_CODES.SALES)}
+        operatorUsers={countRole(SYSTEM_ROLE_CODES.OPERATOR)}
         ceoAdminUsers={ceoAdminUsers}
         lockedUsers={lockedUsers}
         isLoading={usersLoading}

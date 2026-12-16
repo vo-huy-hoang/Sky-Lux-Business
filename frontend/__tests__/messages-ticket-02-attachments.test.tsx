@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MessageInputBar } from '@/app/main/messages/components/MessageInputBar';
 import { MessageBubbleList } from '@/app/main/messages/components/MessageBubbleList';
 import { chatService } from '@/services/chat.service';
+import { UPLOAD_POLICY_CONFIG } from '@/lib/upload-policy';
 import { Message } from '@/types/chat';
 
 jest.mock('@/services/chat.service', () => ({
@@ -60,6 +61,14 @@ describe('TICKET-CHAT-02: Message Attachments UI', () => {
       expect(screen.getByLabelText('Gửi ảnh')).toBeInTheDocument();
       expect(screen.getByTestId('chat-file-input')).toBeInTheDocument();
       expect(screen.getByTestId('chat-image-input')).toBeInTheDocument();
+
+      const fileAccept = screen.getByTestId('chat-file-input').getAttribute('accept') ?? '';
+      expect(fileAccept).toBe(UPLOAD_POLICY_CONFIG.chat.accept);
+      expect(fileAccept).toContain('.doc');
+      expect(fileAccept).toContain('.ppt');
+      expect(fileAccept).toContain('.pptx');
+      expect(fileAccept).toContain('.docx');
+      expect(fileAccept).toContain('.pdf');
     });
 
     it('uploads file and displays attachment preview chip with remove button', async () => {
@@ -143,6 +152,28 @@ describe('TICKET-CHAT-02: Message Attachments UI', () => {
           },
         ],
       );
+    });
+
+    it('rejects files exceeding 15MB client-side without calling uploadAttachment', () => {
+      render(
+        <MessageInputBar
+          inputText=""
+          isSending={false}
+          onInputChange={jest.fn()}
+          onSendMessage={jest.fn()}
+        />,
+      );
+
+      const fileInput = screen.getByTestId('chat-file-input');
+      const oversizedFile = new File(['x'], 'oversized.pdf', {
+        type: 'application/pdf',
+      });
+      Object.defineProperty(oversizedFile, 'size', {
+        value: UPLOAD_POLICY_CONFIG.chat.maxFileSizeBytes + 1,
+      });
+
+      fireEvent.change(fileInput, { target: { files: [oversizedFile] } });
+      expect(chatService.uploadAttachment).not.toHaveBeenCalled();
     });
   });
 

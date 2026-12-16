@@ -91,5 +91,43 @@ describe('Ticket 04: HttpOnly Cookie Session, CSRF Header & Security Headers', (
     expect(byKey.get('Content-Security-Policy')).toContain("frame-ancestors 'none'");
     expect(byKey.get('Content-Security-Policy')).toContain("object-src 'none'");
   });
+
+  it('excludes localhost:3001 and 127.0.0.1:3001 from CSP in production while keeping NEXT_PUBLIC_API_URL', () => {
+    const origEnv = process.env.NODE_ENV;
+    const origApiUrl = process.env.NEXT_PUBLIC_API_URL;
+    try {
+      (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
+      process.env.NEXT_PUBLIC_API_URL = 'https://api.skylux.vn/api/v1';
+
+      const headers = buildSecurityHeaders();
+      const csp = headers.find((h) => h.key === 'Content-Security-Policy')?.value ?? '';
+
+      expect(csp).not.toContain('localhost:3001');
+      expect(csp).not.toContain('127.0.0.1:3001');
+      expect(csp).toContain('https://api.skylux.vn');
+    } finally {
+      (process.env as Record<string, string | undefined>).NODE_ENV = origEnv;
+      if (origApiUrl === undefined) {
+        delete process.env.NEXT_PUBLIC_API_URL;
+      } else {
+        process.env.NEXT_PUBLIC_API_URL = origApiUrl;
+      }
+    }
+  });
+
+  it('includes local API origins in CSP during non-production builds', () => {
+    const origEnv = process.env.NODE_ENV;
+    try {
+      (process.env as Record<string, string | undefined>).NODE_ENV = 'development';
+
+      const headers = buildSecurityHeaders();
+      const csp = headers.find((h) => h.key === 'Content-Security-Policy')?.value ?? '';
+
+      expect(csp).toContain('http://localhost:3001');
+      expect(csp).toContain('http://127.0.0.1:3001');
+    } finally {
+      (process.env as Record<string, string | undefined>).NODE_ENV = origEnv;
+    }
+  });
 });
 

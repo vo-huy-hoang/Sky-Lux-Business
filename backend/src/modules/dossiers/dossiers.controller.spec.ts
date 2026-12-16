@@ -47,7 +47,18 @@ describe('DossiersController', () => {
     uploadForDossier: jest.fn(),
   };
 
-  const mockWorkflowService = {};
+  const mockWorkflowService = {
+    submit: jest.fn(),
+    startReview: jest.fn(),
+    returnToOperations: jest.fn(),
+    requestChanges: jest.fn(),
+    resubmit: jest.fn(),
+    approve: jest.fn(),
+    complete: jest.fn(),
+    lock: jest.fn(),
+    getWorkflowHistory: jest.fn(),
+    findApprovals: jest.fn(),
+  };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -412,6 +423,36 @@ describe('DossiersController', () => {
         createDocDto,
       );
       expect(result).toEqual(mockDoc);
+    });
+  });
+
+  describe('Workflow & Approval Actions (Ticket 06 Characterization)', () => {
+    it('forwards submit, startReview, returnToOperations, requestChanges, resubmit, approve, complete, lock, and findApprovals to DossierWorkflowService', async () => {
+      const dto = { comment: 'OK' } as any;
+      mockWorkflowService.submit.mockResolvedValue({ status: 'SUBMITTED' });
+      mockWorkflowService.startReview.mockResolvedValue({ status: 'IN_REVIEW' });
+      mockWorkflowService.returnToOperations.mockResolvedValue({ status: 'SUBMITTED' });
+      mockWorkflowService.requestChanges.mockResolvedValue({ status: 'NEED_CHANGES' });
+      mockWorkflowService.resubmit.mockResolvedValue({ status: 'SUBMITTED' });
+      mockWorkflowService.approve.mockResolvedValue({ status: 'APPROVED' });
+      mockWorkflowService.complete.mockResolvedValue({ status: 'COMPLETED' });
+      mockWorkflowService.lock.mockResolvedValue({ status: 'LOCKED' });
+      mockWorkflowService.findApprovals.mockResolvedValue({ data: [] });
+
+      expect(await controller.submit(mockUserPayload, 'dos-1', dto)).toEqual({ status: 'SUBMITTED' });
+      expect(await controller.startReview(mockUserPayload, 'dos-1', dto)).toEqual({ status: 'IN_REVIEW' });
+      expect(await controller.returnToOperations(mockUserPayload, 'dos-1', dto)).toEqual({ status: 'SUBMITTED' });
+      expect(await controller.requestChanges(mockUserPayload, 'dos-1', dto)).toEqual({ status: 'NEED_CHANGES' });
+      expect(await controller.resubmit(mockUserPayload, 'dos-1', dto)).toEqual({ status: 'SUBMITTED' });
+      expect(await controller.approve(mockUserPayload, 'dos-1', dto)).toEqual({ status: 'APPROVED' });
+      expect(await controller.complete(mockUserPayload, 'dos-1', dto)).toEqual({ status: 'COMPLETED' });
+      expect(await controller.lock(mockUserPayload, 'dos-1', dto)).toEqual({ status: 'LOCKED' });
+      const query = { page: 1, pageSize: 20 };
+      expect(await controller.findApprovals(mockUserPayload, 'dos-1', query)).toEqual({ data: [] });
+
+      expect(mockWorkflowService.approve).toHaveBeenCalledWith(mockUserPayload, 'dos-1', dto);
+      expect(mockWorkflowService.requestChanges).toHaveBeenCalledWith(mockUserPayload, 'dos-1', dto);
+      expect(mockWorkflowService.findApprovals).toHaveBeenCalledWith(mockUserPayload, 'dos-1', query);
     });
   });
 });

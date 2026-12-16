@@ -7,9 +7,11 @@ import {
 } from '@nestjs/swagger';
 import { PermissionsService } from './permissions.service';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
+import { Roles } from '../../common/decorators/roles.decorator';
 
 @ApiTags('Permissions')
 @ApiBearerAuth('JWT-auth')
+@Roles('CEO_ADMIN', 'SUPER_ADMIN')
 @Controller('permissions')
 export class PermissionsController {
   constructor(private readonly permissionsService: PermissionsService) {}

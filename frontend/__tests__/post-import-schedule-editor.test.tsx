@@ -284,5 +284,43 @@ describe('Ticket 04: Post-import Dossier Schedule Date Editor', () => {
     );
 
     expect(screen.queryByRole('button', { name: /Sửa lịch trình|Thêm lịch trình/i })).toBeNull();
+
+    // Non-CEO OPERATOR (even with dossier.manage.all) cannot edit schedule on APPROVED dossier
+    act(() => {
+      useAuthStore.getState().setUser({
+        id: 'op-1',
+        email: 'op@skylux.vn',
+        fullName: 'Operator',
+        employeeCode: 'NV003',
+        organizationId: 'org-1',
+        roles: ['OPERATOR'],
+        permissions: ['dossier.manage.all', 'dossier.update'],
+      });
+    });
+    rerender(
+      <QueryClientProvider client={qc}>
+        <AntdApp>
+          <DossierSummaryCards
+            dossier={{
+              id: 'dossier-approved-1',
+              status: 'APPROVED',
+              startDate: '2026-12-02',
+              endDate: '2026-12-15',
+              salesUserId: 'sales-1',
+              operatorUserId: 'op-1',
+            }}
+            estimate={{ currency: 'VND' }}
+            currentEstimate={null}
+            revenue={0}
+            cost={0}
+            profit={0}
+            margin="0"
+            meta={{ label: 'Đã duyệt', className: '', step: 2 }}
+          />
+        </AntdApp>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.queryByRole('button', { name: /Sửa lịch trình|Thêm lịch trình/i })).toBeNull();
   });
 });

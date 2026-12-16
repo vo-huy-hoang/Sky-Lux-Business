@@ -1,4 +1,7 @@
-import { sanitizeFileName } from './filename.util';
+import {
+  sanitizeContentDispositionFilename,
+  sanitizeFileName,
+} from './filename.util';
 
 describe('filename.util', () => {
   it('corrects latin1-mangled Vietnamese filename from NFD', () => {
@@ -25,5 +28,24 @@ describe('filename.util', () => {
 
   it('handles empty input gracefully', () => {
     expect(sanitizeFileName('')).toBe('');
+  });
+
+  describe('sanitizeContentDispositionFilename', () => {
+    it('strips quotes, semicolons, CR, LF, control characters, and directory traversals', () => {
+      const injected = '../../evil; name="hack"\r\nX-Injected: 1\nreport.pdf';
+      const safe = sanitizeContentDispositionFilename(injected);
+      expect(safe).not.toMatch(/["\r\n;]/);
+      expect(safe).not.toContain('..');
+      expect(safe).toBe('evil_ name=_hack___X-Injected: 1_report.pdf');
+    });
+
+    it('uses basename across Windows or POSIX paths and falls back cleanly', () => {
+      expect(
+        sanitizeContentDispositionFilename('folder\\sub\\tệp; "mới"\r\n.pdf'),
+      ).toBe('tệp_ _mới___.pdf');
+      expect(sanitizeContentDispositionFilename('\r\n";\x00')).toBe('file');
+      expect(sanitizeContentDispositionFilename('')).toBe('file');
+      expect(sanitizeContentDispositionFilename('   ')).toBe('file');
+    });
   });
 });

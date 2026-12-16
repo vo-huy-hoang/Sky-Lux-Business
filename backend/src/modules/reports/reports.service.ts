@@ -8,6 +8,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import * as XLSX from 'xlsx';
+import { sanitizeSpreadsheetRowValues } from '../../common/utils/spreadsheet-sanitizer.util';
 import { Repository, SelectQueryBuilder } from 'typeorm';
 import { RedisService } from '../../common/redis/redis.service';
 import { Dossier } from '../dossiers/entities/dossier.entity';
@@ -21,6 +22,7 @@ import {
   VALUED_COST_NET_SQL,
   VALUED_REVENUE_NET_SQL,
   WORKBOOK_GROSS_SQL,
+  applyCountablePostApprovalDossierFilter,
   latestApprovedEstimateJoinCondition,
 } from '../financials/financial-read-model.sql';
 import { UpdateReportDto } from './dto/update-report.dto';
@@ -200,7 +202,8 @@ export class ReportsService {
       buffer = this.createPdfBuffer(reportType, rows);
       contentType = 'application/pdf';
     } else {
-      const worksheet = XLSX.utils.json_to_sheet(rows);
+      const sanitizedRows = rows.map((row) => sanitizeSpreadsheetRowValues(row));
+      const worksheet = XLSX.utils.json_to_sheet(sanitizedRows);
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, 'Report');
       buffer = XLSX.write(workbook, {
@@ -587,6 +590,7 @@ export class ReportsService {
         { approvedEstimateStatus: APPROVED_ESTIMATE, organizationId },
       )
       .where('dossier.organizationId = :organizationId', { organizationId });
+    applyCountablePostApprovalDossierFilter(qb, 'dossier');
 
     this.applyDateFilter(qb, query);
     this.applyAccessFilter(qb, query, access);
@@ -619,6 +623,7 @@ export class ReportsService {
         organizationId,
         approvedEstimateStatus: APPROVED_ESTIMATE,
       });
+    applyCountablePostApprovalDossierFilter(qb, 'dossier');
 
     this.applyDateFilter(qb, query);
     this.applyAccessFilter(qb, query, access);

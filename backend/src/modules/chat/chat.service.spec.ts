@@ -8,6 +8,7 @@ import { Message } from './entities/message.entity';
 import { User } from '../users/entities/user.entity';
 import { Dossier } from '../dossiers/entities/dossier.entity';
 import { StorageService } from '../../shared/storage/storage.service';
+import { createMockStorageService } from '../../common/testing/typeorm-test-adapters';
 import {
   NotFoundException,
   ForbiddenException,
@@ -32,7 +33,7 @@ describe('ChatService', () => {
     permissions: [],
   };
 
-  const mockStorageService = {
+  const mockStorageService = createMockStorageService({
     uploadFile: jest.fn().mockImplementation((file, objectKey) =>
       Promise.resolve({
         objectKey,
@@ -42,7 +43,7 @@ describe('ChatService', () => {
     ),
     getSignedDownloadUrl: jest.fn().mockResolvedValue('/uploads/file.png'),
     deleteFile: jest.fn().mockResolvedValue(undefined),
-  };
+  });
 
   const mockConversationRepo = {
     create: jest.fn().mockImplementation((dto) => dto),
@@ -312,6 +313,9 @@ describe('ChatService', () => {
         organizationId: 'org-1',
         members: [{ userId: 'user-1' }],
       };
+      const ownedUrl =
+        '/api/files/chat?key=' +
+        encodeURIComponent('org-1/chat/2026/12/user-1/ticket.jpg');
       mockConversationRepo.findOne.mockResolvedValueOnce(mockConv);
       mockMessageRepo.findOne.mockResolvedValueOnce({
         id: 'msg-with-att',
@@ -319,11 +323,11 @@ describe('ChatService', () => {
         senderId: 'user-1',
         attachments: [
           {
-            url: '/uploads/chat/ticket.jpg',
+            url: ownedUrl,
             originalName: 'ticket.jpg',
             fileSize: 102400,
             mimeType: 'image/jpeg',
-            thumbnailUrl: '/uploads/chat/ticket.jpg',
+            thumbnailUrl: ownedUrl,
           },
         ],
       });
@@ -335,11 +339,11 @@ describe('ChatService', () => {
         undefined,
         [
           {
-            url: '/uploads/chat/ticket.jpg',
+            url: ownedUrl,
             originalName: 'ticket.jpg',
             fileSize: 102400,
             mimeType: 'image/jpeg',
-            thumbnailUrl: '/uploads/chat/ticket.jpg',
+            thumbnailUrl: ownedUrl,
           },
         ],
       );
@@ -348,7 +352,7 @@ describe('ChatService', () => {
         expect.objectContaining({
           content: 'Vé máy bay đính kèm',
           attachments: expect.arrayContaining([
-            expect.objectContaining({ originalName: 'ticket.jpg' }),
+            expect.objectContaining({ originalName: 'ticket.jpg', url: ownedUrl }),
           ]),
         }),
       );
@@ -360,6 +364,9 @@ describe('ChatService', () => {
         organizationId: 'org-1',
         members: [{ userId: 'user-1' }],
       };
+      const ownedDocUrl =
+        '/api/files/chat?key=' +
+        encodeURIComponent('org-1/chat/2026/12/user-1/doc.pdf');
       mockConversationRepo.findOne.mockResolvedValueOnce(mockConv);
       mockMessageRepo.findOne.mockResolvedValueOnce({
         id: 'msg-only-att',
@@ -367,7 +374,7 @@ describe('ChatService', () => {
         senderId: 'user-1',
         attachments: [
           {
-            url: '/uploads/chat/doc.pdf',
+            url: ownedDocUrl,
             originalName: 'doc.pdf',
             fileSize: 50000,
             mimeType: 'application/pdf',
@@ -377,13 +384,79 @@ describe('ChatService', () => {
 
       const res = await service.sendMessage(mockUser, 'conv-1', '', undefined, [
         {
-          url: '/uploads/chat/doc.pdf',
+          url: ownedDocUrl,
           originalName: 'doc.pdf',
           fileSize: 50000,
           mimeType: 'application/pdf',
         },
       ]);
       expect(res.id).toBe('msg-only-att');
+    });
+
+    it('rejects chat attachment URLs or thumbnailUrls owned by another user, another organization, or external/malformed URLs', async () => {
+      mockMessageRepo.save.mockClear();
+      const mockConv = {
+        id: 'conv-1',
+        organizationId: 'org-1',
+        members: [{ userId: 'user-1' }],
+      };
+      mockConversationRepo.findOne.mockResolvedValue(mockConv);
+
+      const foreignUserUrl =
+        '/api/files/chat?key=' +
+        encodeURIComponent('org-1/chat/2026/12/user-2/secret.pdf');
+      await expect(
+        service.sendMessage(mockUser, 'conv-1', 'hijack', undefined, [
+          {
+            url: foreignUserUrl,
+            originalName: 'secret.pdf',
+            fileSize: 100,
+            mimeType: 'application/pdf',
+          },
+        ]),
+      ).rejects.toThrow();
+
+      const crossOrgUrl =
+        '/api/files/chat?key=' +
+        encodeURIComponent('org-2/chat/2026/12/user-1/secret.pdf');
+      await expect(
+        service.sendMessage(mockUser, 'conv-1', 'hijack', undefined, [
+          {
+            url: crossOrgUrl,
+            originalName: 'secret.pdf',
+            fileSize: 100,
+            mimeType: 'application/pdf',
+          },
+        ]),
+      ).rejects.toThrow();
+
+      await expect(
+        service.sendMessage(mockUser, 'conv-1', 'external', undefined, [
+          {
+            url: 'https://evil.example/leak.pdf',
+            originalName: 'leak.pdf',
+            fileSize: 100,
+            mimeType: 'application/pdf',
+          },
+        ]),
+      ).rejects.toThrow();
+
+      const ownedDocUrl =
+        '/api/files/chat?key=' +
+        encodeURIComponent('org-1/chat/2026/12/user-1/thumb-check.jpg');
+      await expect(
+        service.sendMessage(mockUser, 'conv-1', 'spoof thumb', undefined, [
+          {
+            url: ownedDocUrl,
+            originalName: 'thumb-check.jpg',
+            fileSize: 100,
+            mimeType: 'image/jpeg',
+            thumbnailUrl: foreignUserUrl,
+          },
+        ]),
+      ).rejects.toThrow();
+
+      expect(mockMessageRepo.save).not.toHaveBeenCalled();
     });
 
     it('should throw BadRequestException if message has neither content nor attachments', async () => {

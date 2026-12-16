@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { TasksService } from './tasks.service';
+import { TaskAccessPolicyService } from './task-access-policy.service';
 import { TasksController } from './tasks.controller';
 import { Task } from './entities/task.entity';
 import { TaskChecklistItem } from './entities/task-checklist-item.entity';
@@ -20,7 +21,7 @@ import { AttachmentsModule } from '../attachments/attachments.module';
     AttachmentsModule,
   ],
   controllers: [TasksController],
-  providers: [TasksService],
-  exports: [TasksService, TypeOrmModule],
+  providers: [TasksService, TaskAccessPolicyService],
+  exports: [TasksService, TaskAccessPolicyService, TypeOrmModule],
 })
 export class TasksModule {}

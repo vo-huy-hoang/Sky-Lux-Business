@@ -4,7 +4,12 @@ import type {
   Repository,
   SelectQueryBuilder,
 } from 'typeorm';
-import { validateUploadFile } from '../../shared/storage/file-validation.util';
+import * as path from 'path';
+import { sanitizeFileName } from '../utils/filename.util';
+import {
+  sanitizeObjectKey,
+  validateUploadFile,
+} from '../../shared/storage/file-validation.util';
 
 export type MockSelectQueryBuilder<T extends ObjectLiteral = ObjectLiteral> = {
   alias: string;
@@ -164,7 +169,7 @@ export function createMockEntityManager(
  * Faithful StorageService adapter including validateUpload backed by validateUploadFile.
  */
 export function createMockStorageService(overrides: Record<string, any> = {}) {
-  return {
+  const mock = {
     validateUpload: jest.fn((file: Express.Multer.File, purpose: any) =>
       validateUploadFile(file, purpose),
     ),
@@ -172,6 +177,52 @@ export function createMockStorageService(overrides: Record<string, any> = {}) {
     getSignedDownloadUrl: jest.fn(),
     deleteFile: jest.fn(),
     verifyDownloadToken: jest.fn(),
+    storeValidatedUpload: undefined as any,
     ...overrides,
   };
+  if (!overrides.storeValidatedUpload) {
+    mock.storeValidatedUpload = jest.fn(async (params: any) => {
+      const validated = mock.validateUpload(params.file, params.policy);
+      const fileSize = params.file.size ?? params.file.buffer.length;
+      const suffix = params.filenameSuffix ? String(params.filenameSuffix) : '';
+      const objectKey = sanitizeObjectKey(
+        `${params.keyPrefix}/mock-uuid${suffix}${validated.extension}`,
+      );
+      const leaf = path.posix
+        .basename(
+          sanitizeFileName(params.file.originalname)
+            .replace(/\\/g, '/')
+            .replace(/[\x00-\x1f\x7f"]/g, '')
+            .trim(),
+        )
+        .trim();
+      const rawName = !leaf || leaf === '.' || leaf === '..'
+        ? `${params.fallbackBaseName || 'file'}${validated.extension}`
+        : leaf;
+      const originalName =
+        rawName.length <= 255
+          ? rawName
+          : `${rawName.slice(0, Math.max(1, 255 - validated.extension.length))}${validated.extension}`.slice(0, 255);
+      const uploaded = await mock.uploadFile(
+        {
+          buffer: params.file.buffer,
+          originalname: originalName,
+          mimetype: validated.mimeType,
+          size: fileSize,
+        },
+        objectKey,
+        params.policy,
+      );
+      return {
+        objectKey,
+        fileSize,
+        ...(uploaded && typeof uploaded === 'object' ? uploaded : {}),
+        originalName,
+        extension: validated.extension,
+        mimeType: validated.mimeType,
+        isRasterImage: validated.isRasterImage,
+      };
+    });
+  }
+  return mock;
 }

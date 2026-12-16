@@ -4,9 +4,9 @@ import {
   IsNotEmpty,
   IsNumber,
   IsOptional,
+  IsPositive,
   IsString,
   MaxLength,
-  Min,
   IsDateString,
 } from 'class-validator';
 import { PaymentDirection, PaymentMethod } from '../../../common/enums';
@@ -14,7 +14,7 @@ import { PaymentDirection, PaymentMethod } from '../../../common/enums';
 export class CreatePaymentDto {
   @ApiProperty({ description: 'Số tiền thanh toán', example: 5000000 })
   @IsNumber()
-  @Min(0, { message: 'Số tiền thanh toán phải lớn hơn hoặc bằng 0' })
+  @IsPositive({ message: 'Số tiền thanh toán phải lớn hơn 0' })
   @IsNotEmpty({ message: 'Số tiền thanh toán không được để trống' })
   amount: number;
 

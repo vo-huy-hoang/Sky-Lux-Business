@@ -336,6 +336,12 @@ describe('KpisService', () => {
       expect(result.data[1].actualValue).toBe(15_000_000);
       expect(result.data[1].achievementRate).toBe(50);
       expect(estQb.andWhere).toHaveBeenCalledWith(
+        'dossier.status IN (:...countableDossierStatuses)',
+        {
+          countableDossierStatuses: ['APPROVED', 'COMPLETED', 'LOCKED'],
+        },
+      );
+      expect(estQb.andWhere).toHaveBeenCalledWith(
         expect.stringContaining(
           'estimate.approvedAt BETWEEN :startUtc AND :endUtc',
         ),
@@ -1083,7 +1089,7 @@ describe('KpisService', () => {
       );
     });
 
-    it('enforces manager & department scope in findAssignableUsers and allows OPERATOR read access across Sales', async () => {
+    it('enforces manager & department scope in findAssignableUsers and restricts OPERATOR without kpi.view.all to department scope', async () => {
       await expect(
         service.findAssignableUsers('org-1', {
           userId: 'sales-1',
@@ -1137,7 +1143,28 @@ describe('KpisService', () => {
           permissions: ['kpi.view', 'kpi.view.team', 'dashboard.operator'],
         },
       );
-      expect(salesQb.andWhere).not.toHaveBeenCalledWith(
+      expect(salesQb.andWhere).toHaveBeenCalledWith(
+        'user.departmentId = :accessDepartmentId',
+        { accessDepartmentId: 'ops-dept' },
+      );
+
+      const salesAllQb = makeTargetsQueryBuilder([]);
+      targetRepository.createQueryBuilder.mockReturnValueOnce(salesAllQb);
+      await service.findSalesKpis(
+        'org-1',
+        {
+          periodType: KpiPeriodType.MONTHLY,
+          periodStart: '2026-12-01',
+          periodEnd: '2026-12-31',
+        },
+        {
+          userId: 'op-1',
+          departmentId: 'ops-dept',
+          roles: ['OPERATOR'],
+          permissions: ['kpi.view', 'kpi.view.team', 'kpi.view.all', 'dashboard.operator'],
+        },
+      );
+      expect(salesAllQb.andWhere).not.toHaveBeenCalledWith(
         'user.departmentId = :accessDepartmentId',
         expect.anything(),
       );
@@ -2595,6 +2622,22 @@ describe('KpisService', () => {
       );
       expect(dupSync?.meta).toEqual({ deduplicated: true });
       expect(dupSync?.data.actualValue).toBe(1);
+
+      // Colleague Sales user must NOT be able to credit another employee's KpiTarget via recordTaskLinkedCompletion
+      targetRepository.findOne.mockResolvedValueOnce(taskTarget);
+      await expect(
+        service.recordTaskLinkedCompletion(
+          'org-1',
+          't-event-1',
+          {
+            userId: 'sales-colleague-2',
+            departmentId: 'dept-1',
+            roles: ['SALES'],
+            permissions: ['task.manage', 'kpi.view'],
+          },
+          { taskId: 'task-hijack', taskTitle: 'Hijack KPI' },
+        ),
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('keeps SELF_SET AUTO_CRM target live & unlocked when COMPANY_ASSIGNED is locked or SELF_SET has stale unlocked row', async () => {

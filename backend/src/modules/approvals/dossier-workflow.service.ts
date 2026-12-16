@@ -23,7 +23,16 @@ import {
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { Dossier } from '../dossiers/entities/dossier.entity';
 import { Estimate } from '../estimates/entities/estimate.entity';
+import { Customer } from '../customers/entities/customer.entity';
+import { CustomerAccessPolicyService } from '../customers/customer-access-policy.service';
+import { BusinessLine } from '../master-data/entities/business-line.entity';
+import { MarketType } from '../master-data/entities/market-type.entity';
 import { User } from '../users/entities/user.entity';
+import {
+  validateDossierCatalogReferences,
+  validateDossierCustomerReference,
+  validateDossierUserReferences,
+} from '../dossiers/dossier-reference-validator.util';
 import { ApprovalRequest } from './entities/approval-request.entity';
 import { WorkflowHistory } from './entities/workflow-history.entity';
 import {
@@ -77,6 +86,8 @@ export class DossierWorkflowService {
     private readonly redisService?: RedisService,
     @Optional()
     private readonly kpisService?: KpisService,
+    @Optional()
+    private readonly customerAccessPolicy?: CustomerAccessPolicyService,
   ) {}
 
   private assertTenantAccess(organizationId?: string): void {
@@ -329,6 +340,26 @@ export class DossierWorkflowService {
 
       const previousStatus = dossier.status;
       const previousOperatorUserId = dossier.operatorUserId;
+      if (action === 'SUBMIT') {
+        await validateDossierCustomerReference({
+          user,
+          customerId: dto.customerId,
+          customerRepository: manager.getRepository(Customer),
+          customerAccessPolicy: this.customerAccessPolicy,
+          dossierRepository: dossiers,
+        });
+        await validateDossierUserReferences({
+          organizationId: user.organizationId,
+          userRepository: manager.getRepository(User),
+          operatorUserId: dto.operatorUserId,
+        });
+        await validateDossierCatalogReferences({
+          businessLineId: dto.businessLineId,
+          marketTypeId: dto.marketTypeId,
+          businessLineRepository: manager.getRepository(BusinessLine),
+          marketTypeRepository: manager.getRepository(MarketType),
+        });
+      }
       this.applyDossierAction(dossier, user, dto, action);
       let savedDossier: Dossier;
       try {
@@ -1145,13 +1176,6 @@ export class DossierWorkflowService {
       return { updatedDossier: dossier, historyRecords };
     }
 
-    if (
-      dossier.status === DossierStatus.COMPLETED &&
-      targetEstimateStatus !== EstimateStatus.SUBMITTED
-    ) {
-      return { updatedDossier: dossier, historyRecords };
-    }
-
     const targetDossierStatus =
       targetEstimateStatus === EstimateStatus.SUBMITTED
         ? DossierStatus.RESUBMITTED
@@ -1159,17 +1183,18 @@ export class DossierWorkflowService {
 
     const historyRepo = manager.getRepository(WorkflowHistory);
 
-    // If dossier was APPROVED and is directly resubmitted, record intermediate EDITING state
-    if (
-      dossier.status === DossierStatus.APPROVED &&
-      targetDossierStatus === DossierStatus.RESUBMITTED
-    ) {
+    // If dossier was APPROVED or COMPLETED and is directly resubmitted, record intermediate EDITING state
+    const needsIntermediateEditing =
+      (dossier.status === DossierStatus.APPROVED ||
+        dossier.status === DossierStatus.COMPLETED) &&
+      targetDossierStatus === DossierStatus.RESUBMITTED;
+    if (needsIntermediateEditing) {
       const intermediateHistory = await historyRepo.save(
         historyRepo.create({
           organizationId: user.organizationId,
           dossierId: dossier.id,
           estimateId: estimate.id,
-          fromStatus: DossierStatus.APPROVED,
+          fromStatus: dossier.status,
           toStatus: DossierStatus.EDITING,
           action: 'REVISE',
           actorUserId: user.id,
@@ -1179,11 +1204,9 @@ export class DossierWorkflowService {
       historyRecords.push(intermediateHistory);
     }
 
-    const fromStatus =
-      dossier.status === DossierStatus.APPROVED &&
-      targetDossierStatus === DossierStatus.RESUBMITTED
-        ? DossierStatus.EDITING
-        : dossier.status;
+    const fromStatus = needsIntermediateEditing
+      ? DossierStatus.EDITING
+      : dossier.status;
 
     if (dossier.status !== targetDossierStatus) {
       dossier.status = targetDossierStatus;

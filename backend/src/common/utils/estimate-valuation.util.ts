@@ -116,6 +116,26 @@ export function calculateWorkbookGrossAmount(line: ValuationLineInput): number {
 }
 
 /**
+ * Computes canonical normalized multiplier, VAT rate, netAmount, and grossAmount for a line item.
+ */
+export function computeLineAmounts(line: ValuationLineInput): {
+  multiplier: number;
+  vatRate: number;
+  netAmount: number;
+  grossAmount: number;
+} {
+  const multiplier = toFiniteNumber(line.multiplier, 1);
+  const vatRate = parseVatRate(line.vatRate);
+  const netAmount = calculateWorkbookGrossAmount({
+    quantity: line.quantity,
+    multiplier,
+    unitPrice: line.unitPrice,
+  });
+  const grossAmount = normalizeZero(netAmount * (1 + vatRate / 100));
+  return { multiplier, vatRate, netAmount, grossAmount };
+}
+
+/**
  * Applies the Sky-Lux Excel summary divisor (1.08) when the line is taxable.
  */
 export function calculateValuedNetAmount(

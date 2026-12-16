@@ -2,11 +2,12 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import * as crypto from 'crypto';
-import * as path from 'path';
+import { hasPermission } from '../../common/utils/permission.util';
 import { Document } from './entities/document.entity';
 import { DocumentType } from './entities/document-type.entity';
 import { DocumentVersion } from './entities/document-version.entity';
@@ -15,7 +16,6 @@ import { Estimate } from '../estimates/entities/estimate.entity';
 import { StorageService } from '../../shared/storage/storage.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
-import { sanitizeFileName } from '../../common/utils/filename.util';
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { PaginatedResponse } from '../../common/interfaces/api-response.interface';
 import { DossierStatus } from '../../common/enums';
@@ -31,6 +31,13 @@ import {
   DownloadUrlResponseDto,
 } from './dto/document-response.dto';
 import { DocumentVersionQueryDto } from './dto/document-version-query.dto';
+
+const DOCUMENT_MUTATION_PERMS = [
+  'dossier.update',
+  'dossier.manage.all',
+  'dossier.manage.own',
+  'document.manage',
+];
 
 @Injectable()
 export class DocumentsService {
@@ -122,11 +129,16 @@ export class DocumentsService {
     if (dto.estimateId) {
       const estimate = await this.estimateRepository.findOne({
         where: { id: dto.estimateId, organizationId: user.organizationId },
-        select: { id: true },
+        select: { id: true, dossierId: true },
       });
       if (!estimate) {
         throw new NotFoundException(
           `Không tìm thấy dự toán với ID "${dto.estimateId}" trong tổ chức`,
+        );
+      }
+      if (estimate.dossierId !== dossierId) {
+        throw new BadRequestException(
+          'Dự toán được chọn không thuộc hồ sơ đang tải tài liệu',
         );
       }
     }
@@ -142,7 +154,7 @@ export class DocumentsService {
       }
     }
 
-    const { objectKey, checksum, size, mimeType } =
+    const { objectKey, checksum, size, mimeType, originalName } =
       await this.uploadBufferToStorage(
         file,
         `organizations/${user.organizationId}/dossiers/${dossierId}`,
@@ -153,7 +165,7 @@ export class DocumentsService {
       dossierId,
       estimateId: dto.estimateId || undefined,
       documentTypeId: dto.documentTypeId || undefined,
-      originalName: sanitizeFileName(file.originalname),
+      originalName,
       objectKey,
       mimeType,
       fileSize: size,
@@ -198,13 +210,7 @@ export class DocumentsService {
     user: CurrentUserPayload,
     id: string,
   ): Promise<{ deleted: boolean }> {
-    const document = await this.findAccessibleDocumentEntity(user, id);
-
-    if (document.dossier && document.dossier.status === DossierStatus.LOCKED) {
-      throw new BadRequestException(
-        'Không thể xóa tài liệu khi hồ sơ đã bị khóa',
-      );
-    }
+    const document = await this.findAccessibleDocumentEntity(user, id, true);
 
     await this.documentRepository.softRemove(document);
     return { deleted: true };
@@ -336,20 +342,14 @@ export class DocumentsService {
       throw new BadRequestException('Vui lòng chọn tệp phiên bản mới hợp lệ');
     }
 
-    const document = await this.findAccessibleDocumentEntity(user, id);
-
-    if (document.dossier && document.dossier.status === DossierStatus.LOCKED) {
-      throw new BadRequestException(
-        'Không thể thêm phiên bản tài liệu mới khi hồ sơ đã bị khóa',
-      );
-    }
+    const document = await this.findAccessibleDocumentEntity(user, id, true);
 
     const nextVersionNo = document.versionNo + 1;
     const folderPath = document.dossierId
       ? `organizations/${user.organizationId}/dossiers/${document.dossierId}`
       : `organizations/${user.organizationId}/documents/${id}`;
 
-    const { objectKey, checksum, size, mimeType } =
+    const { objectKey, checksum, size, mimeType, originalName } =
       await this.uploadBufferToStorage(
         file,
         folderPath,
@@ -379,7 +379,7 @@ export class DocumentsService {
 
       document.versionNo = nextVersionNo;
       document.objectKey = objectKey;
-      document.originalName = sanitizeFileName(file.originalname);
+      document.originalName = originalName;
       document.mimeType = mimeType;
       document.fileSize = size;
       document.checksum = checksum;
@@ -407,27 +407,20 @@ export class DocumentsService {
     dirPrefix: string,
     verSuffix = '',
   ) {
-    const validated = this.storageService.validateUpload(file, 'document');
-    const key = `${dirPrefix}/${crypto.randomUUID()}${verSuffix}${validated.extension}`;
     const hash = crypto.createHash('md5').update(file.buffer).digest('hex');
-    const bytes = file.size || file.buffer.length;
-
-    await this.storageService.uploadFile(
-      {
-        buffer: file.buffer,
-        originalname: sanitizeFileName(file.originalname),
-        mimetype: validated.mimeType,
-        size: bytes,
-      },
-      key,
-      'document',
-    );
+    const stored = await this.storageService.storeValidatedUpload({
+      file,
+      policy: 'document',
+      keyPrefix: dirPrefix,
+      filenameSuffix: verSuffix,
+    });
 
     return {
-      objectKey: key,
+      objectKey: stored.objectKey,
       checksum: hash,
-      size: bytes,
-      mimeType: validated.mimeType,
+      size: stored.fileSize,
+      mimeType: stored.mimeType,
+      originalName: stored.originalName,
     };
   }
 
@@ -441,9 +434,12 @@ export class DocumentsService {
       dossierId,
     );
 
-    if (isWrite && dossier.status === DossierStatus.LOCKED) {
-      throw new BadRequestException(
-        'Không thể thêm hoặc chỉnh sửa tài liệu khi hồ sơ đã bị khóa',
+    if (isWrite) {
+      return this.dossierAccessPolicy.assertCanMutate(
+        user,
+        dossier,
+        dossierId,
+        { allowedPermissions: DOCUMENT_MUTATION_PERMS },
       );
     }
 
@@ -453,6 +449,7 @@ export class DocumentsService {
   private async findAccessibleDocumentEntity(
     user: CurrentUserPayload,
     id: string,
+    isWrite = false,
   ): Promise<Document> {
     const document = await this.documentRepository.findOne({
       where: { id, organizationId: user.organizationId },
@@ -470,8 +467,21 @@ export class DocumentsService {
       throw new NotFoundException(`Không tìm thấy tài liệu với ID "${id}"`);
     }
 
-    if (document.dossier) {
-      await this.checkDossierAccess(user, document.dossier.id);
+    if (document.dossierId) {
+      if (!document.dossier) {
+        throw new NotFoundException(
+          `Không tìm thấy hồ sơ với ID "${document.dossierId}"`,
+        );
+      }
+      await this.checkDossierAccess(user, document.dossier.id, isWrite);
+    } else if (isWrite && !this.dossierAccessPolicy.isAdmin(user)) {
+      const permissions = user.permissions || [];
+      const canMutateStandalone =
+        hasPermission(permissions, 'document.manage') &&
+        document.uploadedBy === user.id;
+      if (!canMutateStandalone) {
+        throw new ForbiddenException('Bạn không có quyền chỉnh sửa tài liệu này');
+      }
     }
 
     return document;

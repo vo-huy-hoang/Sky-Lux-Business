@@ -3,15 +3,14 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import * as crypto from 'crypto';
-import { In, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import {
   TenantScopedRepositoryType,
   createTenantScopedRepository,
 } from '../../common/tenant';
-import { sanitizeFileName } from '../../common/utils/filename.util';
 import { StorageService, UploadFileOptions } from '../../shared/storage/storage.service';
 import {
   ATTACHMENT_UPLOAD_LIMITS,
@@ -35,6 +34,8 @@ export class AttachmentsService {
     @InjectRepository(Attachment)
     rawAttachmentRepository: Repository<Attachment>,
     private readonly storageService: StorageService,
+    @Optional()
+    private readonly dataSource?: DataSource,
   ) {
     this.attachmentRepository = createTenantScopedRepository(
       rawAttachmentRepository,
@@ -60,74 +61,120 @@ export class AttachmentsService {
     const safeType = this.sanitizePathSegment(entityType, 'entityType');
     const safeEntityId = this.sanitizePathSegment(entityId, 'entityId');
 
-    if (files.length > ATTACHMENT_UPLOAD_LIMITS.maxFiles) {
+    const maxTotalMb = Math.round(
+      ATTACHMENT_UPLOAD_LIMITS.maxTotalBytes / (1024 * 1024),
+    );
+
+    const existingAttachments = await this.attachmentRepository.find({
+      where: {
+        organizationId,
+        entityType: String(entityType),
+        entityId: String(entityId),
+      },
+      select: { id: true, fileSize: true },
+    });
+    const existingCount = existingAttachments.length;
+    const existingBytes = existingAttachments.reduce(
+      (sum, row) => sum + Number(row.fileSize || 0),
+      0,
+    );
+
+    if (existingCount + files.length > ATTACHMENT_UPLOAD_LIMITS.maxFiles) {
       throw new BadRequestException(
-        `Chỉ được đính kèm tối đa ${ATTACHMENT_UPLOAD_LIMITS.maxFiles} tệp trong một lần gửi`,
+        `Mỗi hồ sơ/công việc chỉ được đính kèm tối đa ${ATTACHMENT_UPLOAD_LIMITS.maxFiles} tệp`,
       );
     }
 
-    let totalBytes = 0;
-    const prepared = files.map((file) => {
-      const validated = this.storageService.validateUpload(file, 'document');
+    let batchBytes = 0;
+    files.forEach((file) => {
+      this.storageService.validateUpload(file, 'attachment');
       const actualBufferSize = file.buffer.length;
       const declaredSize = Number(file.size || 0);
       const checkedSize = Math.max(declaredSize, actualBufferSize);
-
-      if (checkedSize > ATTACHMENT_UPLOAD_LIMITS.maxFileSizeBytes) {
+      batchBytes += checkedSize;
+      if (existingBytes + batchBytes > ATTACHMENT_UPLOAD_LIMITS.maxTotalBytes) {
         throw new BadRequestException(
-          `Tệp "${file.originalname || 'unknown'}" vượt quá giới hạn 10 MB mỗi tệp`,
+          `Tổng dung lượng tệp đính kèm không được vượt quá ${maxTotalMb} MB`,
         );
       }
-      totalBytes += checkedSize;
-      if (totalBytes > ATTACHMENT_UPLOAD_LIMITS.maxTotalBytes) {
-        throw new BadRequestException(
-          'Tổng dung lượng các tệp đính kèm trong một lần gửi không được vượt quá 25 MB',
-        );
-      }
-
-      const originalName = sanitizeFileName(file.originalname).slice(0, 255);
-      const objectKey = `${safeOrgId}/attachments/${safeType}/${safeEntityId}/${crypto.randomUUID()}${validated.extension}`;
-
-      return {
-        file,
-        actualBufferSize,
-        originalName,
-        objectKey,
-        mimeType: validated.mimeType,
-      };
     });
 
+    const keyPrefix = `${safeOrgId}/attachments/${safeType}/${safeEntityId}`;
     const uploadedKeys: string[] = [];
     try {
       const entities: Attachment[] = [];
-      for (const item of prepared) {
-        await this.storageService.uploadFile(
-          {
-            buffer: item.file.buffer,
-            originalname: item.originalName,
-            mimetype: item.mimeType,
-            size: item.actualBufferSize,
-          },
-          item.objectKey,
-          'document',
-        );
-        uploadedKeys.push(item.objectKey);
+      for (const file of files) {
+        const stored = await this.storageService.storeValidatedUpload({
+          file,
+          policy: 'attachment',
+          keyPrefix,
+        });
+        uploadedKeys.push(stored.objectKey);
 
         entities.push(
           this.attachmentRepository.create({
             organizationId,
             entityType: String(entityType),
             entityId: String(entityId),
-            originalName: item.originalName,
-            objectKey: item.objectKey,
-            mimeType: item.mimeType,
-            fileSize: item.actualBufferSize,
+            originalName: stored.originalName,
+            objectKey: stored.objectKey,
+            mimeType: stored.mimeType,
+            fileSize: stored.fileSize,
             uploadedBy: actorUserId ?? null,
           }),
         );
       }
 
-      const saved = await this.attachmentRepository.save(entities);
+      const persistBatch = async (
+        repo: Repository<Attachment>,
+      ): Promise<Attachment[]> => {
+        const currentRows = await repo.find({
+          where: {
+            organizationId,
+            entityType: String(entityType),
+            entityId: String(entityId),
+          },
+          select: { id: true, fileSize: true },
+        });
+        const currentCount = currentRows.length;
+        const currentBytes = currentRows.reduce(
+          (sum, row) => sum + Number(row.fileSize || 0),
+          0,
+        );
+        if (currentCount + entities.length > ATTACHMENT_UPLOAD_LIMITS.maxFiles) {
+          throw new BadRequestException(
+            `Mỗi hồ sơ/công việc chỉ được đính kèm tối đa ${ATTACHMENT_UPLOAD_LIMITS.maxFiles} tệp`,
+          );
+        }
+        const persistedBatchBytes = entities.reduce(
+          (sum, row) => sum + Number(row.fileSize || 0),
+          0,
+        );
+        if (
+          currentBytes + persistedBatchBytes >
+          ATTACHMENT_UPLOAD_LIMITS.maxTotalBytes
+        ) {
+          throw new BadRequestException(
+            `Tổng dung lượng tệp đính kèm không được vượt quá ${maxTotalMb} MB`,
+          );
+        }
+        return repo.save(entities);
+      };
+
+      const saved =
+        typeof this.dataSource?.transaction === 'function'
+          ? await this.dataSource.transaction(async (manager) => {
+              if (typeof manager.query === 'function') {
+                await manager.query(
+                  'SELECT pg_advisory_xact_lock(hashtext($1))',
+                  [`attachments:${organizationId}:${entityType}:${entityId}`],
+                );
+              }
+              return persistBatch(
+                createTenantScopedRepository(manager.getRepository(Attachment)),
+              );
+            })
+          : await persistBatch(this.attachmentRepository);
       return saved.map((row) => this.toSummary(row));
     } catch (error) {
       await this.deleteKeysBestEffort(uploadedKeys);

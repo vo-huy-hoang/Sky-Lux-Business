@@ -1,7 +1,21 @@
 import { BadRequestException } from '@nestjs/common';
 import * as path from 'path';
+import {
+  CHAT_AND_DOCUMENT_EXTENSIONS,
+  IMPORT_EXTENSIONS,
+  UPLOAD_POLICY_CONFIG,
+} from './upload-policy.constants';
+import type {
+  UploadPolicy,
+  UploadPolicyConfigEntry,
+} from './upload-policy.constants';
 
-export type UploadPolicy = 'chat' | 'document' | 'import';
+export {
+  CHAT_AND_DOCUMENT_EXTENSIONS,
+  IMPORT_EXTENSIONS,
+  UPLOAD_POLICY_CONFIG,
+};
+export type { UploadPolicy, UploadPolicyConfigEntry };
 
 export interface UploadValidationInput {
   buffer: Buffer;
@@ -77,26 +91,23 @@ const BLOCKED_MIME_TYPES = new Set([
   'application/x-sh',
 ]);
 
-const CHAT_AND_DOCUMENT_EXTENSIONS = [
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.webp',
-  '.gif',
-  '.pdf',
-  '.xlsx',
-  '.xls',
-  '.csv',
-  '.doc',
-  '.docx',
-  '.ppt',
-  '.pptx',
-];
+export function createUploadMulterOptions(
+  policy: UploadPolicy,
+  extraLimits: { files?: number } = {},
+) {
+  return {
+    limits: {
+      fileSize: UPLOAD_POLICY_CONFIG[policy].maxFileSizeBytes,
+      ...extraLimits,
+    },
+  };
+}
 
 const POLICY_ALLOWED_EXTENSIONS: Record<UploadPolicy, Set<string>> = {
-  import: new Set(['.xlsx', '.xls', '.csv']),
-  chat: new Set(CHAT_AND_DOCUMENT_EXTENSIONS),
-  document: new Set(CHAT_AND_DOCUMENT_EXTENSIONS),
+  import: new Set(UPLOAD_POLICY_CONFIG.import.allowedExtensions),
+  chat: new Set(UPLOAD_POLICY_CONFIG.chat.allowedExtensions),
+  document: new Set(UPLOAD_POLICY_CONFIG.document.allowedExtensions),
+  attachment: new Set(UPLOAD_POLICY_CONFIG.attachment.allowedExtensions),
 };
 
 const CANONICAL_MIME_BY_EXT: Record<string, string> = {
@@ -305,6 +316,14 @@ export function validateUploadFile(
 ): ValidatedUpload {
   if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.length === 0) {
     throw new BadRequestException('Vui lòng tải lên tệp hợp lệ không rỗng');
+  }
+
+  const policyConfig = UPLOAD_POLICY_CONFIG[policy];
+  const checkedSize = Math.max(Number(file.size || 0), file.buffer.length);
+  if (checkedSize > policyConfig.maxFileSizeBytes) {
+    throw new BadRequestException(
+      `Dung lượng tệp vượt quá giới hạn ${policyConfig.maxFileSizeLabel} cho phép`,
+    );
   }
 
   const normalizedName = String(file.originalname || '').trim();

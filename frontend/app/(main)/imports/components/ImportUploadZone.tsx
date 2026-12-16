@@ -1,13 +1,14 @@
 'use client';
 
 import React from 'react';
-import { Button, Card, Col, Row, Spin, Typography, Upload } from 'antd';
+import { Button, Card, Col, Row, Spin, Typography, Upload, message } from 'antd';
 import {
   CloudUploadOutlined,
   DownloadOutlined,
   FileExcelFilled,
 } from '@ant-design/icons';
 import { themeTokens } from '@/lib/theme/tokens.config';
+import { UPLOAD_POLICY_CONFIG, isFileWithinPolicySize } from '@/lib/upload-policy';
 
 const { Text } = Typography;
 const { Dragger } = Upload;
@@ -84,10 +85,16 @@ export function ImportUploadZone({
           title="2. Tải lên file dự toán"
         >
           <Dragger
-            accept=".xlsx, .xls"
+            accept={UPLOAD_POLICY_CONFIG.import.accept}
             maxCount={1}
             showUploadList={false}
             beforeUpload={(file) => {
+              if (!isFileWithinPolicySize(file, 'import')) {
+                message.error(
+                  `Tệp "${file.name}" vượt quá giới hạn ${UPLOAD_POLICY_CONFIG.import.maxFileSizeMb}MB`,
+                );
+                return Upload.LIST_IGNORE;
+              }
               onUploadFile(file);
               return false;
             }}
@@ -117,7 +124,7 @@ export function ImportUploadZone({
                     Chọn file từ máy tính
                   </button>
                   <div className="text-[10px] text-slate-400 mt-1.5">
-                    Chỉ hỗ trợ file .xlsx, tối đa 20MB
+                    Chỉ hỗ trợ file .xlsx, .xls, .csv, tối đa {UPLOAD_POLICY_CONFIG.import.maxFileSizeMb}MB
                   </div>
                 </>
               )}

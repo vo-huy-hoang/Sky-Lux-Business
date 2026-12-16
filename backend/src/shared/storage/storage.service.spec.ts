@@ -12,6 +12,7 @@ import { derivePurposeSecret } from '../../common/utils/jwt-purpose.util';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { StorageController } from './storage.controller';
 import { StorageService } from './storage.service';
+import { UPLOAD_POLICY_CONFIG } from './file-validation.util';
 
 describe('StorageService & StorageController (Ticket 03)', () => {
   const jwtMasterSecret = 'super-secret-jwt-key-minimum-16-chars';
@@ -543,6 +544,61 @@ describe('StorageService & StorageController (Ticket 03)', () => {
         'org-a',
       );
       expect(signedImageUrl).toContain('format=png');
+    });
+  });
+
+  describe('Shared UPLOAD_POLICY_CONFIG & storeValidatedUpload Seam', () => {
+    it('defines centralized policy caps and extensions across import, chat, document, and attachment', () => {
+      expect(UPLOAD_POLICY_CONFIG.import.maxFileSizeBytes).toBe(10 * 1024 * 1024);
+      expect(UPLOAD_POLICY_CONFIG.chat.maxFileSizeBytes).toBe(15 * 1024 * 1024);
+      expect(UPLOAD_POLICY_CONFIG.document.maxFileSizeBytes).toBe(50 * 1024 * 1024);
+      expect(UPLOAD_POLICY_CONFIG.attachment.maxFileSizeBytes).toBe(10 * 1024 * 1024);
+      expect(UPLOAD_POLICY_CONFIG.chat.allowedExtensions).toEqual(
+        expect.arrayContaining(['.doc', '.ppt', '.pptx']),
+      );
+    });
+
+    it('rejects files exceeding policy size limit and persists valid uploads via storeValidatedUpload', async () => {
+      await expect(
+        storageService.storeValidatedUpload({
+          file: {
+            buffer: Buffer.from('%PDF-1.4\n%Small'),
+            originalname: '../report.pdf',
+            mimetype: 'application/pdf',
+            size: 16 * 1024 * 1024, // exceeds 15MB chat limit
+          },
+          policy: 'chat',
+          keyPrefix: 'org-a/chat/2026/12/user-a',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      const stored = await storageService.storeValidatedUpload({
+        file: {
+          buffer: Buffer.from('%PDF-1.4\n%ValidUpload'),
+          originalname: '../dir/report" final\r\n.pdf',
+          mimetype: 'application/pdf',
+        },
+        policy: 'document',
+        keyPrefix: 'org-a/dossiers/dos-1',
+      });
+
+      expect(stored.objectKey).toMatch(/^org-a\/dossiers\/dos-1\/.+\.pdf$/);
+      expect(stored.originalName).toBe('report final.pdf');
+      expect(stored.mimeType).toBe('application/pdf');
+      expect(stored.isRasterImage).toBe(false);
+
+      const longBase = 'a'.repeat(270);
+      const storedLong = await storageService.storeValidatedUpload({
+        file: {
+          buffer: Buffer.from('%PDF-1.4\n%ValidLong'),
+          originalname: `${longBase}.pdf`,
+          mimetype: 'application/pdf',
+        },
+        policy: 'document',
+        keyPrefix: 'org-a/dossiers/dos-1',
+      });
+      expect(storedLong.originalName.length).toBeLessThanOrEqual(255);
+      expect(storedLong.originalName).toMatch(/\.pdf$/);
     });
   });
 });

@@ -177,7 +177,7 @@ describe('AttachmentsService (Ticket 01)', () => {
     });
 
     it('rejects > 5 files, single file > 10 MB, and cumulative payload > 25 MB before uploading anything', async () => {
-      const uploadSpy = jest.spyOn(storageService, 'uploadFile');
+      const uploadSpy = jest.spyOn(storageService, 'storeValidatedUpload');
 
       // > 5 files
       const sixFiles = Array.from({ length: 6 }, (_, i) => ({
@@ -245,8 +245,58 @@ describe('AttachmentsService (Ticket 01)', () => {
       expect(uploadSpy).not.toHaveBeenCalled();
     });
 
+    it('enforces cumulative per-entity file count and byte caps across sequential uploads and reclaims quota after soft delete', async () => {
+      // Upload 4 small files onto task-quota-1
+      const fourFiles = Array.from({ length: 4 }, (_, i) => ({
+        buffer: validPdfBuffer,
+        originalname: `f-${i}.pdf`,
+        mimetype: 'application/pdf',
+      }));
+      const batch1 = await service.attachFiles(orgA, userA, 'TASK', 'task-quota-1', fourFiles);
+      expect(batch1).toHaveLength(4);
+
+      const uploadSpy = jest.spyOn(storageService, 'storeValidatedUpload');
+      // Attempting 2 more files exceeds cumulative cap of 5 (4 + 2 = 6) before uploading
+      await expect(
+        service.attachFiles(orgA, userA, 'TASK', 'task-quota-1', [
+          { buffer: validPdfBuffer, originalname: 'f-4.pdf', mimetype: 'application/pdf' },
+          { buffer: validPdfBuffer, originalname: 'f-5.pdf', mimetype: 'application/pdf' },
+        ]),
+      ).rejects.toThrow(BadRequestException);
+      expect(uploadSpy).not.toHaveBeenCalled();
+
+      // Deleting one frees a slot (3 active remaining), so 2 files now succeed
+      await service.softDeleteAttachment(orgA, batch1[0].id, {
+        entityType: 'TASK',
+        entityId: 'task-quota-1',
+      });
+      const batch2 = await service.attachFiles(orgA, userA, 'TASK', 'task-quota-1', [
+        { buffer: validPdfBuffer, originalname: 'f-4.pdf', mimetype: 'application/pdf' },
+        { buffer: validPdfBuffer, originalname: 'f-5.pdf', mimetype: 'application/pdf' },
+      ]);
+      expect(batch2).toHaveLength(2);
+
+      // Cumulative byte cap (25 MB) across separate requests on task-quota-2
+      const nineMb = 9 * 1024 * 1024;
+      const nineMbPdfBuffer = Buffer.concat([
+        validPdfBuffer,
+        Buffer.alloc(nineMb - validPdfBuffer.length),
+      ]);
+      await service.attachFiles(orgA, userA, 'TASK', 'task-quota-2', [
+        { buffer: nineMbPdfBuffer, originalname: 'big-1.pdf', mimetype: 'application/pdf', size: nineMb },
+        { buffer: nineMbPdfBuffer, originalname: 'big-2.pdf', mimetype: 'application/pdf', size: nineMb },
+      ]); // 18 MB stored
+      uploadSpy.mockClear();
+      await expect(
+        service.attachFiles(orgA, userA, 'TASK', 'task-quota-2', [
+          { buffer: validPdfBuffer, originalname: 'big-3.pdf', mimetype: 'application/pdf', size: nineMb },
+        ]),
+      ).rejects.toThrow(BadRequestException); // 18 + 9 = 27 MB > 25 MB
+      expect(uploadSpy).not.toHaveBeenCalled();
+    });
+
     it('rolls back uploaded storage objects best-effort when DB save fails', async () => {
-      const uploadSpy = jest.spyOn(storageService, 'uploadFile');
+      const uploadSpy = jest.spyOn(storageService, 'storeValidatedUpload');
       const deleteSpy = jest.spyOn(storageService, 'deleteFile');
       mockRepo.failNextSave = true;
 
@@ -269,23 +319,23 @@ describe('AttachmentsService (Ticket 01)', () => {
       expect(uploadSpy).toHaveBeenCalledTimes(2);
       expect(deleteSpy).toHaveBeenCalledTimes(2);
       expect(mockRepo.items).toHaveLength(0);
-      const uploadedKeys = uploadSpy.mock.calls.map((call) => call[1]);
+      const uploadedKeys = deleteSpy.mock.calls.map((call) => call[0]);
       for (const key of uploadedKeys) {
         expect(fs.existsSync(storageService.resolveSafeLocalPath(key))).toBe(false);
       }
     });
 
     it('cleans up previously uploaded storage objects when a later file in the batch fails to upload', async () => {
-      const originalUpload = storageService.uploadFile.bind(storageService);
+      const originalUpload = storageService.storeValidatedUpload.bind(storageService);
       let callCount = 0;
       jest
-        .spyOn(storageService, 'uploadFile')
-        .mockImplementation(async (file, objectKey, policy) => {
+        .spyOn(storageService, 'storeValidatedUpload')
+        .mockImplementation(async (params) => {
           callCount += 1;
           if (callCount === 2) {
             throw new Error('Transient storage error');
           }
-          return originalUpload(file, objectKey, policy);
+          return originalUpload(params);
         });
       const deleteSpy = jest.spyOn(storageService, 'deleteFile');
 

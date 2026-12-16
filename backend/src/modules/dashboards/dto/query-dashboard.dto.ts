@@ -1,6 +1,21 @@
-import { IsOptional, IsEnum, IsDateString, IsBoolean } from 'class-validator';
-import { Transform } from 'class-transformer';
+import {
+  IsOptional,
+  IsEnum,
+  IsDateString,
+  IsBoolean,
+  IsInt,
+  Min,
+  Max,
+} from 'class-validator';
+import { Transform, Type } from 'class-transformer';
 import { KpiPeriodType } from '../../../common/enums';
+
+export const DASHBOARD_TREND_BOUNDS = {
+  MIN_MONTHS: 1,
+  MAX_MONTHS: 36,
+  MIN_YEAR: 2000,
+  MAX_YEAR: 2100,
+} as const;
 
 export class QueryDashboardDto {
   @IsOptional()
@@ -10,6 +25,29 @@ export class QueryDashboardDto {
   @IsOptional()
   @IsDateString()
   date?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  @Transform(({ value }) => value === 'true' || value === true)
+  allTime?: boolean;
+}
+
+export class QueryOperatorMonthlyTrendDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(DASHBOARD_TREND_BOUNDS.MIN_MONTHS)
+  @Max(DASHBOARD_TREND_BOUNDS.MAX_MONTHS)
+  months?: number = 6;
+}
+
+export class QueryCeoMonthlyTrendDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(DASHBOARD_TREND_BOUNDS.MIN_YEAR)
+  @Max(DASHBOARD_TREND_BOUNDS.MAX_YEAR)
+  year?: number;
 
   @IsOptional()
   @IsBoolean()

@@ -25,6 +25,10 @@ import { UserStatus } from '../../common/enums';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { RedisService } from '../../common/redis/redis.service';
 import { derivePurposeSecret } from '../../common/utils/jwt-purpose.util';
+import {
+  isAuthenticSystemRole,
+  isReservedSystemRoleCode,
+} from '../../common/constants/system-roles';
 import { AuthSessionStore } from './auth-session.store';
 
 @Injectable()
@@ -46,21 +50,36 @@ export class AuthService {
     private readonly authSessionStore?: AuthSessionStore,
   ) {}
 
+  private extractAuthenticRoleCodes(roles: any[] = []): string[] {
+    return roles
+      .filter((r) => !isReservedSystemRoleCode(r?.code) || r?.isSystem === true)
+      .map((r) => r.code);
+  }
+
   private async extractUserPermissions(roles: any[]): Promise<string[]> {
     if (!roles || roles.length === 0) return [];
 
-    const isSuperAdmin = roles.some(
-      (r) => r.code === 'SUPER_ADMIN' || r.code === 'CEO_ADMIN',
+    const isAuthenticAdmin = roles.some(
+      (r) =>
+        isAuthenticSystemRole(r, 'SUPER_ADMIN') ||
+        isAuthenticSystemRole(r, 'CEO_ADMIN'),
     );
-    if (isSuperAdmin) {
+    if (isAuthenticAdmin) {
       return ['*'];
     }
 
-    const roleIds = roles.map((r) => r.id);
+    const authenticRoleIds = roles
+      .filter((r) => !isReservedSystemRoleCode(r?.code) || r?.isSystem === true)
+      .map((r) => r.id)
+      .filter(Boolean);
+    if (authenticRoleIds.length === 0) {
+      return [];
+    }
+
     const rolePermissions = await this.rolePermissionRepository
       .createQueryBuilder('rp')
       .leftJoinAndSelect('rp.permission', 'permission')
-      .where('rp.role_id IN (:...roleIds)', { roleIds })
+      .where('rp.role_id IN (:...roleIds)', { roleIds: authenticRoleIds })
       .getMany();
 
     const permissionCodes = new Set<string>();
@@ -92,7 +111,10 @@ export class AuthService {
     userAgent?: string,
     familyId?: string,
   ) {
-    const roleCodes = user.roles?.map((r) => r.code) || [];
+    const roleCodes = this.extractAuthenticRoleCodes(user.roles);
+    const isSystem = Boolean(
+      user.roles?.some((r) => isAuthenticSystemRole(r, 'SUPER_ADMIN')),
+    );
 
     const payload = {
       id: user.id,
@@ -104,6 +126,7 @@ export class AuthService {
       email: user.email,
       roles: roleCodes,
       permissions,
+      isSystem,
     };
 
     const masterSecret = this.getJwtSecret();
@@ -156,13 +179,42 @@ export class AuthService {
     return { accessToken, refreshToken, tokenRecordId: savedToken?.id };
   }
 
+  private async findUserWithPasswordHash(
+    where: { email?: string; id?: string },
+    withLoginRelations = false,
+  ): Promise<User | null> {
+    if (typeof this.userRepository.createQueryBuilder === 'function') {
+      const qb = this.userRepository
+        .createQueryBuilder('user')
+        .addSelect('user.passwordHash');
+      if (withLoginRelations) {
+        qb.leftJoinAndSelect('user.organization', 'organization')
+          .leftJoinAndSelect('user.department', 'department')
+          .leftJoinAndSelect('user.roles', 'roles');
+      }
+      if (where.email !== undefined) {
+        qb.where('user.email = :email', { email: where.email });
+      } else if (where.id !== undefined) {
+        qb.where('user.id = :id', { id: where.id });
+      }
+      return qb.getOne();
+    }
+
+    return this.userRepository.findOne({
+      where: where.email !== undefined ? { email: where.email } : { id: where.id },
+      ...(withLoginRelations
+        ? { relations: { organization: true, department: true, roles: true } }
+        : {}),
+    });
+  }
+
   async login(loginDto: LoginDto, ipAddress?: string, userAgent?: string) {
     const { email, password } = loginDto;
 
-    const user = await this.userRepository.findOne({
-      where: { email: email.toLowerCase().trim() },
-      relations: { organization: true, department: true, roles: true },
-    });
+    const user = await this.findUserWithPasswordHash(
+      { email: email.toLowerCase().trim() },
+      true,
+    );
 
     if (!user) {
       throw new UnauthorizedException('Email hoặc mật khẩu không chính xác');
@@ -210,7 +262,7 @@ export class AuthService {
         phone: user.phone,
         avatarUrl: user.avatarUrl,
         mustChangePassword: Boolean(user.mustChangePassword),
-        roles: user.roles?.map((r) => r.code) || [],
+        roles: this.extractAuthenticRoleCodes(user.roles),
         permissions,
       },
     };
@@ -400,11 +452,15 @@ export class AuthService {
       status: user.status,
       lastLoginAt: user.lastLoginAt,
       roles:
-        user.roles?.map((r) => ({
-          id: r.id,
-          code: r.code,
-          name: r.name,
-        })) || [],
+        user.roles
+          ?.filter(
+            (r) => !isReservedSystemRoleCode(r?.code) || r?.isSystem === true,
+          )
+          .map((r) => ({
+            id: r.id,
+            code: r.code,
+            name: r.name,
+          })) || [],
       permissions,
     };
   }
@@ -505,7 +561,7 @@ export class AuthService {
   async changePassword(userId: string, changePasswordDto: ChangePasswordDto) {
     const { currentPassword, newPassword } = changePasswordDto;
 
-    const user = await this.userRepository.findOne({ where: { id: userId } });
+    const user = await this.findUserWithPasswordHash({ id: userId });
     if (!user) {
       throw new NotFoundException('Người dùng không tồn tại');
     }

@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { NotFoundException, ConflictException } from '@nestjs/common';
+import { NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { CustomersService } from './customers.service';
 import { Customer } from './entities/customer.entity';
@@ -335,6 +335,26 @@ describe('CustomersService', () => {
 
       expect(mockCustomerRepository.save).toHaveBeenCalled();
       expect(result.displayName).toEqual('Updated Name');
+    });
+
+    it('rejects unknown or cross-customer contact IDs instead of cascading overwrites', async () => {
+      mockCustomerRepository.findOne.mockResolvedValue({
+        ...mockCustomer,
+        contacts: [{ id: 'own-contact-1', name: 'Own Contact' }],
+      });
+
+      await expect(
+        service.update('org-uuid', 'cust-uuid', {
+          contacts: [
+            {
+              id: 'foreign-contact-999',
+              name: 'Hijacked Foreign Contact',
+              phone: '0909999999',
+            },
+          ],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockCustomerRepository.save).not.toHaveBeenCalled();
     });
   });
 
@@ -724,6 +744,39 @@ describe('CustomersService', () => {
       mockQueryBuilder.getOne.mockResolvedValueOnce({ id: 'dos-shared' });
       const sharedFetched = await service.findOne('org-uuid', 'cust-b', salesA);
       expect(sharedFetched.id).toBe('cust-b');
+    });
+
+    it('rejects unknown/foreign contacts[].id BEFORE removing omitted contacts or saving customer', async () => {
+      const customerWithContacts = {
+        ...mockCustomer,
+        contacts: [
+          { id: 'own-contact-1', name: 'Own Contact', organizationId: 'org-uuid', customerId: 'cust-uuid' },
+        ],
+      } as unknown as Customer;
+      mockCustomerRepository.findOne.mockResolvedValueOnce(customerWithContacts);
+      mockContactRepository.remove.mockClear();
+      mockCustomerRepository.save.mockClear();
+
+      await expect(
+        service.update(
+          'org-uuid',
+          'cust-uuid',
+          {
+            contacts: [
+              { id: 'foreign-contact-999', name: 'Injected Foreign Contact' },
+            ],
+          },
+          {
+            id: 'admin-1',
+            organizationId: 'org-uuid',
+            roles: ['CEO_ADMIN'],
+            permissions: ['*'],
+          } as CurrentUserPayload,
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(mockContactRepository.remove).not.toHaveBeenCalled();
+      expect(mockCustomerRepository.save).not.toHaveBeenCalled();
     });
   });
 });

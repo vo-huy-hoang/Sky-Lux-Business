@@ -24,6 +24,7 @@ import { RequirePermissions } from '../../common/decorators/require-permissions.
 import { CreateReportDto } from './dto/create-report.dto';
 import { ReportExportDto } from './dto/report-export.dto';
 import { ReportQueryDto } from './dto/report-query.dto';
+import { sanitizeContentDispositionFilename } from '../../common/utils/filename.util';
 import { UpdateReportDto } from './dto/update-report.dto';
 import { ReportsService } from './reports.service';
 
@@ -134,10 +135,14 @@ export class ReportsController {
       request,
       { userId, departmentId, roles, permissions },
     );
+    const safeFilename = sanitizeContentDispositionFilename(
+      result.filename,
+      'report',
+    );
     response.setHeader('Content-Type', result.contentType);
     response.setHeader(
       'Content-Disposition',
-      `attachment; filename="${result.filename}"`,
+      `attachment; filename="${safeFilename}"`,
     );
     response.setHeader('X-Report-Row-Count', String(result.rowCount));
     response.status(HttpStatus.OK).send(result.buffer);

@@ -8,6 +8,7 @@ import {
   extractDatesFromStagingRecord,
   normalizeCalendarDate,
 } from './schedule-date-extractor';
+import { sanitizeSpreadsheetCellValue } from '../../common/utils/spreadsheet-sanitizer.util';
 
 export interface StagingMappingKeys {
   codeKey: string;
@@ -219,7 +220,9 @@ export function normalizeAndValidateStagingRowSync(params: {
   };
 
   const nameRaw = readRawField(incomingRawData, keys.nameKey, 'Tên hồ sơ', 'name');
-  const nextName = String(nameRaw ?? currentNormalized.name ?? '').trim();
+  const nextName = sanitizeSpreadsheetCellValue(
+    nameRaw ?? currentNormalized.name ?? '',
+  );
 
   const customerNameRaw = readRawField(
     incomingRawData,
@@ -227,9 +230,9 @@ export function normalizeAndValidateStagingRowSync(params: {
     'Tên khách hàng',
     'customerName',
   );
-  const nextCustomerName = String(
+  const nextCustomerName = sanitizeSpreadsheetCellValue(
     customerNameRaw ?? currentNormalized.customerName ?? '',
-  ).trim();
+  );
 
   const customerCodeRaw = readRawField(
     incomingRawData,
@@ -237,12 +240,14 @@ export function normalizeAndValidateStagingRowSync(params: {
     'Mã khách hàng',
     'customerCode',
   );
-  const nextCustomerCode = String(
+  const nextCustomerCode = sanitizeSpreadsheetCellValue(
     customerCodeRaw ?? currentNormalized.customerCode ?? '',
-  ).trim();
+  );
 
   const codeRaw = readRawField(incomingRawData, keys.codeKey, 'Mã hồ sơ', 'code');
-  const nextCode = String(codeRaw ?? currentNormalized.code ?? '').trim();
+  const nextCode = sanitizeSpreadsheetCellValue(
+    codeRaw ?? currentNormalized.code ?? '',
+  );
 
   const phoneRaw = readRawField(
     incomingRawData,
@@ -262,7 +267,9 @@ export function normalizeAndValidateStagingRowSync(params: {
     'Tuyến đường',
     'route',
   );
-  const nextRoute = String(routeRaw ?? currentNormalized.route ?? '').trim();
+  const nextRoute = sanitizeSpreadsheetCellValue(
+    routeRaw ?? currentNormalized.route ?? '',
+  );
 
   const syncErrors: string[] = [];
   if (!nextName) {
@@ -353,14 +360,25 @@ export function normalizeAndValidateStagingRowSync(params: {
           }
         : {};
 
+  const safePhone = contactEvaluation.hasPhoneError
+    ? sanitizeSpreadsheetCellValue(
+        phoneRaw ?? currentNormalized.phone ?? resolvedPhone,
+      )
+    : resolvedPhone;
+  const safeEmail = contactEvaluation.hasEmailError
+    ? sanitizeSpreadsheetCellValue(
+        emailRaw ?? currentNormalized.email ?? resolvedEmail,
+      )
+    : resolvedEmail;
+
   const normalizedData: Record<string, any> = {
     ...currentNormalized,
     ...(nextCode ? { code: nextCode } : {}),
     name: nextName,
     ...(nextCustomerCode ? { customerCode: nextCustomerCode } : {}),
     customerName: nextCustomerName,
-    phone: resolvedPhone,
-    email: resolvedEmail,
+    phone: safePhone,
+    email: safeEmail,
     route: nextRoute,
     startDate: stagingDates.startDate,
     endDate: stagingDates.endDate,

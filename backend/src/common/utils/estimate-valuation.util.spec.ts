@@ -4,6 +4,7 @@ import {
   toFiniteNumber,
   calculateWorkbookGrossAmount,
   calculateValuedNetAmount,
+  computeLineAmounts,
   valuateEstimate,
   reconcileEstimateValuation,
 } from './estimate-valuation.util';
@@ -226,6 +227,38 @@ describe('EstimateValuation (Backend Canonical In-Process Core)', () => {
       );
       expect(tamperedRev.status).toBe('MISMATCH');
       expect(tamperedRev.hasLineTampering).toBe(true);
+    });
+  });
+
+  describe('computeLineAmounts', () => {
+    it('returns multiplier, parsed vatRate, netAmount, and grossAmount', () => {
+      expect(
+        computeLineAmounts({
+          quantity: 2,
+          multiplier: '1.5',
+          unitPrice: 1_000_000,
+          vatRate: 0.08,
+        }),
+      ).toEqual({
+        multiplier: 1.5,
+        vatRate: 8,
+        netAmount: 3_000_000,
+        grossAmount: 3_240_000,
+      });
+
+      expect(
+        computeLineAmounts({
+          quantity: 1,
+          multiplier: null,
+          unitPrice: 500_000,
+          vatRate: null,
+        }),
+      ).toEqual({
+        multiplier: 1,
+        vatRate: 0,
+        netAmount: 500_000,
+        grossAmount: 500_000,
+      });
     });
   });
 });

@@ -1,6 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  NotFoundException,
+  BadRequestException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { Repository, DataSource } from 'typeorm';
 import { DocumentsService } from './documents.service';
 import { Document } from './entities/document.entity';
@@ -497,6 +501,66 @@ describe('DocumentsService', () => {
       // We don't check docVerRepo.save directly anymore since it runs inside the transaction via manager.save
       // But we can check that document's versionNo was updated before being returned
       expect(result.versionNo).toBe(2);
+    });
+
+    it('enforces assertCanMutate on upload/createVersion/remove, validates estimate.dossierId match, and fails closed when dossier is soft-deleted', async () => {
+      const colleagueWithViewAll = {
+        ...mockUser,
+        id: 'colleague-sales-2',
+        roles: ['SALES'],
+        permissions: ['dossier.view.all', 'dossier.update', 'document.manage'],
+      } as CurrentUserPayload;
+
+      // 1) Non-owner Sales colleague cannot upload document to another rep's dossier despite dossier.view.all
+      dossierRepo.findOne.mockResolvedValue(mockDossier);
+      await expect(
+        service.uploadForDossier(
+          colleagueWithViewAll,
+          'dossier-uuid-1',
+          mockFile,
+          {},
+        ),
+      ).rejects.toThrow(ForbiddenException);
+
+      // 2) Non-owner Sales colleague cannot remove or version-bump another rep's dossier document
+      docRepo.findOne.mockResolvedValue({ ...mockDoc, dossier: mockDossier });
+      await expect(
+        service.remove(colleagueWithViewAll, 'doc-uuid-1'),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.createVersion(colleagueWithViewAll, 'doc-uuid-1', mockFile, {}),
+      ).rejects.toThrow(ForbiddenException);
+      expect(docRepo.softRemove).not.toHaveBeenCalled();
+
+      // 3) uploadForDossier rejects estimateId belonging to a different dossier in same org
+      const estimateRepo = (service as any).estimateRepository;
+      estimateRepo.findOne.mockResolvedValueOnce({
+        id: 'est-other-dossier',
+        organizationId: orgId,
+        dossierId: 'different-dossier-999',
+      });
+      await expect(
+        service.uploadForDossier(mockUser, 'dossier-uuid-1', mockFile, {
+          estimateId: 'est-other-dossier',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      // 4) Fails closed (404) when document.dossierId points to a soft-deleted dossier (document.dossier == null)
+      const docWithDeletedDossier = {
+        ...mockDoc,
+        dossierId: 'soft-deleted-dos-1',
+        dossier: null,
+      } as unknown as Document;
+      docRepo.findOne.mockResolvedValue(docWithDeletedDossier);
+      await expect(
+        service.findOne(mockUser, 'doc-uuid-1'),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        service.remove(mockUser, 'doc-uuid-1'),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        service.createVersion(mockUser, 'doc-uuid-1', mockFile, {}),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 });

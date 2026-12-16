@@ -23,6 +23,7 @@ import {
   ROUTE_POLICY_DEFINITIONS,
   canAccessRoutePolicy,
   isPathAccessiblePolicy,
+  getRouteMetaPolicy,
   getActiveMenuKeyPolicy,
 } from './authorization-policy';
 
@@ -89,56 +90,25 @@ export function isPathAccessible(
 
 /**
  * Lấy tiêu đề và phụ đề Header tương ứng với đường dẫn hiện tại.
+ * Ủy quyền cho `getRouteMetaPolicy` để dùng chung một logic khớp tiền tố route.
  */
 export function getRouteMeta(
   pathname: string | null,
   ctx: UserContext,
 ): { title: string; subtitle: string; icon?: React.ReactNode } {
-  if (!pathname) {
-    return {
-      title: 'Bảng điều khiển',
-      subtitle: 'Tổng quan hoạt động hệ thống',
-    };
-  }
+  const normalized = pathname?.startsWith('/main/')
+    ? pathname.replace(/^\/main/, '')
+    : pathname;
+  const { title, subtitle, key } = getRouteMetaPolicy(
+    pathname,
+    ctx,
+    ROUTE_POLICY_DEFINITIONS,
+  );
+  const isDossierDetail = Boolean(normalized?.startsWith('/dossiers/'));
+  const icon =
+    !isDossierDetail && key ? (ROUTE_ICON_MAP[key] ?? undefined) : undefined;
 
-  // Chuẩn hóa đường dẫn legacy nếu bắt đầu bằng /main
-  const normalized = pathname.startsWith('/main/') ? pathname.replace(/^\/main/, '') : pathname;
-
-  if (normalized === '/organizations/new') {
-    return {
-      title: 'Tạo doanh nghiệp mới',
-      subtitle: 'Đăng ký doanh nghiệp mới sử dụng Sky-Lux CRM',
-      icon: React.createElement(BankOutlined),
-    };
-  }
-
-  // Trường hợp đặc biệt: Chi tiết hồ sơ
-  if (normalized.startsWith('/dossiers/')) {
-    return {
-      title: 'Chi tiết hồ sơ',
-      subtitle: 'Xem dự toán, tài liệu và quy trình phê duyệt hồ sơ tour',
-    };
-  }
-
-  // Tìm route khớp với tiền tố dài nhất
-  const matched = APP_ROUTES.filter((r) => normalized.startsWith(r.path) || pathname.startsWith(r.path)).sort(
-    (a, b) => b.path.length - a.path.length,
-  )[0];
-
-  if (matched) {
-    const title =
-      typeof matched.title === 'function' ? matched.title(ctx) : matched.title;
-    const subtitle =
-      typeof matched.subtitle === 'function'
-        ? matched.subtitle(ctx)
-        : matched.subtitle;
-    return { title, subtitle, icon: matched.icon };
-  }
-
-  return {
-    title: 'Hệ thống Quản trị SkyLux',
-    subtitle: 'Nền tảng Quản lý và Vận hành Tour Du lịch Cao cấp',
-  };
+  return icon ? { title, subtitle, icon } : { title, subtitle };
 }
 
 /**
