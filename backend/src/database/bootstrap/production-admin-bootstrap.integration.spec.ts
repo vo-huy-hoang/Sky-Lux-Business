@@ -87,7 +87,9 @@ describeDatabase('production admin bootstrap PostgreSQL integration', () => {
       .where('user.email = :email', { email: 'admin@example.com' })
       .getOneOrFail();
     expect(userWithHash.passwordHash).not.toBe(password);
-    expect(await bcrypt.compare(password, userWithHash.passwordHash)).toBe(true);
+    expect(await bcrypt.compare(password, userWithHash.passwordHash)).toBe(
+      true,
+    );
     expect(user.passwordHash).toBeUndefined();
     expect(
       await db
