@@ -47,12 +47,16 @@ export type ImportRowWarningType =
   | 'DUPLICATE_ACTIVE_DOSSIER'
   | 'MISSING_SCHEDULE_DATE'
   | 'SUPPLIER_LOOKUP_UNAVAILABLE'
-  | 'DUPLICATE_CHECK_UNAVAILABLE';
+  | 'DUPLICATE_CHECK_UNAVAILABLE'
+  | 'CUSTOMER_IDENTITY_CONFLICT'
+  | 'MISSING_CUSTOMER_CONTACT';
 
 export interface ImportRowWarning {
   type: ImportRowWarningType | (string & {});
   existingDossierId?: string;
   existingDossierCode?: string;
+  matchedField?: 'phone' | 'email' | 'both';
+  conflictingCustomerNames?: string[];
   message: string;
 }
 

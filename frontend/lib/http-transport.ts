@@ -10,6 +10,7 @@ export interface HttpTransportOptions extends RequestOptions {
   params?: Record<string, any>;
   headers?: Record<string, string>;
   responseType?: 'arraybuffer' | 'blob' | 'document' | 'json' | 'text' | 'stream';
+  timeout?: number;
 }
 
 export interface IHttpTransport {
@@ -149,6 +150,10 @@ export class HttpTransport implements IHttpTransport {
     }
     if (options.responseType !== undefined) {
       config.responseType = options.responseType;
+      hasKeys = true;
+    }
+    if (options.timeout !== undefined) {
+      config.timeout = options.timeout;
       hasKeys = true;
     }
 

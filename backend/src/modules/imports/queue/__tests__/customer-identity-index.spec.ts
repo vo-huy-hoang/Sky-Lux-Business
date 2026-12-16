@@ -9,9 +9,11 @@ import {
 
 describe('CustomerIdentityIndex', () => {
   describe('Normalization Helpers', () => {
-    it('normalizes phones by stripping non-digit characters', () => {
-      expect(normalizeCustomerPhone('+84 (090) 123-4567')).toBe('840901234567');
+    it('normalizes phones canonically across +84, 84, punctuation, and 9-digit Excel formats', () => {
+      expect(normalizeCustomerPhone('+84 (090) 123-4567')).toBe('0901234567');
+      expect(normalizeCustomerPhone('+84 90 123 4567')).toBe('0901234567');
       expect(normalizeCustomerPhone(' 091.234.5678 ')).toBe('0912345678');
+      expect(normalizeCustomerPhone('974231560')).toBe('0974231560');
       expect(normalizeCustomerPhone(null)).toBe('');
       expect(normalizeCustomerPhone(undefined)).toBe('');
     });
@@ -383,6 +385,24 @@ describe('CustomerIdentityIndex', () => {
         'Công Ty Sky Lux',
       );
       expect(conflict).toContain('email đã thuộc khách hàng "Công Ty Sky Lux"');
+    });
+
+    it('detects conflicts across +84 and 9-digit Excel numeric phone variants', () => {
+      const index = new CustomerIdentityIndex(existing);
+
+      const plus84Conflict = index.checkConflict(
+        '+84 90 111 1111',
+        'contact@skylux.vn',
+        'Công Ty Khác',
+      );
+      expect(plus84Conflict).toContain('khớp khách hàng "Công Ty Sky Lux"');
+
+      const numeric9Conflict = index.checkConflict(
+        '901111111',
+        'new@email.com',
+        'Công Ty Khác',
+      );
+      expect(numeric9Conflict).toContain('thuộc khách hàng "Công Ty Sky Lux"');
     });
   });
 

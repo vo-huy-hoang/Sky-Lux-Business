@@ -196,7 +196,8 @@ describe('Profile Page summary cards (no duplicate KPI detail box)', () => {
     const { unmount } = renderProfile();
     expect(await screen.findByText('999%+')).toBeInTheDocument();
     expect(screen.getByText('4.200.000 đ')).toBeInTheDocument();
-    expect(screen.getByText('Lợi nhuận mục tiêu: 5 đ')).toBeInTheDocument();
+    expect(screen.queryByText(/Lợi nhuận mục tiêu/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Doanh thu đã duyệt tháng này')).toBeInTheDocument();
     expect(screen.getByText('1')).toBeInTheDocument();
     unmount();
 

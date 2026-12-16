@@ -9,13 +9,22 @@ import {
   Query,
   HttpCode,
   HttpStatus,
+  ParseUUIDPipe,
+  UploadedFiles,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
 import {
   ApiTags,
   ApiOperation,
   ApiResponse,
   ApiBearerAuth,
+  ApiConsumes,
 } from '@nestjs/swagger';
+import {
+  ATTACHMENT_UPLOAD_LIMITS,
+  createAttachmentMulterOptions,
+} from '../attachments/attachments.constants';
 import { TasksService } from './tasks.service';
 import { QueryTaskDto } from './dto/query-task.dto';
 import { CreateTaskDto } from './dto/create-task.dto';
@@ -101,14 +110,69 @@ export class TasksController {
 
   @Post(':id/complete')
   @RequirePermissions('task.manage')
+  @UseInterceptors(
+    FilesInterceptor(
+      'files',
+      ATTACHMENT_UPLOAD_LIMITS.maxFiles,
+      createAttachmentMulterOptions(),
+    ),
+  )
+  @ApiConsumes('multipart/form-data', 'application/json')
   @ApiOperation({ summary: 'Hoàn thành công việc (API-TASK-007)' })
   @ApiResponse({ status: 201, description: 'Hoàn thành thành công' })
   completeTask(
     @CurrentUser() user: CurrentUserPayload,
     @Param('id') id: string,
     @Body() dto: TaskActionDto,
+    @UploadedFiles() files?: Express.Multer.File[],
   ) {
-    return this.tasksService.completeTask(user, id, dto);
+    return this.tasksService.completeTask(
+      user,
+      id,
+      dto,
+      ...(files?.length ? [files] : []),
+    );
+  }
+
+  @Post(':id/attachments')
+  @RequirePermissions('task.manage')
+  @UseInterceptors(
+    FilesInterceptor(
+      'files',
+      ATTACHMENT_UPLOAD_LIMITS.maxFiles,
+      createAttachmentMulterOptions(),
+    ),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Đính kèm tệp báo cáo cho công việc' })
+  addAttachments(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFiles() files?: Express.Multer.File[],
+  ) {
+    return this.tasksService.addAttachments(user, id, files || []);
+  }
+
+  @Delete(':id/attachments/:attachmentId')
+  @RequirePermissions('task.manage')
+  @ApiOperation({ summary: 'Xóa tệp đính kèm khỏi công việc' })
+  deleteAttachment(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('attachmentId', ParseUUIDPipe) attachmentId: string,
+  ) {
+    return this.tasksService.deleteAttachment(user, id, attachmentId);
+  }
+
+  @Get(':id/attachments/:attachmentId/download-url')
+  @RequirePermissions('task.view')
+  @ApiOperation({ summary: 'Lấy URL tải tệp đính kèm của công việc' })
+  getAttachmentDownloadUrl(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('attachmentId', ParseUUIDPipe) attachmentId: string,
+  ) {
+    return this.tasksService.getAttachmentDownloadUrl(user, id, attachmentId);
   }
 
   @Post(':id/request-extension')

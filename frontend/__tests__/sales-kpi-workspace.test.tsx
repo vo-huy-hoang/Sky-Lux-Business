@@ -23,6 +23,14 @@ jest.mock('@/hooks/use-kpis', () => ({
   useAssignableUsers: () => ({ data: { data: [] }, isLoading: false }),
   useCreateKpiTarget: () => ({ mutateAsync: jest.fn(), isPending: false }),
   useUpdateKpiTarget: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useKpiMetrics: () => ({ data: undefined, isLoading: false }),
+  useCreateKpiMetric: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useUpdateKpiMetric: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useTargetEvidence: () => ({ data: undefined, isLoading: false }),
+  useRecordManualKpiActual: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useToggleKpiResultLock: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useCompleteKpiTarget: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useDownloadKpiAttachment: () => ({ mutateAsync: jest.fn(), isPending: false }),
 }));
 
 jest.mock('@/hooks/dashboards', () => ({
@@ -49,6 +57,9 @@ jest.mock('@/hooks/use-tasks', () => ({
   useCreateTask: () => ({ mutateAsync: jest.fn(), isPending: false }),
   useUpdateChecklistItem: () => ({ mutate: jest.fn(), isPending: false }),
   useDeleteTask: () => ({ mutate: jest.fn(), isPending: false }),
+  useUploadTaskAttachments: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useDeleteTaskAttachment: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useDownloadTaskAttachment: () => ({ mutateAsync: jest.fn(), isPending: false }),
 }));
 
 jest.mock('@/services/dossiers.service', () => ({

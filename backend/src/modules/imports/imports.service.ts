@@ -46,6 +46,11 @@ import {
   CustomerBudgetLine,
 } from './customer-budget.parser';
 import {
+  normalizeCustomerEmail,
+  normalizeCustomerPhone,
+} from './customer-contact-policy';
+import { CustomerIdentityIndex } from './queue/customer-identity-index';
+import {
   ImportedBudgetPayload,
   ImportedNormalizedDossierPayload,
   ImportedRevenueLine,
@@ -394,11 +399,30 @@ export class ImportsService {
       );
     }
 
+    let identityIndex: CustomerIdentityIndex | undefined;
+    const isBudgetRow =
+      updateRowDto.rawData?.__importFormat === CUSTOMER_BUDGET_FORMAT ||
+      row.rawData?.__importFormat === CUSTOMER_BUDGET_FORMAT ||
+      (row.normalizedData as Record<string, any>)?.importFormat ===
+        CUSTOMER_BUDGET_FORMAT;
+    if (isBudgetRow && typeof this.dataSource?.getRepository === 'function') {
+      const candidates = await this.dataSource.getRepository(Customer).find({
+        where: { organizationId: session.organizationId },
+        select: { id: true, displayName: true, phone: true, email: true },
+        order: { createdAt: 'ASC' },
+      });
+      identityIndex = new CustomerIdentityIndex(candidates);
+    }
+
     const prevStatus = row.status;
+    const prevHasWarning = Boolean(
+      (row.normalizedData as Record<string, any> | null)?.hasWarning,
+    );
     const syncResult = normalizeAndValidateStagingRowSync({
       incomingRawData: updateRowDto.rawData,
       existingNormalizedData: row.normalizedData,
       mappingConfig: session.template?.mappingConfig,
+      identityIndex,
     });
 
     row.rawData = syncResult.rawData;
@@ -408,6 +432,19 @@ export class ImportsService {
     row.status = syncResult.status;
 
     const savedRow = await this.rowRepository.save(row);
+
+    const nextHasWarning = Boolean(
+      (syncResult.normalizedData as Record<string, any> | null)?.hasWarning,
+    );
+    if (prevHasWarning !== nextHasWarning) {
+      const currentWarningRows = Number(session.summary?.warningRows || 0);
+      session.summary = {
+        ...(session.summary || {}),
+        warningRows: nextHasWarning
+          ? currentWarningRows + 1
+          : Math.max(0, currentWarningRows - 1),
+      };
+    }
 
     // Keep session row counters immediately consistent before background re-validation completes
     if (
@@ -462,13 +499,15 @@ export class ImportsService {
     dateOfBirth?: string,
     assignedSalesId?: string,
   ): Promise<Customer> {
+    const normalizedPhone = normalizeCustomerPhone(phone) || undefined;
+    const normalizedEmail = normalizeCustomerEmail(email) || undefined;
     const customer = manager.create(Customer, {
       organizationId,
       code,
       displayName,
       customerType: CustomerType.INDIVIDUAL,
-      phone: phone || undefined,
-      email: email || undefined,
+      phone: normalizedPhone,
+      email: normalizedEmail,
       dateOfBirth:
         dateOfBirth && !isNaN(Date.parse(dateOfBirth))
           ? new Date(dateOfBirth).toISOString().slice(0, 10)
@@ -648,8 +687,8 @@ export class ImportsService {
         if (!resolvedCustomerId && importFormat === CUSTOMER_BUDGET_FORMAT) {
           const identityQuery = {
             name: customerName,
-            phone,
-            email,
+            phone: normalizeCustomerPhone(phone) || phone,
+            email: normalizeCustomerEmail(email) || email,
           };
           const existingCustomers = hasReturningCustomerLookupKey(identityQuery)
             ? await transactionalEntityManager.find(Customer, {

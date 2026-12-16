@@ -1,4 +1,5 @@
 import { PaginatedResponse } from './api';
+import { AttachmentSummary } from './attachment';
 
 export type TaskStatus = 'TODO' | 'IN_PROGRESS' | 'WAITING' | 'COMPLETED' | 'CANCELLED';
 
@@ -28,10 +29,21 @@ export interface TaskAssignee {
   avatarUrl?: string;
 }
 
+export interface TaskKpiTarget {
+  id: string;
+  metricCode: string;
+  metricName?: string;
+  periodType: string;
+  periodStart: string;
+  periodEnd: string;
+  targetValue: number;
+}
+
 export interface TaskItem {
   id: string;
   organizationId?: string;
   dossierId?: string;
+  kpiTargetId?: string | null;
   title: string;
   description?: string;
   createdBy?: string;
@@ -42,11 +54,14 @@ export interface TaskItem {
   startAt?: string;
   dueAt?: string;
   completedAt?: string;
+  completionNote?: string | null;
   createdAt?: string;
   updatedAt?: string;
   dossier?: TaskDossier;
+  kpiTarget?: TaskKpiTarget;
   assignee?: TaskAssignee;
   checklistItems?: TaskChecklistItem[];
+  attachments?: AttachmentSummary[];
 }
 
 export interface QueryTaskParams {
@@ -54,6 +69,7 @@ export interface QueryTaskParams {
   limit?: number;
   search?: string;
   dossierId?: string;
+  kpiTargetId?: string;
   assignedTo?: string;
   status?: TaskStatus;
 }
@@ -62,6 +78,7 @@ export type PaginatedTasksResponse = PaginatedResponse<TaskItem>;
 
 export interface CreateTaskInput {
   dossierId?: string;
+  kpiTargetId?: string | null;
   title: string;
   description?: string;
   assignedTo?: string;
@@ -81,6 +98,7 @@ export interface TaskActionInput {
   comment?: string;
   reasonCode?: string;
   metadata?: Record<string, unknown>;
+  files?: File[];
 }
 
 export interface TaskExtensionRequestInput {

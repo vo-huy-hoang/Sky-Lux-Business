@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   ConflictException,
+  ForbiddenException,
   Logger,
   BadRequestException,
   Optional,
@@ -12,6 +13,8 @@ import { Supplier } from './entities/supplier.entity';
 import { SupplierType } from './entities/supplier-type.entity';
 import { EstimateCostLine } from '../estimates/entities/estimate-cost-line.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { User } from '../users/entities/user.entity';
+import { toPublicUser } from '../../common/utils/public-user';
 import { QuerySupplierDto } from './dto/query-supplier.dto';
 import { CreateSupplierDto } from './dto/create-supplier.dto';
 import { BatchCreateSuppliersDto } from './dto/batch-create-suppliers.dto';
@@ -28,7 +31,10 @@ import {
   LATEST_APPROVED_ESTIMATE_SUBQUERY,
   VALUED_COST_NET_SQL,
 } from '../financials/financial-read-model.sql';
-import { createTenantScopedRepository, TenantScopedRepositoryType } from '../../common/tenant';
+import {
+  createTenantScopedRepository,
+  TenantScopedRepositoryType,
+} from '../../common/tenant';
 
 export interface SupplierWithTotalAmount extends Supplier {
   totalAmount?: number;
@@ -50,9 +56,14 @@ export class SuppliersService {
     private readonly financialReadModel: FinancialReadModelService,
     @Optional()
     private readonly auditLogsService?: AuditLogsService,
+    @Optional()
+    @InjectRepository(User)
+    private readonly userRepository?: Repository<User>,
   ) {
     this.supplierRepository = createTenantScopedRepository(supplierRepository);
-    this.estimateCostLineRepository = createTenantScopedRepository(estimateCostLineRepository);
+    this.estimateCostLineRepository = createTenantScopedRepository(
+      estimateCostLineRepository,
+    );
   }
 
   /**
@@ -120,12 +131,17 @@ export class SuppliersService {
       100,
       Math.max(1, queryDto.pageSize || queryDto.limit || 20),
     );
-    const { search, status, supplierTypeId } = queryDto;
+    const { search, status, supplierTypeId, assignedSalesId } = queryDto;
     const organizationId = user.organizationId;
 
     const queryBuilder = this.supplierRepository
       .createQueryBuilder('supplier')
       .leftJoinAndSelect('supplier.supplierType', 'supplierType')
+      .leftJoinAndSelect(
+        'supplier.assignedSales',
+        'assignedSales',
+        'assignedSales.organizationId = supplier.organizationId',
+      )
       .where('supplier.organizationId = :organizationId', { organizationId });
 
     if (status) {
@@ -135,6 +151,12 @@ export class SuppliersService {
     if (supplierTypeId) {
       queryBuilder.andWhere('supplier.supplierTypeId = :supplierTypeId', {
         supplierTypeId,
+      });
+    }
+
+    if (assignedSalesId) {
+      queryBuilder.andWhere('supplier.assignedSalesId = :assignedSalesId', {
+        assignedSalesId,
       });
     }
 
@@ -163,6 +185,7 @@ export class SuppliersService {
 
       items.forEach((item: SupplierWithTotalAmount) => {
         item.totalAmount = amountMap.get(item.id) || 0;
+        this.sanitizeSupplierAssignedSales(item, organizationId);
       });
     }
 
@@ -184,7 +207,7 @@ export class SuppliersService {
     const organizationId = user.organizationId;
     const supplier = await this.supplierRepository.findOne({
       where: { id, organizationId },
-      relations: { supplierType: true },
+      relations: { supplierType: true, assignedSales: true },
     });
 
     if (!supplier) {
@@ -192,6 +215,8 @@ export class SuppliersService {
         `Không tìm thấy nhà cung cấp với ID "${id}" trong tổ chức`,
       );
     }
+
+    this.sanitizeSupplierAssignedSales(supplier, organizationId);
 
     const amountMap = await this.financialReadModel.getSupplierTotalsByIds(
       organizationId,
@@ -206,9 +231,20 @@ export class SuppliersService {
     user: CurrentUserPayload,
     createSupplierDto: CreateSupplierDto,
   ): Promise<Supplier> {
-    const { code, supplierTypeId, supplierTypeName, ...supplierData } =
-      createSupplierDto;
+    const {
+      code,
+      supplierTypeId,
+      supplierTypeName,
+      assignedSalesId,
+      ...supplierData
+    } = createSupplierDto;
     const organizationId = user.organizationId;
+
+    const resolvedAssignedSalesId = await this.resolveCreateAssignedSalesId(
+      user,
+      organizationId,
+      assignedSalesId,
+    );
 
     // Check code uniqueness inside organization
     const existingCode = await this.supplierRepository.findOne({
@@ -251,6 +287,9 @@ export class SuppliersService {
     const supplier = this.supplierRepository.create({
       code,
       ...supplierData,
+      ...(resolvedAssignedSalesId !== undefined
+        ? { assignedSalesId: resolvedAssignedSalesId }
+        : {}),
       supplierTypeId: resolvedSupplierTypeId,
       organizationId,
       status: createSupplierDto.status || 'ACTIVE',
@@ -366,17 +405,59 @@ export class SuppliersService {
         }
       }
 
+      const canAssignSales = this.canAssignSupplierSales(user);
+      const isSalesActor = Boolean(user.roles?.includes('SALES'));
+      if (!canAssignSales) {
+        for (const item of suppliers) {
+          if (
+            item.assignedSalesId !== undefined &&
+            item.assignedSalesId !== user.id
+          ) {
+            throw new ForbiddenException(
+              'Chỉ quản lý mới có quyền gán nhân sự phụ trách cho người khác',
+            );
+          }
+        }
+      }
+
+      const distinctAssignedSalesIds = Array.from(
+        new Set(
+          suppliers
+            .map((item) => item.assignedSalesId)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      );
+      await this.assertAssignedSalesBatchInOrganization(
+        organizationId,
+        distinctAssignedSalesIds,
+      );
+
       // Build entities
       const entitiesToCreate = suppliers.map((item) => {
-        const { code, supplierTypeId, supplierTypeName, ...rest } = item;
+        const {
+          code,
+          supplierTypeId,
+          supplierTypeName,
+          assignedSalesId,
+          ...rest
+        } = item;
         let resolvedTypeId = supplierTypeId;
         if (supplierTypeName?.trim()) {
           resolvedTypeId =
             supplierTypeCache.get(supplierTypeName.trim()) || supplierTypeId;
         }
+        const resolvedSalesId =
+          assignedSalesId !== undefined
+            ? assignedSalesId || null
+            : isSalesActor
+              ? user.id
+              : undefined;
 
         return supplierRepo.create({
           ...rest,
+          ...(resolvedSalesId !== undefined
+            ? { assignedSalesId: resolvedSalesId }
+            : {}),
           code: code.trim(),
           organizationId,
           supplierTypeId: resolvedTypeId || null,
@@ -416,6 +497,7 @@ export class SuppliersService {
           code: item.code,
           name: item.name,
           supplierTypeId: item.supplierTypeId,
+          assignedSalesId: item.assignedSalesId ?? null,
           status: item.status,
           contactName: item.contactName,
           phone: item.phone,
@@ -431,9 +513,39 @@ export class SuppliersService {
     updateSupplierDto: UpdateSupplierDto,
   ): Promise<Supplier> {
     const supplier = await this.findOne(user, id);
-    const { code, supplierTypeId, supplierTypeName, ...updateData } =
-      updateSupplierDto;
+    const {
+      code,
+      supplierTypeId,
+      supplierTypeName,
+      assignedSalesId,
+      ...updateData
+    } = updateSupplierDto;
     const organizationId = user.organizationId;
+
+    if (
+      Object.prototype.hasOwnProperty.call(updateSupplierDto, 'assignedSalesId')
+    ) {
+      const nextAssignedSalesId = assignedSalesId || null;
+      const currentAssignedSalesId = supplier.assignedSalesId ?? null;
+      if (
+        !this.canAssignSupplierSales(user) &&
+        nextAssignedSalesId !== currentAssignedSalesId
+      ) {
+        throw new ForbiddenException(
+          'Chỉ quản lý mới có quyền thay đổi nhân sự phụ trách đối tác',
+        );
+      }
+      if (nextAssignedSalesId) {
+        await this.assertAssignedSalesInOrganization(
+          organizationId,
+          nextAssignedSalesId,
+        );
+        supplier.assignedSalesId = nextAssignedSalesId;
+      } else {
+        supplier.assignedSalesId = null;
+      }
+      supplier.assignedSales = undefined;
+    }
 
     if (code && code !== supplier.code) {
       const existingCode = await this.supplierRepository.findOne({
@@ -649,5 +761,106 @@ export class SuppliersService {
         totalPages,
       },
     };
+  }
+
+  private sanitizeSupplierAssignedSales(
+    supplier: Supplier,
+    organizationId: string,
+  ): void {
+    if (!supplier.assignedSales) {
+      return;
+    }
+    if (
+      supplier.assignedSales.organizationId &&
+      supplier.assignedSales.organizationId !== organizationId
+    ) {
+      supplier.assignedSales = undefined;
+      return;
+    }
+    supplier.assignedSales = toPublicUser(
+      supplier.assignedSales,
+    ) as typeof supplier.assignedSales;
+  }
+
+  private canAssignSupplierSales(user: CurrentUserPayload): boolean {
+    return Boolean(
+      user.roles?.some((role) => ['SUPER_ADMIN', 'CEO_ADMIN'].includes(role)) ||
+      user.permissions?.includes('*') ||
+      (user.permissions?.includes('kpi.manage') &&
+        (user.permissions?.includes('kpi.view.all') ||
+          user.permissions?.includes('kpi.view.team'))),
+    );
+  }
+
+  private async assertAssignedSalesInOrganization(
+    organizationId: string,
+    assignedSalesId?: string | null,
+  ): Promise<void> {
+    if (!assignedSalesId || !this.userRepository) {
+      return;
+    }
+    const assignedUser = await this.userRepository.findOne({
+      where: { id: assignedSalesId, organizationId },
+      select: { id: true },
+    });
+    if (!assignedUser) {
+      throw new BadRequestException(
+        'Nhân sự Sales phụ trách không tồn tại hoặc không thuộc tổ chức của bạn',
+      );
+    }
+  }
+
+  private async assertAssignedSalesBatchInOrganization(
+    organizationId: string,
+    assignedSalesIds: string[],
+  ): Promise<void> {
+    if (assignedSalesIds.length === 0 || !this.userRepository) {
+      return;
+    }
+    if (typeof this.userRepository.find !== 'function') {
+      for (const salesId of assignedSalesIds) {
+        await this.assertAssignedSalesInOrganization(organizationId, salesId);
+      }
+      return;
+    }
+    const matched = await this.userRepository.find({
+      where: { id: In(assignedSalesIds), organizationId },
+      select: { id: true },
+    });
+    const matchedIds = new Set(matched.map((u) => u.id));
+    if (assignedSalesIds.some((id) => !matchedIds.has(id))) {
+      throw new BadRequestException(
+        'Nhân sự Sales phụ trách không tồn tại hoặc không thuộc tổ chức của bạn',
+      );
+    }
+  }
+
+  private async resolveCreateAssignedSalesId(
+    user: CurrentUserPayload,
+    organizationId: string,
+    rawAssignedSalesId?: string | null,
+  ): Promise<string | null | undefined> {
+    if (rawAssignedSalesId !== undefined) {
+      if (!this.canAssignSupplierSales(user)) {
+        if (rawAssignedSalesId !== user.id) {
+          throw new ForbiddenException(
+            'Chỉ quản lý mới có quyền gán nhân sự phụ trách đối tác',
+          );
+        }
+        return user.id;
+      }
+      if (!rawAssignedSalesId) {
+        return null;
+      }
+      await this.assertAssignedSalesInOrganization(
+        organizationId,
+        rawAssignedSalesId,
+      );
+      return rawAssignedSalesId;
+    }
+    if (user.roles?.includes('SALES')) {
+      return user.id;
+    }
+    return undefined;
   }
 }

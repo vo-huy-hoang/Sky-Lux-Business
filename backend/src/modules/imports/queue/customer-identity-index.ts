@@ -1,3 +1,16 @@
+import {
+  evaluateIdentityConflict,
+  normalizeCustomerPhone,
+  normalizeCustomerEmail,
+  normalizeCustomerName,
+} from '../customer-contact-policy';
+
+export {
+  normalizeCustomerPhone,
+  normalizeCustomerEmail,
+  normalizeCustomerName,
+};
+
 export interface CustomerIdentity {
   id: string;
   displayName?: string | null;
@@ -9,26 +22,6 @@ export interface ReturningCustomerQuery {
   name?: string | null;
   phone?: string | null;
   email?: string | null;
-}
-
-export function normalizeCustomerPhone(value?: string | null): string {
-  return String(value ?? '').replace(/\D/g, '');
-}
-
-export function normalizeCustomerEmail(value?: string | null): string {
-  return String(value ?? '')
-    .trim()
-    .toLowerCase();
-}
-
-export function normalizeCustomerName(value?: string | null): string {
-  return String(value ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/gi, 'd')
-    .trim()
-    .replace(/\s+/g, ' ')
-    .toLowerCase();
 }
 
 /**
@@ -157,59 +150,18 @@ export class CustomerIdentityIndex {
   }
 
   /**
-   * Kiểm tra xung đột định danh khách hàng trong O(1) thay vì O(M).
-   * Giữ nguyên 100% logic cảnh báo và nội dung thông báo gốc.
+   * Kiểm tra xung đột định danh khách hàng trong O(1) thay vì O(M),
+   * ủy quyền toàn bộ logic phân loại xung đột về shared CustomerContactPolicy.
    */
   checkConflict(phone: string, email: string, name: string): string | null {
-    const normPhone = normalizeCustomerPhone(phone);
-    const normEmail = normalizeCustomerEmail(email);
-    if (!normPhone && !normEmail) return null;
-
-    const phoneMatches = this.getPhoneMatches(phone);
-    const emailMatches = this.getEmailMatches(email);
-
-    const phoneIds = new Set(phoneMatches.map((c) => c.id));
-    const emailIds = new Set(emailMatches.map((c) => c.id));
-    const matchedIds = new Set([...phoneIds, ...emailIds]);
-
-    if (!matchedIds.size) return null;
-
-    const exactPairMatch =
-      Boolean(normPhone) &&
-      Boolean(normEmail) &&
-      phoneIds.size === 1 &&
-      emailIds.size === 1 &&
-      [...phoneIds][0] === [...emailIds][0];
-
-    if (exactPairMatch) {
-      const matchedCustomer = phoneMatches[0];
-      if (
-        normalizeCustomerName(matchedCustomer.displayName) ===
-        normalizeCustomerName(name)
-      ) {
-        return null;
-      }
-
-      return `Cảnh báo xung đột khách hàng: số điện thoại và email khớp khách hàng "${matchedCustomer.displayName}" nhưng tên trong file là "${name}". Không tự động gộp hồ sơ; hãy kiểm tra và chọn lại dữ liệu.`;
-    }
-
-    const matchedCustomers: CustomerIdentity[] = [];
-    for (const id of matchedIds) {
-      const c = this.candidateById.get(id);
-      if (c) matchedCustomers.push(c);
-    }
-
-    const names = matchedCustomers
-      .map((customer) => customer.displayName || customer.id)
-      .filter(Boolean)
-      .map((n) => `"${n}"`)
-      .join(', ');
-
-    if (phoneMatches.length && emailMatches.length) {
-      return `Cảnh báo xung đột khách hàng: số điện thoại và email đang thuộc các khách hàng khác nhau (${names}). Không tự động gộp hồ sơ; hãy kiểm tra và chọn lại dữ liệu.`;
-    }
-
-    const matchedField = phoneMatches.length ? 'số điện thoại' : 'email';
-    return `Cảnh báo khách hàng: ${matchedField} đã thuộc khách hàng ${names || 'khác'}, nhưng thông tin còn lại không khớp. Không tự động gộp hồ sơ; hãy kiểm tra và chọn lại dữ liệu.`;
+    return (
+      evaluateIdentityConflict({
+        phoneMatches: this.getPhoneMatches(phone),
+        emailMatches: this.getEmailMatches(email),
+        phone,
+        email,
+        customerName: name,
+      })?.message ?? null
+    );
   }
 }

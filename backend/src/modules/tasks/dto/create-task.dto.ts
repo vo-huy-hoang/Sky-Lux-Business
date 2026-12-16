@@ -7,6 +7,7 @@ import {
   IsBoolean,
   IsDateString,
   MaxLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -43,6 +44,12 @@ export class CreateTaskDto {
   @IsUUID('all', { message: 'ID hồ sơ vụ việc phải là UUID hợp lệ' })
   @IsOptional()
   dossierId?: string;
+
+  @ApiPropertyOptional({ description: 'ID chỉ tiêu KPI liên kết' })
+  @ValidateIf((_, value) => value !== null && value !== undefined)
+  @IsUUID('all', { message: 'ID KPI liên kết phải là UUID hợp lệ' })
+  @IsOptional()
+  kpiTargetId?: string | null;
 
   @ApiProperty({
     description: 'Tiêu đề công việc',

@@ -1,39 +1,80 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Card, Tabs, Table, Button, Tag, Space, Progress, DatePicker, Select } from 'antd';
-import { PlusOutlined, UserOutlined, TeamOutlined, ReloadOutlined, EditOutlined } from '@ant-design/icons';
-import { useKpiMe, useAllKpis, useSalesKpis } from '@/hooks/use-kpis';
-import { KpiMetric, KpiPeriodType, KpiResultData, KpiTarget, KpiTargetSource } from '@/types/kpi';
-import { useAuthStore } from '@/lib/stores/auth-store';
+import { App, Card, Tabs, Table, Button, Tag, Space, Progress, DatePicker, Select, Tooltip } from 'antd';
 import {
+  PlusOutlined,
+  UserOutlined,
+  TeamOutlined,
+  ReloadOutlined,
+  EditOutlined,
+  AppstoreOutlined,
+  LockOutlined,
+  UnlockOutlined,
+  PaperClipOutlined,
+} from '@ant-design/icons';
+import {
+  useKpiMe,
+  useAllKpis,
+  useSalesKpis,
+  useRecordManualKpiActual,
+  useToggleKpiResultLock,
+} from '@/hooks/use-kpis';
+import {
+  KpiCalculationMode,
+  KpiPeriodType,
+  KpiResultData,
+  KpiTarget,
+  KpiTargetSource,
+} from '@/types/kpi';
+import { useAuthStore } from '@/lib/stores/auth-store';
+import { canManageKpiCatalog } from '@/lib/authorization-policy';
+import {
+  buildKpiScopeFilterBadges,
   canSelfManageKpi,
   formatKpiMetricValue,
   getKpiAchievementStatus,
   getKpiMetricLabel,
+  getKpiProgressStrokeColor,
   getKpiSourceMeta,
+  getKpiTargetCalculationMode,
 } from '@/lib/kpi-display';
+import { useKpiScopeLookups } from '@/hooks/use-kpi-scope-lookups';
 import {
   getAntdPickerForPeriodType,
   resolveKpiPeriodBounds,
 } from '@/lib/kpi-period';
 import PersonalKpiGrid from '@/components/kpi/PersonalKpiGrid';
 import KpiTargetModal from '@/components/kpi/KpiTargetModal';
+import KpiCatalogDrawer from '@/components/kpi/KpiCatalogDrawer';
+import KpiEvidenceDrawer from '@/components/kpi/KpiEvidenceDrawer';
+import KpiManualActualModal from '@/components/kpi/KpiManualActualModal';
+import KpiCompleteModal from '@/components/kpi/KpiCompleteModal';
 import dayjs from 'dayjs';
 
 export default function KpiDashboard() {
+  const { message } = App.useApp();
   const [activeTab, setActiveTab] = useState('me');
   const [isModalVisible, setIsModalVisible] = useState(false);
+  const [isCatalogVisible, setIsCatalogVisible] = useState(false);
   const [modalMode, setModalMode] = useState<'manager' | 'self'>('manager');
   const [editingTarget, setEditingTarget] = useState<KpiTarget | null>(null);
+  const [inspectedKpi, setInspectedKpi] = useState<KpiResultData | null>(null);
+  const [manualActualKpi, setManualActualKpi] = useState<KpiResultData | null>(null);
+  const [completingKpi, setCompletingKpi] = useState<KpiResultData | null>(null);
+  const [pendingFilesByTarget, setPendingFilesByTarget] = useState<Record<string, File[]>>({});
   const [selectedPeriod, setSelectedPeriod] = useState<KpiPeriodType>(KpiPeriodType.MONTHLY);
   const [selectedDate, setSelectedDate] = useState<dayjs.Dayjs | null>(null);
+  const [allPage, setAllPage] = useState(1);
+  const [salesPage, setSalesPage] = useState(1);
+  const teamPageSize = 20;
   const authUser = useAuthStore((state) => state.user);
   const currentUserId = authUser?.id;
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const canManage = hasPermission('kpi.manage');
   const canSelfSetKpi = canSelfManageKpi(authUser);
   const canViewTeam = hasPermission('kpi.view.team') || hasPermission('kpi.view.all');
+  const canEditCatalog = canManageKpiCatalog(authUser);
 
   // Parse filters using exact calendar bounds for MONTHLY / QUARTERLY / YEARLY
   const { periodStart, periodEnd } = resolveKpiPeriodBounds(selectedPeriod, selectedDate);
@@ -48,17 +89,49 @@ export default function KpiDashboard() {
     periodType: selectedPeriod,
     periodStart,
     periodEnd,
+    page: allPage,
+    pageSize: teamPageSize,
   }, canViewTeam && activeTab === 'all');
 
   const { data: salesKpisResp, isLoading: isLoadingSales, refetch: refetchSales } = useSalesKpis({
     periodType: selectedPeriod,
     periodStart,
     periodEnd,
+    page: salesPage,
+    pageSize: teamPageSize,
   }, canViewTeam && activeTab === 'sales');
 
   const myKpis: KpiResultData[] = myKpisResp?.data || [];
   const allKpis: KpiResultData[] = allKpisResp?.data || [];
   const salesKpis: KpiResultData[] = salesKpisResp?.data || [];
+  const scopeLookups = useKpiScopeLookups([...allKpis, ...salesKpis]);
+  const recordManualMutation = useRecordManualKpiActual();
+  const toggleLockMutation = useToggleKpiResultLock();
+
+  const handleQuickIncrement = async (record: KpiResultData) => {
+    try {
+      await recordManualMutation.mutateAsync({
+        targetId: record.target.id,
+        data: { incrementBy: 1 },
+      });
+      message.success('Đã cộng +1 cho chỉ tiêu KPI');
+    } catch (error: any) {
+      message.error(error?.message || 'Không thể cập nhật số KPI');
+    }
+  };
+
+  const handleToggleLock = async (record: KpiResultData) => {
+    const nextLocked = !Boolean(record.isLocked);
+    try {
+      await toggleLockMutation.mutateAsync({
+        targetId: record.target.id,
+        isLocked: nextLocked,
+      });
+      message.success(nextLocked ? 'Đã chốt & khóa kỳ KPI' : 'Đã mở khóa kỳ KPI');
+    } catch (error: any) {
+      message.error(error?.message || 'Không thể thay đổi trạng thái khóa KPI');
+    }
+  };
 
   const handleRefresh = () => {
     if (activeTab === 'me') {
@@ -82,9 +155,24 @@ export default function KpiDashboard() {
       title: 'Loại KPI',
       dataIndex: ['target', 'metricCode'],
       key: 'metricCode',
-      render: (metric: KpiMetric) => (
-        <Tag className="skylux-status-neutral">{getKpiMetricLabel(metric)}</Tag>
-      ),
+      render: (metric: string, record: KpiResultData) => {
+        const scopeBadges = buildKpiScopeFilterBadges(
+          record.target.scopeFilters ?? record.target.metricMeta?.scopeFilters,
+          scopeLookups,
+        );
+        return (
+          <div className="flex flex-wrap items-center gap-1">
+            <Tag className="skylux-status-neutral m-0">
+              {getKpiMetricLabel(metric, record.target.metricMeta)}
+            </Tag>
+            {scopeBadges.map((badge) => (
+              <Tag key={badge.key} className="skylux-status-neutral m-0 text-[11px]">
+                {badge.label}
+              </Tag>
+            ))}
+          </div>
+        );
+      },
     },
     {
       title: 'Nguồn',
@@ -98,14 +186,26 @@ export default function KpiDashboard() {
       title: 'Chỉ tiêu',
       key: 'targetValue',
       render: (_: any, record: KpiResultData) => (
-        <span className="font-mono tabular-nums">{formatKpiMetricValue(record.target.metricCode, record.target.targetValue)}</span>
+        <span className="font-mono tabular-nums">
+          {formatKpiMetricValue(
+            record.target.metricCode,
+            record.target.targetValue,
+            record.target.metricMeta,
+          )}
+        </span>
       ),
     },
     {
       title: 'Thực tế',
       key: 'actualValue',
       render: (_: any, record: KpiResultData) => (
-        <span className="font-mono tabular-nums text-[var(--color-success)] font-semibold">{formatKpiMetricValue(record.target.metricCode, record.actualValue)}</span>
+        <span className="font-mono tabular-nums text-[var(--color-success)] font-semibold">
+          {formatKpiMetricValue(
+            record.target.metricCode,
+            record.actualValue,
+            record.target.metricMeta,
+          )}
+        </span>
       ),
     },
     {
@@ -116,15 +216,14 @@ export default function KpiDashboard() {
           record.actualValue,
           record.achievementRate,
         );
-        let color = 'active';
-        if (record.achievementRate >= 100) color = 'success';
-        else if (record.achievementRate < 50) color = 'exception';
+        const strokeColor = getKpiProgressStrokeColor(record.achievementRate);
 
         return (
           <div className="space-y-1">
             <Progress
               percent={record.achievementRate}
-              status={color as any}
+              strokeColor={strokeColor}
+              showInfo
               size="small"
               format={(percent) => (
                 <span className="font-mono tabular-nums">{percent}%</span>
@@ -133,6 +232,11 @@ export default function KpiDashboard() {
             <Tag className={`${statusMeta.className} font-mono tabular-nums`}>
               {statusMeta.label}
             </Tag>
+            {record.isLocked && (
+              <Tag icon={<LockOutlined />} className="skylux-status-neutral m-0">
+                Đã chốt
+              </Tag>
+            )}
           </div>
         );
       },
@@ -145,29 +249,118 @@ export default function KpiDashboard() {
           !record.isLocked &&
           ((record.target.source || KpiTargetSource.COMPANY_ASSIGNED) !== KpiTargetSource.SELF_SET ||
             record.target.userId === currentUserId);
-
-        if (!isEditableByManager) {
-          return null;
-        }
+        const calcMode = getKpiTargetCalculationMode(
+          record.target.metricCode,
+          record.target.metricMeta,
+        );
+        const isManualUnlocked =
+          !record.isLocked && calcMode === KpiCalculationMode.MANUAL;
 
         return (
-          <Button
-            type="link"
-            icon={<EditOutlined />}
-            onClick={() => {
-              setModalMode(
-                record.target.source === KpiTargetSource.SELF_SET ? 'self' : 'manager',
-              );
-              setEditingTarget(record.target);
-              setIsModalVisible(true);
-            }}
+          <div
+            className="flex flex-wrap items-center gap-1"
+            onClick={(e) => e.stopPropagation()}
           >
-            Sửa
-          </Button>
+            {isManualUnlocked && (
+              <>
+                <Button
+                  size="small"
+                  loading={recordManualMutation.isPending}
+                  onClick={() => handleQuickIncrement(record)}
+                >
+                  +1
+                </Button>
+                <Button
+                  size="small"
+                  onClick={() => setManualActualKpi(record)}
+                >
+                  Nhập số
+                </Button>
+              </>
+            )}
+            {isEditableByManager && (
+              <Button
+                type="link"
+                size="small"
+                icon={<EditOutlined />}
+                onClick={() => {
+                  setModalMode(
+                    record.target.source === KpiTargetSource.SELF_SET ? 'self' : 'manager',
+                  );
+                  setEditingTarget(record.target);
+                  setIsModalVisible(true);
+                }}
+              >
+                Sửa
+              </Button>
+            )}
+            <Tooltip
+              title={
+                record.attachmentCount && record.attachmentCount > 0
+                  ? `Xem dẫn chứng & tải ${record.attachmentCount} tệp đính kèm`
+                  : 'Xem hồ sơ, ghi chú & tệp đính kèm dẫn chứng'
+              }
+            >
+              <Button
+                size="small"
+                type="link"
+                icon={<PaperClipOutlined />}
+                onClick={() => setInspectedKpi(record)}
+              >
+                {record.attachmentCount && record.attachmentCount > 0
+                  ? `Dẫn chứng (${record.attachmentCount})`
+                  : 'Dẫn chứng'}
+              </Button>
+            </Tooltip>
+            <Tooltip
+              title={
+                record.isLocked
+                  ? 'Mở khóa kỳ KPI để tiếp tục cập nhật'
+                  : 'Chốt & khóa số liệu kỳ KPI'
+              }
+            >
+              <Button
+                size="small"
+                type="text"
+                icon={record.isLocked ? <UnlockOutlined /> : <LockOutlined />}
+                loading={toggleLockMutation.isPending}
+                onClick={() => handleToggleLock(record)}
+              >
+                {record.isLocked ? 'Mở khóa' : 'Chốt số'}
+              </Button>
+            </Tooltip>
+          </div>
         );
       },
     }] : []),
   ];
+
+  const renderTeamTable = (
+    dataSource: KpiResultData[],
+    loading: boolean,
+    currentPage: number,
+    totalItems: number | undefined,
+    onPageChange: (page: number) => void,
+  ) => (
+    <Table
+      dataSource={dataSource}
+      columns={columns}
+      rowKey={(record) => record.target.id}
+      loading={loading}
+      onRow={(record) => ({
+        onClick: () => setInspectedKpi(record),
+        className: 'cursor-pointer',
+      })}
+      pagination={{
+        current: currentPage,
+        pageSize: teamPageSize,
+        total: totalItems ?? dataSource.length,
+        onChange: onPageChange,
+        showSizeChanger: false,
+      }}
+      className="mt-4 border border-[var(--color-border)] rounded-lg overflow-hidden"
+    />
+  );
 
   return (
     <Card className="shadow-xs border-[var(--color-border)]" styles={{ body: { padding: '20px 24px' } }}>
@@ -176,7 +369,11 @@ export default function KpiDashboard() {
           <Select
             aria-label="Chu kỳ"
             value={selectedPeriod}
-            onChange={(value) => setSelectedPeriod(value)}
+            onChange={(value) => {
+              setSelectedPeriod(value);
+              setAllPage(1);
+              setSalesPage(1);
+            }}
             options={[
               { value: KpiPeriodType.MONTHLY, label: 'Hàng tháng' },
               { value: KpiPeriodType.QUARTERLY, label: 'Hàng quý' },
@@ -187,13 +384,25 @@ export default function KpiDashboard() {
           <DatePicker
             picker={getAntdPickerForPeriodType(selectedPeriod)}
             value={selectedDate ?? dayjs(periodStart)}
-            onChange={(date) => setSelectedDate(date)}
+            onChange={(date) => {
+              setSelectedDate(date);
+              setAllPage(1);
+              setSalesPage(1);
+            }}
             allowClear={false}
           />
           <Button icon={<ReloadOutlined />} onClick={handleRefresh}>Làm mới</Button>
         </Space>
 
         <Space wrap>
+          {canEditCatalog && (
+            <Button
+              icon={<AppstoreOutlined />}
+              onClick={() => setIsCatalogVisible(true)}
+            >
+              Danh mục loại KPI
+            </Button>
+          )}
           {canSelfSetKpi && activeTab === 'me' && (
             <Button
               type="primary"
@@ -230,7 +439,7 @@ export default function KpiDashboard() {
           {
             key: 'me',
             label: (
-              <span className="font-semibold flex items-center gap-2">
+              <span className="font-semibold inline-flex items-center gap-2">
                 <UserOutlined /> KPI Cá nhân
               </span>
             ),
@@ -241,6 +450,20 @@ export default function KpiDashboard() {
                   isLoading={isLoadingMe}
                   canEditSelfTargets={canSelfSetKpi}
                   currentUserId={currentUserId}
+                  pendingFilesByTarget={pendingFilesByTarget}
+                  onChangePendingFiles={(targetId, nextFiles) =>
+                    setPendingFilesByTarget((prev) => {
+                      const next = { ...prev };
+                      if (nextFiles.length === 0) {
+                        delete next[targetId];
+                      } else {
+                        next[targetId] = nextFiles;
+                      }
+                      return next;
+                    })
+                  }
+                  onInspectTarget={(kpi) => setInspectedKpi(kpi)}
+                  onCompleteTarget={(kpi) => setCompletingKpi(kpi)}
                   onEditSelfTarget={(target) => {
                     setModalMode('self');
                     setEditingTarget(target);
@@ -255,37 +478,31 @@ export default function KpiDashboard() {
                 {
                   key: 'all',
                   label: (
-                    <span className="font-semibold flex items-center gap-2">
+                    <span className="font-semibold inline-flex items-center gap-2">
                       <TeamOutlined /> Quản lý KPI Nhân viên
                     </span>
                   ),
-                  children: (
-                    <Table
-                      dataSource={allKpis}
-                      columns={columns}
-                      rowKey={(record) => record.target.id}
-                      loading={isLoadingAll}
-                      pagination={{ pageSize: 10, showSizeChanger: false }}
-                      className="mt-4 border border-[var(--color-border)] rounded-lg overflow-hidden"
-                    />
+                  children: renderTeamTable(
+                    allKpis,
+                    isLoadingAll,
+                    allPage,
+                    allKpisResp?.meta?.total,
+                    setAllPage,
                   ),
                 },
                 {
                   key: 'sales',
                   label: (
-                    <span className="font-semibold flex items-center gap-2">
+                    <span className="font-semibold inline-flex items-center gap-2">
                       <TeamOutlined /> KPI Sales
                     </span>
                   ),
-                  children: (
-                    <Table
-                      dataSource={salesKpis}
-                      columns={columns}
-                      rowKey={(record) => record.target.id}
-                      loading={isLoadingSales}
-                      pagination={{ pageSize: 10, showSizeChanger: false }}
-                      className="mt-4 border border-[var(--color-border)] rounded-lg overflow-hidden"
-                    />
+                  children: renderTeamTable(
+                    salesKpis,
+                    isLoadingSales,
+                    salesPage,
+                    salesKpisResp?.meta?.total,
+                    setSalesPage,
                   ),
                 },
               ]
@@ -302,6 +519,42 @@ export default function KpiDashboard() {
           setIsModalVisible(false);
           setEditingTarget(null);
         }}
+      />
+
+      {canEditCatalog && (
+        <KpiCatalogDrawer
+          open={isCatalogVisible}
+          onClose={() => setIsCatalogVisible(false)}
+        />
+      )}
+
+      <KpiEvidenceDrawer
+        open={Boolean(inspectedKpi)}
+        kpi={inspectedKpi}
+        onClose={() => setInspectedKpi(null)}
+      />
+
+      <KpiManualActualModal
+        open={Boolean(manualActualKpi)}
+        kpi={manualActualKpi}
+        onCancel={() => setManualActualKpi(null)}
+      />
+
+      <KpiCompleteModal
+        open={Boolean(completingKpi)}
+        kpi={completingKpi}
+        initialFiles={
+          completingKpi ? pendingFilesByTarget[completingKpi.target.id] : undefined
+        }
+        onCompleted={(targetId) =>
+          setPendingFilesByTarget((prev) => {
+            if (!(targetId in prev)) return prev;
+            const next = { ...prev };
+            delete next[targetId];
+            return next;
+          })
+        }
+        onCancel={() => setCompletingKpi(null)}
       />
     </Card>
   );

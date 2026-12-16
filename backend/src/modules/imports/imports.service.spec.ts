@@ -1491,5 +1491,63 @@ describe('ImportsService', () => {
         }),
       );
     });
+
+    it('matches existing customer across +84/formatted phone variants during confirm without creating duplicate IMP customer', async () => {
+      sessionRepository.findOne.mockResolvedValue({
+        id: 'session-norm-confirm',
+        organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
+        errorRows: 0,
+      });
+      rowRepository.find.mockResolvedValue([
+        {
+          id: 'row-norm-confirm',
+          sessionId: 'session-norm-confirm',
+          rowNumber: 1,
+          status: 'VALID',
+          rawData: { __importFormat: CUSTOMER_BUDGET_FORMAT },
+          normalizedData: {
+            importFormat: CUSTOMER_BUDGET_FORMAT,
+            name: 'Tour Codluck Normalized',
+            customerName: 'Công Ty Codluck',
+            phone: '+84 974 231 560',
+            email: 'HUYHOANGDN2005@GMAIL.COM',
+            revenueLines: [],
+            costLines: [],
+          },
+        },
+      ]);
+      dossierRepository.create.mockImplementation((d: any) => d);
+
+      const createdCustomers: any[] = [];
+      const txManager = {
+        findOne: jest.fn().mockResolvedValue(null),
+        find: jest.fn().mockImplementation((entity) => {
+          if (entity === Customer) {
+            return Promise.resolve([
+              {
+                id: 'existing-codluck-id',
+                code: 'KH-CODLUCK',
+                displayName: 'Công Ty Codluck',
+                phone: '0974231560',
+                email: 'huyhoangdn2005@gmail.com',
+              },
+            ]);
+          }
+          return Promise.resolve([]);
+        }),
+        create: jest.fn((_entity, data) => data),
+        save: jest.fn().mockImplementation((entity, data) => {
+          if (entity === Customer) createdCustomers.push(data);
+          return Promise.resolve({ id: 'saved-id', ...data });
+        }),
+        update: jest.fn(),
+      };
+      dataSource.transaction.mockImplementationOnce((cb: any) => cb(txManager));
+
+      const res = await service.confirm('org-id', 'session-norm-confirm');
+      expect(createdCustomers).toHaveLength(0);
+      expect(res.importedRowsCount).toBe(1);
+    });
   });
 });

@@ -77,32 +77,26 @@ const BLOCKED_MIME_TYPES = new Set([
   'application/x-sh',
 ]);
 
+const CHAT_AND_DOCUMENT_EXTENSIONS = [
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.gif',
+  '.pdf',
+  '.xlsx',
+  '.xls',
+  '.csv',
+  '.doc',
+  '.docx',
+  '.ppt',
+  '.pptx',
+];
+
 const POLICY_ALLOWED_EXTENSIONS: Record<UploadPolicy, Set<string>> = {
   import: new Set(['.xlsx', '.xls', '.csv']),
-  chat: new Set([
-    '.png',
-    '.jpg',
-    '.jpeg',
-    '.webp',
-    '.gif',
-    '.pdf',
-    '.xlsx',
-    '.xls',
-    '.csv',
-    '.docx',
-  ]),
-  document: new Set([
-    '.png',
-    '.jpg',
-    '.jpeg',
-    '.webp',
-    '.gif',
-    '.pdf',
-    '.xlsx',
-    '.xls',
-    '.csv',
-    '.docx',
-  ]),
+  chat: new Set(CHAT_AND_DOCUMENT_EXTENSIONS),
+  document: new Set(CHAT_AND_DOCUMENT_EXTENSIONS),
 };
 
 const CANONICAL_MIME_BY_EXT: Record<string, string> = {
@@ -115,8 +109,12 @@ const CANONICAL_MIME_BY_EXT: Record<string, string> = {
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   '.xls': 'application/vnd.ms-excel',
   '.csv': 'text/csv',
+  '.doc': 'application/msword',
   '.docx':
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.ppt': 'application/vnd.ms-powerpoint',
+  '.pptx':
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 };
 
 const ALLOWED_MIMES_BY_EXT: Record<string, Set<string>> = {
@@ -143,8 +141,26 @@ const ALLOWED_MIMES_BY_EXT: Record<string, Set<string>> = {
     'application/vnd.ms-excel',
     'text/plain',
   ]),
+  '.doc': new Set([
+    'application/msword',
+    'application/vnd.ms-word',
+    'application/x-msword',
+    'application/octet-stream',
+  ]),
   '.docx': new Set([
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/octet-stream',
+    'application/zip',
+  ]),
+  '.ppt': new Set([
+    'application/vnd.ms-powerpoint',
+    'application/mspowerpoint',
+    'application/powerpoint',
+    'application/x-mspowerpoint',
+    'application/octet-stream',
+  ]),
+  '.pptx': new Set([
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     'application/octet-stream',
     'application/zip',
   ]),
@@ -217,6 +233,7 @@ function hasMagicSignature(extension: string, buffer: Buffer): boolean {
       );
     case '.xlsx':
     case '.docx':
+    case '.pptx':
       return (
         buffer.length >= 4 &&
         buffer[0] === 0x50 &&
@@ -226,6 +243,8 @@ function hasMagicSignature(extension: string, buffer: Buffer): boolean {
           (buffer[2] === 0x07 && buffer[3] === 0x08))
       );
     case '.xls':
+    case '.doc':
+    case '.ppt':
       return (
         buffer.length >= 8 &&
         buffer[0] === 0xd0 &&

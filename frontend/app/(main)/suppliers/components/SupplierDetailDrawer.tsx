@@ -348,6 +348,13 @@ export const SupplierDetailDrawer: React.FC<SupplierDetailDrawerProps> = ({
                           <Text type="secondary">Chưa phân loại</Text>
                         )}
                       </Descriptions.Item>
+                      <Descriptions.Item label="Nhân sự Sales phụ trách">
+                        {supplier.assignedSales?.fullName ? (
+                          <Text>{supplier.assignedSales.fullName}</Text>
+                        ) : (
+                          <Text type="secondary">Chưa phân công</Text>
+                        )}
+                      </Descriptions.Item>
                       <Descriptions.Item label="Trạng thái">
                         {getStatusTag(supplier.status)}
                       </Descriptions.Item>

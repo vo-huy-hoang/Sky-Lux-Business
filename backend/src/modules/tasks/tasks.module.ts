@@ -8,12 +8,16 @@ import { User } from '../users/entities/user.entity';
 
 import { DossiersModule } from '../dossiers/dossiers.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { KpisModule } from '../kpis/kpis.module';
+import { AttachmentsModule } from '../attachments/attachments.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Task, TaskChecklistItem, User]),
     DossiersModule,
     NotificationsModule,
+    KpisModule,
+    AttachmentsModule,
   ],
   controllers: [TasksController],
   providers: [TasksService],

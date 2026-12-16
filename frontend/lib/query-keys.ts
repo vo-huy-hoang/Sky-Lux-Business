@@ -119,6 +119,10 @@ export const queryKeys = {
     allList: (params?: Record<string, any>) => [...queryKeys.kpis.all, 'list', params || {}] as const,
     sales: (params?: Record<string, any>) => [...queryKeys.kpis.all, 'sales', params || {}] as const,
     assignees: () => [...queryKeys.kpis.all, 'assignees'] as const,
+    metrics: (includeInactive = false) =>
+      [...queryKeys.kpis.all, 'metrics', Boolean(includeInactive)] as const,
+    evidence: (targetId?: string, params?: Record<string, any>) =>
+      [...queryKeys.kpis.all, 'evidence', targetId || '', params || {}] as const,
     summary: (params?: Record<string, any>) => [...queryKeys.kpis.all, 'summary', params || {}] as const,
     myResults: (params?: Record<string, any>) => [...queryKeys.kpis.all, 'me', params || {}] as const,
   },

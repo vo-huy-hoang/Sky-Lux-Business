@@ -941,4 +941,228 @@ describe('customer-budget.parser', () => {
       }),
     );
   });
+
+  describe('General Label-First Contact Extraction & Placeholder Filtering', () => {
+    it('extracts Họ tên người liên hệ, numeric/international SĐT, and Email across non-legacy columns without label bleeding', () => {
+      const sheet = xlsx.utils.aoa_to_sheet([]);
+      const values: Record<string, unknown> = {
+        A6: 'DỰ TOÁN',
+        D6: 'TOUR CORPORATE SHIFTED',
+        A8: 'Họ tên người liên hệ',
+        B8: 'Võ Huy Hoàng',
+        C8: 'SĐT',
+        D8: '+84 974 231 560',
+        E8: 'Email',
+        F8: 'HuyHoangDN2005@Gmail.com',
+        B10: 'Tuyến:',
+        C10: 'Hà Nội - Đà Nẵng',
+        E10: 'Thời gian:',
+        F10: '15/10-18/10/2026',
+        A14: 'STT',
+        B14: 'NỘI DUNG',
+      };
+      for (const [addr, val] of Object.entries(values)) {
+        sheet[addr] = { v: val, t: 's' };
+      }
+
+      const wb = xlsx.utils.book_new();
+      xlsx.utils.book_append_sheet(wb, sheet, 'DỰ TOÁN');
+      const row = parseCustomerBudgetWorkbook(wb);
+
+      expect(row['Tên khách hàng']).toBe('Võ Huy Hoàng');
+      expect(row['Số điện thoại']).toBe('0974231560');
+      expect(row['Email']).toBe('huyhoangdn2005@gmail.com');
+    });
+
+    it('never grabs adjacent SĐT label when customer name value cell is empty, and rejects blank phone falling back to 9-digit total revenue', () => {
+      const sheet = xlsx.utils.aoa_to_sheet([]);
+      const values: Record<string, unknown> = {
+        A9: 'DỰ TRÙ',
+        D9: 'SATGURU AGENCY TEMPLATE',
+        B10: 'Họ tên người liên hệ',
+        C10: '',
+        D10: 'SĐT',
+        E10: '',
+        F10: 'Email',
+        G10: 'invoice.vn@satgurutravel.com',
+        B12: 'Người lớn',
+        C12: 10,
+        F12: 35000000,
+        G12: 350000000, // 9-digit revenue line starting with 3! Must NOT leak as phone 0350000000
+        B16: 'TỔNG DOANH THU',
+        C16: 145800000, // 9-digit revenue total! Must NOT leak as phone
+        A18: 'STT',
+        B18: 'NỘI DUNG',
+      };
+      for (const [addr, val] of Object.entries(values)) {
+        sheet[addr] = { v: val, t: typeof val === 'number' ? 'n' : 's' };
+      }
+
+      const wb = xlsx.utils.book_new();
+      xlsx.utils.book_append_sheet(wb, sheet, 'DỰ TOÁN');
+      const row = parseCustomerBudgetWorkbook(wb);
+
+      expect(row['Tên khách hàng']).toBe('');
+      expect(row['Số điện thoại']).toBe('');
+      expect(row['Email']).toBe('invoice.vn@satgurutravel.com');
+    });
+
+    it('parses corporate CODLUCK-style layout (numeric 9-digit phone, unnamed zero-cost row dropped, unnamed nonzero rows preserved)', () => {
+      const sheet = xlsx.utils.aoa_to_sheet([]);
+      const values: Record<string, unknown> = {
+        D9: 'TOUR CÔNG TY CODLUCK',
+        B10: 'Họ tên người liên hệ',
+        C10: 'Võ Huy Hoàng',
+        D10: 'SĐT',
+        E10: 974231560,
+        F10: 'Email',
+        G10: 'huyhoangdn2005@gmail.com',
+        H10: 'Ngày sinh nhật',
+        I10: new Date('2020-08-20T00:00:00.000Z'),
+        B16: 'TỔNG DOANH THU',
+        C16: '145,800,000*',
+        H13: 'SỰ KIỆN',
+        H15: 'OUTBOUND',
+        A18: 'STT',
+        B18: 'NỘI DUNG',
+        C18: 'DIỄN GIẢI',
+        D18: 'SL',
+        E18: 'HỆ SỐ',
+        F18: 'ĐƠN GIÁ',
+        G18: 'THÀNH TIỀN',
+        A20: 'I',
+        B20: 'DỊCH VỤ ĐẦU VÀO CÓ VAT',
+        A21: '1.2',
+        B21: 'ĂN UỐNG',
+        B31: 'Ăn trưa đoàn',
+        D31: 30,
+        E31: 1,
+        F31: 200000,
+        G31: 6000000,
+        // Row 32-33: blank description with nonzero amounts -> keep for anomaly warning
+        D32: 2,
+        E32: 1,
+        F32: 200001,
+        G32: 400002,
+        D33: 2,
+        E33: 1,
+        F33: 200002,
+        G33: 400004,
+        // Row 34: blank description, blank supplier, SL=2, unitPrice blank, amount=0 -> drop placeholder
+        D34: 2,
+        E34: 1,
+        G34: 0,
+        A36: 'TỔNG CỘNG',
+        G36: 6800006,
+      };
+      for (const [addr, val] of Object.entries(values)) {
+        sheet[addr] = {
+          v: val,
+          t: val instanceof Date ? 'd' : typeof val === 'number' ? 'n' : 's',
+        };
+      }
+
+      const wb = xlsx.utils.book_new();
+      xlsx.utils.book_append_sheet(wb, sheet, 'DỰ TOÁN');
+      const row = parseCustomerBudgetWorkbook(wb);
+
+      expect(row['Tên khách hàng']).toBe('Võ Huy Hoàng');
+      expect(row['Số điện thoại']).toBe('0974231560');
+      expect(row['Email']).toBe('huyhoangdn2005@gmail.com');
+      expect(row['Ngày sinh nhật']).toBe('2020-08-20');
+      expect(row.__costLines).toHaveLength(3);
+      expect(row.__costLines[0].description).toBe('Ăn trưa đoàn');
+      expect(row.__costLines[1].sourceAmount).toBe(400002);
+      expect(row.__costLines[2].sourceAmount).toBe(400004);
+    });
+
+    it('drops unnamed 0/0/0/0 template placeholder cost rows while keeping named 0 đ complimentary lines', () => {
+      const sheet = xlsx.utils.aoa_to_sheet([]);
+      const values: Record<string, unknown> = {
+        D9: 'SATGURU',
+        B10: 'Họ tên người liên hệ',
+        C10: 'Anh Min',
+        D10: 'SĐT',
+        E10: '',
+        F10: 'Email',
+        G10: 'invoice.vn@satgurutravel.com',
+        H13: 'XE',
+        H15: 'NỘI ĐỊA',
+        A18: 'STT',
+        B18: 'NỘI DUNG',
+        C18: 'DIỄN GIẢI',
+        D18: 'SL',
+        E18: 'HỆ SỐ',
+        F18: 'ĐƠN GIÁ',
+        G18: 'THÀNH TIỀN',
+        A20: 'I',
+        B20: 'DỊCH VỤ ĐẦU VÀO CÓ VAT',
+        A21: '1',
+        B21: 'Xe 45 chỗ Hà Nội',
+        C21: 'Nhà xe Minh Việt',
+        D21: 1,
+        E21: 2,
+        F21: 3500000,
+        G21: 7000000,
+        // Row 22 & 24: unused unnamed 0/0/0/0 template rows -> drop
+        D22: 0,
+        E22: 0,
+        F22: 0,
+        G22: 0,
+        D24: 0,
+        E24: 0,
+        F24: 0,
+        G24: '0*',
+        // Row 25: named complimentary 0 đ item -> retain
+        B25: 'Nước suối miễn phí trên xe',
+        D25: 30,
+        E25: 1,
+        F25: 0,
+        G25: 0,
+      };
+      for (const [addr, val] of Object.entries(values)) {
+        sheet[addr] = { v: val, t: typeof val === 'number' ? 'n' : 's' };
+      }
+
+      const wb = xlsx.utils.book_new();
+      xlsx.utils.book_append_sheet(wb, sheet, 'DỰ TOÁN');
+      const row = parseCustomerBudgetWorkbook(wb);
+
+      expect(row['Tên khách hàng']).toBe('Anh Min');
+      expect(row['Số điện thoại']).toBe('');
+      expect(row['Email']).toBe('invoice.vn@satgurutravel.com');
+      expect(row.__costLines).toHaveLength(2);
+      expect(row.__costLines[0].description).toBe('Xe 45 chỗ Hà Nội');
+      expect(row.__costLines[1].description).toBe('Nước suối miễn phí trên xe');
+      expect(row.__costLines[1].sourceAmount).toBe(0);
+    });
+
+    it('supports vertical stacked label+value headers and prevents HOTEL/TÊN KHÁCH SẠN substring collisions', () => {
+      const sheet = xlsx.utils.aoa_to_sheet([]);
+      const values: Record<string, unknown> = {
+        D6: 'TOUR VERTICAL HEADER',
+        B7: 'Tên khách sạn lưu trú',
+        C7: 'Novotel Đà Nẵng',
+        B8: 'Họ tên người liên hệ',
+        B9: 'Trần Bảo Ngọc',
+        D8: 'SĐT',
+        D9: '0905123456',
+        F8: 'Email',
+        F9: 'ngoc.tran@hotelgroup.vn',
+        A14: 'STT',
+        B14: 'NỘI DUNG',
+      };
+      for (const [addr, val] of Object.entries(values)) {
+        sheet[addr] = { v: val, t: 's' };
+      }
+
+      const wb = xlsx.utils.book_new();
+      xlsx.utils.book_append_sheet(wb, sheet, 'DỰ TOÁN');
+      const row = parseCustomerBudgetWorkbook(wb);
+
+      expect(row['Tên khách hàng']).toBe('Trần Bảo Ngọc');
+      expect(row['Số điện thoại']).toBe('0905123456');
+      expect(row['Email']).toBe('ngoc.tran@hotelgroup.vn');
+    });
+  });
 });
