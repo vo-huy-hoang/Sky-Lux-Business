@@ -15,6 +15,7 @@ import {
   reconcileEstimateValuation,
   ValuationLineInput,
 } from '../../common/utils/estimate-valuation.util';
+import { formatVnd } from '../../common/utils/formatters.util';
 import type { ReconciliationResolution } from './imported-budget-payload.types';
 
 export { EXCEL_VAT_DIVISOR };
@@ -972,7 +973,7 @@ export function computeFinancialReconciliation(
 
       if (hasAmountTampering && line.sourceAmount !== undefined) {
         lineTamperingWarnings.push(
-          `Dòng chi phí "${line.description || `#${idx + 1}`}" có công thức lệch: Excel ghi ${line.sourceAmount.toLocaleString('vi-VN')} đ, tính độc lập (SL × HS × Đơn giá) là ${lineCalculated.toLocaleString('vi-VN')} đ (lệch ${sourceDelta.toLocaleString('vi-VN')} đ).`,
+          `Dòng chi phí "${line.description || `#${idx + 1}`}" có công thức lệch: Excel ghi ${formatVnd(line.sourceAmount)}, tính độc lập (SL × HS × Đơn giá) là ${formatVnd(lineCalculated)} (lệch ${formatVnd(sourceDelta)}).`,
         );
       }
 
@@ -1003,7 +1004,7 @@ export function computeFinancialReconciliation(
     valuationResult.revenueDelta > RECONCILIATION_MISMATCH_THRESHOLD
   ) {
     warnings.push(
-      `Chênh lệch doanh thu: Từng dòng tính ra ${calculatedRevenue.toLocaleString('vi-VN')} đ, file Excel ghi ${sourceSummary.totalRevenue.toLocaleString('vi-VN')} đ (lệch ${valuationResult.revenueDelta.toLocaleString('vi-VN')} đ)`,
+      `Chênh lệch doanh thu: Từng dòng tính ra ${formatVnd(calculatedRevenue)}, file Excel ghi ${formatVnd(sourceSummary.totalRevenue)} (lệch ${formatVnd(valuationResult.revenueDelta)})`,
     );
   }
 
@@ -1012,7 +1013,7 @@ export function computeFinancialReconciliation(
     valuationResult.costDelta > RECONCILIATION_MISMATCH_THRESHOLD
   ) {
     warnings.push(
-      `Chênh lệch chi phí: Từng dòng tính ra ${calculatedCost.toLocaleString('vi-VN')} đ, file Excel ghi ${sourceSummary.totalCost.toLocaleString('vi-VN')} đ (lệch ${valuationResult.costDelta.toLocaleString('vi-VN')} đ)`,
+      `Chênh lệch chi phí: Từng dòng tính ra ${formatVnd(calculatedCost)}, file Excel ghi ${formatVnd(sourceSummary.totalCost)} (lệch ${formatVnd(valuationResult.costDelta)})`,
     );
   }
 
@@ -1023,7 +1024,7 @@ export function computeFinancialReconciliation(
     valuationResult.profitDelta > RECONCILIATION_MISMATCH_THRESHOLD
   ) {
     warnings.push(
-      `Chênh lệch lợi nhuận: Hệ thống tính ra ${calculatedGrossProfit.toLocaleString('vi-VN')} đ, file Excel ghi ${Number(sourceSummary.totalProfit).toLocaleString('vi-VN')} đ (lệch ${valuationResult.profitDelta.toLocaleString('vi-VN')} đ)`,
+      `Chênh lệch lợi nhuận: Hệ thống tính ra ${formatVnd(calculatedGrossProfit)}, file Excel ghi ${formatVnd(Number(sourceSummary.totalProfit))} (lệch ${formatVnd(valuationResult.profitDelta)})`,
     );
   }
 

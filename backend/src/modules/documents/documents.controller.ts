@@ -20,6 +20,7 @@ import {
   ApiConsumes,
   ApiBody,
 } from '@nestjs/swagger';
+import { createUploadMulterOptions } from '../../shared/storage/file-validation.util';
 import { DocumentsService } from './documents.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -94,9 +95,7 @@ export class DocumentsController {
   @Post(':id/versions')
   @RequirePermissions('document.manage')
   @UseInterceptors(
-    FileInterceptor('file', {
-      limits: { fileSize: 50 * 1024 * 1024 }, // 50MB
-    }),
+    FileInterceptor('file', createUploadMulterOptions('document')),
   )
   @ApiConsumes('multipart/form-data')
   @ApiOperation({

@@ -457,7 +457,7 @@ describe('ImportProcessor', () => {
             'Mã hồ sơ': 'TOUR-SAFE',
             'Tên hồ sơ': '=cmd|/c calc!A1',
             'Mã khách hàng': 'KH001',
-            'Tuyến đường': '+SUM(1,2)',
+            'Tuyến đường': '\t+SUM(1,2)',
           },
           status: 'PENDING',
         },
@@ -470,7 +470,7 @@ describe('ImportProcessor', () => {
       const savedRow = rowRepository.save.mock.calls[0][0];
       expect(savedRow.status).toBe('VALID');
       expect(savedRow.normalizedData.name).toBe("'=cmd|/c calc!A1");
-      expect(savedRow.normalizedData.route).toBe("'+SUM(1,2)");
+      expect(savedRow.normalizedData.route).toBe("'\t+SUM(1,2)");
     });
 
     it('should mark NEW_TO_BE_CREATED when phone matches an existing customer with a different name (Method A)', async () => {

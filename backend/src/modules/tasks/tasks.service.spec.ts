@@ -3,14 +3,15 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { TasksService } from './tasks.service';
 import { Task } from './entities/task.entity';
 import { TaskChecklistItem } from './entities/task-checklist-item.entity';
-import { KpiTarget } from '../kpis/entities/kpi-target.entity';
 import { KpisService } from '../kpis/kpis.service';
+import { KpiTargetService } from '../kpis/services/kpi-target.service';
 import { AttachmentsService } from '../attachments/attachments.service';
 import { ATTACHMENT_ENTITY_TYPES } from '../attachments/attachments.constants';
 import { DossiersService } from '../dossiers/dossiers.service';
@@ -25,11 +26,15 @@ import { RedisService } from '../../common/redis/redis.service';
 import { DataSource } from 'typeorm';
 import { User } from '../users/entities/user.entity';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
+import { TenantContext } from '../../common/tenant';
 
 describe('TasksService', () => {
   let service: TasksService;
   let taskRepository: jest.Mocked<Repository<Task>>;
-  let kpiTargetRepository: { findOne: jest.Mock };
+  let kpiTargetService: {
+    assertTargetAssignableToUser: jest.Mock;
+    assertActorCanRecordTaskLinkedCompletion: jest.Mock;
+  };
   let kpisService: { recordTaskLinkedCompletion: jest.Mock };
   let checklistItemRepository: jest.Mocked<Repository<TaskChecklistItem>>;
   let dossiersService: jest.Mocked<DossiersService>;
@@ -42,14 +47,23 @@ describe('TasksService', () => {
   const mockUserPayload = {
     id: 'user-uuid',
     organizationId: 'org-uuid',
-    permissions: ['task.manage'],
+    permissions: ['task.view', 'task.manage'],
     roles: [],
+  } as unknown as CurrentUserPayload;
+
+  const mockManagerPayload = {
+    id: 'manager-uuid',
+    organizationId: 'org-uuid',
+    permissions: ['task.view', 'task.manage', 'task.assign'],
+    roles: ['CEO_ADMIN'],
   } as unknown as CurrentUserPayload;
 
   const mockTask = {
     id: 'task-uuid',
     title: 'Plan dossier items',
     organizationId: 'org-uuid',
+    assignedTo: 'user-uuid',
+    createdBy: 'user-uuid',
     status: TaskStatus.TODO,
     progressPercent: 0,
     checklistItems: [],
@@ -140,9 +154,12 @@ describe('TasksService', () => {
           useValue: mockDossierAccessPolicy,
         },
         {
-          provide: getRepositoryToken(KpiTarget),
+          provide: KpiTargetService,
           useValue: {
-            findOne: jest.fn(),
+            assertTargetAssignableToUser: jest.fn().mockResolvedValue(undefined),
+            assertActorCanRecordTaskLinkedCompletion: jest
+              .fn()
+              .mockResolvedValue({}),
           },
         },
         {
@@ -167,7 +184,7 @@ describe('TasksService', () => {
 
     service = module.get<TasksService>(TasksService);
     taskRepository = module.get(getRepositoryToken(Task));
-    kpiTargetRepository = module.get(getRepositoryToken(KpiTarget));
+    kpiTargetService = module.get(KpiTargetService);
     kpisService = module.get(KpisService);
     checklistItemRepository = module.get(getRepositoryToken(TaskChecklistItem));
     dossiersService = module.get(DossiersService);
@@ -230,6 +247,7 @@ describe('TasksService', () => {
         relations: {
           dossier: true,
           assignee: true,
+          creator: true,
           checklistItems: true,
           kpiTarget: true,
         },
@@ -311,7 +329,7 @@ describe('TasksService', () => {
         assignedTo: 'other-user-uuid',
       };
 
-      await service.create(mockUserPayload, createDto);
+      await service.create(mockManagerPayload, createDto);
 
       expect(notificationsService.notify).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -367,45 +385,73 @@ describe('TasksService', () => {
   });
 
   describe('Ticket 06: Link Tasks to KPI Targets & Unified Completion Sync', () => {
-    it('validates kpiTargetId tenant and assignee ownership on create, and rejects cross-user/unknown KPI links', async () => {
-      kpiTargetRepository.findOne.mockResolvedValueOnce(null);
+    it('validates kpiTargetId strictly through KpiTargetService seam on create without raw fallback queries', async () => {
+      kpiTargetService.assertTargetAssignableToUser.mockRejectedValueOnce(
+        new BadRequestException(
+          'Chỉ tiêu KPI liên kết không tồn tại hoặc không thuộc tổ chức',
+        ),
+      );
       await expect(
-        service.create(mockUserPayload, {
+        service.create(mockManagerPayload, {
           title: 'Tìm 5 khách DN',
           assignedTo: 'sales-1',
           kpiTargetId: 'kpi-missing',
         } as any),
       ).rejects.toThrow(BadRequestException);
 
-      kpiTargetRepository.findOne.mockResolvedValueOnce({
-        id: 'kpi-other',
-        organizationId: 'org-uuid',
-        userId: 'sales-2',
-      });
+      kpiTargetService.assertTargetAssignableToUser.mockRejectedValueOnce(
+        new BadRequestException(
+          'Chỉ tiêu KPI liên kết phải thuộc về nhân sự phụ trách công việc',
+        ),
+      );
       await expect(
-        service.create(mockUserPayload, {
+        service.create(mockManagerPayload, {
           title: 'Tìm 5 khách DN',
           assignedTo: 'sales-1',
           kpiTargetId: 'kpi-other',
         } as any),
       ).rejects.toThrow(BadRequestException);
 
-      kpiTargetRepository.findOne.mockResolvedValueOnce({
-        id: 'kpi-valid',
-        organizationId: 'org-uuid',
-        userId: 'sales-1',
-      });
+      kpiTargetService.assertTargetAssignableToUser.mockResolvedValueOnce(
+        undefined,
+      );
       taskRepository.save.mockImplementation((entity) =>
         Promise.resolve({ id: 'task-linked-1', ...entity } as any),
       );
 
-      const created = await service.create(mockUserPayload, {
+      const created = await service.create(mockManagerPayload, {
         title: 'Gửi danh sách 5 khách DN',
         assignedTo: 'sales-1',
         kpiTargetId: 'kpi-valid',
       });
 
+      expect(kpiTargetService.assertTargetAssignableToUser).toHaveBeenCalledWith(
+        'org-uuid',
+        'kpi-valid',
+        'sales-1',
+      );
       expect(created.data.kpiTargetId).toBe('kpi-valid');
+
+      // Fail closed when KpiTargetService seam is not wired and kpiTargetId is provided
+      const detachedTasksService = new TasksService(
+        taskRepository as any,
+        checklistItemRepository as any,
+        {
+          findOne: jest
+            .fn()
+            .mockResolvedValue({ id: 'sales-1', organizationId: 'org-uuid' }),
+        } as any,
+        dossiersService as any,
+        dossierAccessPolicy as any,
+        redisService as any,
+      );
+      await expect(
+        detachedTasksService.create(mockManagerPayload, {
+          title: 'Orphan seam test',
+          assignedTo: 'sales-1',
+          kpiTargetId: 'kpi-valid',
+        } as any),
+      ).rejects.toThrow(BadRequestException);
     });
 
     it('syncs KpisService.recordTaskLinkedCompletion from completeTask, update(COMPLETED), and final checklist completion while remaining non-blocking on lock conflicts', async () => {
@@ -475,11 +521,11 @@ describe('TasksService', () => {
 
       // 5) Reject unassigning (assignedTo: null) while task keeps a linked KPI target
       taskRepository.findOne.mockResolvedValueOnce({ ...linkedTask });
-      kpiTargetRepository.findOne.mockResolvedValueOnce({
-        id: 'kpi-target-1',
-        organizationId: 'org-uuid',
-        userId: 'user-uuid',
-      });
+      kpiTargetService.assertTargetAssignableToUser.mockRejectedValueOnce(
+        new BadRequestException(
+          'Chỉ tiêu KPI liên kết phải thuộc về nhân sự phụ trách công việc',
+        ),
+      );
       await expect(
         service.update(mockUserPayload, 'task-kpi-1', {
           assignedTo: null as any,
@@ -681,6 +727,186 @@ describe('TasksService', () => {
       expect(savedArg.kpiTarget).toBeUndefined();
       expect(res.data.kpiTargetId).toBeNull();
       expect(res.data.kpiTarget).toBeUndefined();
+    });
+  });
+
+  describe('Ticket 04: TaskAccessPolicy, Checklist Foreign-ID & Tenant Locks', () => {
+    const salesAUser = {
+      id: 'sales-a-1',
+      organizationId: 'org-uuid',
+      permissions: ['task.view', 'task.manage'],
+      roles: ['SALES'],
+    } as unknown as CurrentUserPayload;
+
+    const salesBUser = {
+      id: 'sales-b-2',
+      organizationId: 'org-uuid',
+      permissions: ['task.view', 'task.manage'],
+      roles: ['SALES'],
+    } as unknown as CurrentUserPayload;
+
+    const colleagueTask = {
+      ...mockTask,
+      id: 'task-colleague-1',
+      assignedTo: 'sales-a-1',
+      createdBy: 'sales-a-1',
+      checklistItems: [
+        { id: 'chk-own-1', taskId: 'task-colleague-1', title: 'Own item', isCompleted: false },
+      ],
+    } as unknown as Task;
+
+    it('blocks colleague Sales from reading, editing, starting, completing, deleting, checklist-mutating, or accessing attachments of another user task', async () => {
+      (taskRepository.findOne as jest.Mock).mockResolvedValue(colleagueTask);
+
+      await expect(service.findOne(salesBUser, 'task-colleague-1')).rejects.toThrow(
+        NotFoundException,
+      );
+      await expect(
+        service.update(salesBUser, 'task-colleague-1', { title: 'Tampered' }),
+      ).rejects.toThrow(NotFoundException);
+      await expect(service.remove(salesBUser, 'task-colleague-1')).rejects.toThrow(
+        NotFoundException,
+      );
+      await expect(
+        service.startTask(salesBUser, 'task-colleague-1', {}),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        service.completeTask(salesBUser, 'task-colleague-1', {}),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        service.getChecklist(salesBUser, 'task-colleague-1'),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        service.addChecklistItem(salesBUser, 'task-colleague-1', {
+          title: 'Injected item',
+        }),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        service.updateChecklistItem(salesBUser, 'task-colleague-1', 'chk-own-1', {
+          isCompleted: true,
+        }),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        service.addAttachments(salesBUser, 'task-colleague-1', [
+          { originalname: 'x.pdf' } as any,
+        ]),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        service.deleteAttachment(salesBUser, 'task-colleague-1', 'att-1'),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        service.getAttachmentDownloadUrl(salesBUser, 'task-colleague-1', 'att-1'),
+      ).rejects.toThrow(NotFoundException);
+
+      expect(taskRepository.save).not.toHaveBeenCalled();
+      expect(attachmentsService.attachFiles).not.toHaveBeenCalled();
+    });
+
+    it('blocks Sales from cross-user task assignment and direct dueAt mutation via requestExtension', async () => {
+      await expect(
+        service.create(salesAUser, {
+          title: 'Assign colleague',
+          assignedTo: 'sales-b-2',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+
+      (taskRepository.findOne as jest.Mock).mockResolvedValue({ ...colleagueTask });
+      await expect(
+        service.requestExtension(salesAUser, 'task-colleague-1', {
+          dueDate: '2026-12-31T00:00:00Z',
+          reason: 'Xin gia hạn',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(taskRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('rejects foreign/unknown checklistItems[].id BEFORE deleting existing items, and queries TaskChecklistItem without organizationId under TenantContext', async () => {
+      (taskRepository.findOne as jest.Mock).mockResolvedValueOnce({ ...colleagueTask });
+
+      await expect(
+        service.update(salesAUser, 'task-colleague-1', {
+          checklistItems: [
+            { id: 'foreign-chk-999', title: 'Hijack foreign checklist row', isCompleted: true },
+          ],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(checklistItemRepository.delete).not.toHaveBeenCalled();
+
+      // Checklist queries inside active TenantContext must NOT inject organizationId into TaskChecklistItem criteria
+      (checklistItemRepository as any).find = jest.fn().mockResolvedValue([]);
+      (taskRepository.findOne as jest.Mock).mockResolvedValueOnce({ ...colleagueTask });
+      await TenantContext.run(
+        { organizationId: 'org-uuid', userId: salesAUser.id, roles: ['SALES'] },
+        () => service.getChecklist(salesAUser, 'task-colleague-1'),
+      );
+      expect((checklistItemRepository as any).find).toHaveBeenCalledWith({
+        where: { taskId: 'task-colleague-1' },
+        order: { sortOrder: 'ASC' },
+      });
+
+      // create() must reject client-supplied checklistItems[].id
+      await expect(
+        service.create(salesAUser, {
+          title: 'Create with hijacked checklist id',
+          checklistItems: [
+            { id: 'foreign-chk-create-1', title: 'Hijack on create', isCompleted: false },
+          ],
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      // update() blocks non-admin changing dueAt even if createdBy is null
+      (taskRepository.findOne as jest.Mock).mockResolvedValueOnce({
+        ...colleagueTask,
+        createdBy: undefined,
+        dueAt: new Date('2026-12-20T00:00:00Z'),
+      });
+      await expect(
+        service.update(salesAUser, 'task-colleague-1', {
+          dueAt: '2026-12-30T00:00:00Z',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+
+      // completeTask aborts BEFORE attachFiles / taskRepository.save if KPI actor check rejects
+      kpiTargetService.assertActorCanRecordTaskLinkedCompletion.mockRejectedValueOnce(
+        new ForbiddenException('Forbidden KPI credit'),
+      );
+      (taskRepository.findOne as jest.Mock).mockResolvedValueOnce({
+        ...colleagueTask,
+        kpiTargetId: 'kpi-colleague-99',
+      });
+      (taskRepository.save as jest.Mock).mockClear();
+      attachmentsService.attachFiles.mockClear();
+      await expect(
+        service.completeTask(
+          salesAUser,
+          'task-colleague-1',
+          {},
+          [{ originalname: 'evidence.pdf' } as any],
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(attachmentsService.attachFiles).not.toHaveBeenCalled();
+      expect(taskRepository.save).not.toHaveBeenCalled();
+
+      // create() aborts BEFORE taskRepository.save if pre-completed checklist triggers KPI credit check failure
+      kpiTargetService.assertActorCanRecordTaskLinkedCompletion.mockRejectedValueOnce(
+        new ForbiddenException('Forbidden KPI credit on create'),
+      );
+      (taskRepository.save as jest.Mock).mockClear();
+      (taskRepository.save as jest.Mock).mockImplementationOnce(async (entity) => ({
+        id: 'task-precompleted-1',
+        ...entity,
+      }));
+      kpisService.recordTaskLinkedCompletion.mockClear();
+      await expect(
+        service.create(salesAUser, {
+          title: 'Pre-completed KPI task',
+          kpiTargetId: 'kpi-colleague-99',
+          assignedTo: salesAUser.id,
+          checklistItems: [{ title: 'Done upfront', isCompleted: true }],
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(taskRepository.save).not.toHaveBeenCalled();
+      expect(kpisService.recordTaskLinkedCompletion).not.toHaveBeenCalled();
     });
   });
 });

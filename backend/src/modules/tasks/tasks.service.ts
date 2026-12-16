@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -10,8 +11,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Task } from './entities/task.entity';
 import { TaskChecklistItem } from './entities/task-checklist-item.entity';
-import { KpiTarget } from '../kpis/entities/kpi-target.entity';
 import { KpisService } from '../kpis/kpis.service';
+import { KpiTargetService } from '../kpis/services/kpi-target.service';
 import { AttachmentsService } from '../attachments/attachments.service';
 import {
   ATTACHMENT_ENTITY_TYPES,
@@ -24,6 +25,7 @@ import { UpdateTaskDto } from './dto/update-task.dto';
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { DossiersService } from '../dossiers/dossiers.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
+import { TaskAccessPolicyService } from './task-access-policy.service';
 import { PaginatedResponse } from '../../common/interfaces/api-response.interface';
 import { TaskStatus } from '../../common/enums';
 import { TaskActionDto } from './dto/task-action.dto';
@@ -42,7 +44,8 @@ import {
 export class TasksService {
   private readonly logger = new Logger(TasksService.name);
   private readonly taskRepository: TenantScopedRepositoryType<Task>;
-  private readonly checklistItemRepository: TenantScopedRepositoryType<TaskChecklistItem>;
+  private readonly checklistItemRepository: Repository<TaskChecklistItem>;
+  private readonly taskAccessPolicy: TaskAccessPolicyService;
 
   constructor(
     @InjectRepository(Task)
@@ -58,17 +61,18 @@ export class TasksService {
     @Optional()
     private readonly notificationsService?: NotificationsService,
     @Optional()
-    @InjectRepository(KpiTarget)
-    private readonly kpiTargetRepository?: Repository<KpiTarget>,
-    @Optional()
     private readonly kpisService?: KpisService,
     @Optional()
     private readonly attachmentsService?: AttachmentsService,
+    @Optional()
+    taskAccessPolicy?: TaskAccessPolicyService,
+    @Optional()
+    private readonly kpiTargetService?: KpiTargetService,
   ) {
     this.taskRepository = createTenantScopedRepository(taskRepository);
-    this.checklistItemRepository = createTenantScopedRepository(
-      checklistItemRepository,
-    );
+    // TaskChecklistItem has no organizationId column; tenancy & policy are enforced on its parent Task.
+    this.checklistItemRepository = checklistItemRepository;
+    this.taskAccessPolicy = taskAccessPolicy ?? new TaskAccessPolicyService();
   }
 
   async findAll(
@@ -105,8 +109,14 @@ export class TasksService {
       .createQueryBuilder('task')
       .leftJoinAndSelect('task.dossier', 'dossier')
       .leftJoinAndSelect('task.assignee', 'assignee')
+      .leftJoinAndSelect('task.creator', 'creator')
       .leftJoinAndSelect('task.kpiTarget', 'kpiTarget')
       .where('task.organizationId = :organizationId', { organizationId });
+
+    this.taskAccessPolicy.applyVisibilityScope(queryBuilder, 'task', user, {
+      assigneeAlias: 'assignee',
+      creatorAlias: 'creator',
+    });
 
     if (dossierId) {
       if (this.dossierAccessPolicy) {
@@ -198,6 +208,7 @@ export class TasksService {
       relations: {
         dossier: true,
         assignee: true,
+        creator: true,
         checklistItems: true,
         kpiTarget: true,
       },
@@ -206,17 +217,18 @@ export class TasksService {
       },
     });
 
-    if (!task) {
-      throw new NotFoundException(`Không tìm thấy công việc với ID "${id}"`);
-    }
+    const visibleTask = this.taskAccessPolicy.assertCanView(user, task, id);
 
-    const kpiLabelMap = task.kpiTarget
+    const kpiLabelMap = visibleTask.kpiTarget
       ? await this.resolveKpiLabelMap(organizationId)
       : undefined;
-    const attachments = await this.loadTaskAttachments(organizationId, task.id);
+    const attachments = await this.loadTaskAttachments(
+      organizationId,
+      visibleTask.id,
+    );
 
     const response = {
-      data: this.toTaskResponseDto(task, user, kpiLabelMap, attachments),
+      data: this.toTaskResponseDto(visibleTask, user, kpiLabelMap, attachments),
       meta: {},
     };
 
@@ -248,6 +260,7 @@ export class TasksService {
       dtoData.assignedTo ??
       (!isExecutiveActor || kpiTargetId ? user.id : undefined);
 
+    this.taskAccessPolicy.assertCanAssignToUser(user, resolvedAssignedTo);
     await this.assertAssignedUserInOrganization(
       organizationId,
       resolvedAssignedTo,
@@ -261,8 +274,14 @@ export class TasksService {
     }
 
     const processedChecklistItems = checklistItems.map((item) => {
+      if (item.id) {
+        throw new BadRequestException(
+          `Không thể gán sẵn ID mục việc phụ "${item.id}" khi tạo mới công việc`,
+        );
+      }
+      const { id: _ignoredItemId, ...itemData } = item;
       return this.checklistItemRepository.create({
-        ...item,
+        ...itemData,
         isCompleted: item.isCompleted || false,
         completedAt: item.isCompleted ? new Date() : undefined,
       });
@@ -280,6 +299,13 @@ export class TasksService {
     });
 
     this.recalculateTaskProgress(task);
+
+    await this.assertCanSyncKpiOnTaskCompleted(
+      user,
+      TaskStatus.TODO,
+      null,
+      task,
+    );
 
     const savedTask = await this.taskRepository.save(task);
     await this.syncKpiOnTaskCompleted(user, TaskStatus.TODO, null, savedTask);
@@ -323,16 +349,16 @@ export class TasksService {
       relations: {
         dossier: true,
         assignee: true,
+        creator: true,
         checklistItems: true,
         kpiTarget: true,
       },
     });
-    if (!task) {
-      throw new NotFoundException(`Không tìm thấy công việc với ID "${id}"`);
-    }
-    const previousAssignee = task.assignedTo;
-    const previousStatus = task.status;
-    const previousKpiTargetId = task.kpiTargetId ?? null;
+    this.taskAccessPolicy.assertCanMutate(user, task, id);
+    const mutableTask = task!;
+    const previousAssignee = mutableTask.assignedTo;
+    const previousStatus = mutableTask.status;
+    const previousKpiTargetId = mutableTask.kpiTargetId ?? null;
 
     const {
       status,
@@ -344,6 +370,29 @@ export class TasksService {
       ...updateData
     } = updateTaskDto;
 
+    if (
+      updateData.assignedTo !== undefined &&
+      updateData.assignedTo !== mutableTask.assignedTo
+    ) {
+      this.taskAccessPolicy.assertCanAssignToUser(user, updateData.assignedTo);
+    }
+
+    if (dueAt !== undefined) {
+      const nextDueTime = dueAt ? new Date(dueAt).getTime() : null;
+      const currentDueTime = mutableTask.dueAt
+        ? new Date(mutableTask.dueAt).getTime()
+        : null;
+      if (
+        nextDueTime !== currentDueTime &&
+        !this.taskAccessPolicy.isAdmin(user) &&
+        mutableTask.createdBy !== user.id
+      ) {
+        throw new ForbiddenException(
+          'Bạn không thể tự thay đổi hạn chót công việc được người khác giao qua cập nhật thông thường',
+        );
+      }
+    }
+
     if (updateData.dossierId !== undefined && updateData.dossierId !== null) {
       await this.dossiersService.findOne(user, updateData.dossierId, false);
     }
@@ -354,9 +403,9 @@ export class TasksService {
     const effectiveAssignee =
       updateData.assignedTo !== undefined
         ? updateData.assignedTo
-        : (task.assignedTo ?? user.id);
+        : (mutableTask.assignedTo ?? user.id);
     const effectiveKpiTargetId =
-      kpiTargetId !== undefined ? kpiTargetId : task.kpiTargetId;
+      kpiTargetId !== undefined ? kpiTargetId : mutableTask.kpiTargetId;
     if (
       effectiveKpiTargetId &&
       (kpiTargetId !== undefined || updateData.assignedTo !== undefined)
@@ -369,25 +418,59 @@ export class TasksService {
     }
 
     if (startAt !== undefined)
-      task.startAt = startAt ? new Date(startAt) : undefined;
-    if (dueAt !== undefined) task.dueAt = dueAt ? new Date(dueAt) : undefined;
+      mutableTask.startAt = startAt ? new Date(startAt) : undefined;
+    if (dueAt !== undefined)
+      mutableTask.dueAt = dueAt ? new Date(dueAt) : undefined;
     if (completedAt !== undefined)
-      task.completedAt = completedAt ? new Date(completedAt) : undefined;
+      mutableTask.completedAt = completedAt ? new Date(completedAt) : undefined;
     if (kpiTargetId !== undefined) {
-      task.kpiTargetId = kpiTargetId;
-      if (kpiTargetId === null || (task.kpiTarget && task.kpiTarget.id !== kpiTargetId)) {
-        task.kpiTarget = undefined;
+      mutableTask.kpiTargetId = kpiTargetId;
+      if (
+        kpiTargetId === null ||
+        (mutableTask.kpiTarget && mutableTask.kpiTarget.id !== kpiTargetId)
+      ) {
+        mutableTask.kpiTarget = undefined;
       }
     }
-    if (status !== undefined) task.status = status;
+    if (status !== undefined) mutableTask.status = status;
 
-    Object.assign(task, updateData);
+    Object.assign(mutableTask, updateData);
+
+    await this.assertCanSyncKpiOnTaskCompleted(
+      user,
+      previousStatus,
+      previousKpiTargetId,
+      {
+        kpiTargetId: effectiveKpiTargetId,
+        status:
+          checklistItems && checklistItems.length > 0
+            ? checklistItems.every((i) => i.isCompleted)
+              ? TaskStatus.COMPLETED
+              : TaskStatus.IN_PROGRESS
+            : (status ?? mutableTask.status),
+      },
+    );
 
     if (checklistItems) {
+      const existingChecklistMap = new Map(
+        (mutableTask.checklistItems || []).map((ci) => [ci.id, ci]),
+      );
+
+      // Validate all incoming checklist item IDs BEFORE deleting any omitted items
+      for (const item of checklistItems) {
+        if (item.id && !existingChecklistMap.has(item.id)) {
+          throw new BadRequestException(
+            `Mục việc phụ "${item.id}" không tồn tại hoặc không thuộc công việc này`,
+          );
+        }
+      }
+
       const inputIds = checklistItems
         .map((item) => item.id)
         .filter(Boolean) as string[];
-      const existingIds = task.checklistItems.map((item) => item.id);
+      const existingIds = (mutableTask.checklistItems || []).map(
+        (item) => item.id,
+      );
 
       // Remove checklist items not in input
       const idsToDelete = existingIds.filter((eid) => !inputIds.includes(eid));
@@ -395,21 +478,22 @@ export class TasksService {
         await this.checklistItemRepository.delete(idsToDelete);
       }
 
-      // Update or create checklist items
-      task.checklistItems = checklistItems.map((item) => {
+      // Update or create checklist items (strip empty client IDs on create)
+      mutableTask.checklistItems = checklistItems.map((item) => {
         const isCompleted = item.isCompleted || false;
         const compDate = isCompleted ? new Date() : undefined;
 
         if (item.id) {
-          const existing = task.checklistItems.find((ci) => ci.id === item.id);
-          return Object.assign(existing || new TaskChecklistItem(), {
+          const existing = existingChecklistMap.get(item.id)!;
+          return Object.assign(existing, {
             ...item,
             isCompleted,
             completedAt: compDate,
           });
         } else {
+          const { id: _ignoredItemId, ...itemData } = item;
           return this.checklistItemRepository.create({
-            ...item,
+            ...itemData,
             isCompleted,
             completedAt: compDate,
           });
@@ -418,15 +502,15 @@ export class TasksService {
     }
 
     if (status === TaskStatus.COMPLETED && !checklistItems) {
-      task.progressPercent = 100;
-      if (!task.completedAt) {
-        task.completedAt = new Date();
+      mutableTask.progressPercent = 100;
+      if (!mutableTask.completedAt) {
+        mutableTask.completedAt = new Date();
       }
     } else {
-      this.recalculateTaskProgress(task);
+      this.recalculateTaskProgress(mutableTask);
     }
 
-    const savedTask = await this.taskRepository.save(task);
+    const savedTask = await this.taskRepository.save(mutableTask);
     await this.syncKpiOnTaskCompleted(
       user,
       previousStatus,
@@ -485,6 +569,7 @@ export class TasksService {
 
   async remove(user: CurrentUserPayload, id: string): Promise<any> {
     const task = await this.findTaskEntityOrThrow(user.organizationId, id);
+    this.taskAccessPolicy.assertCanDelete(user, task, id);
 
     await this.taskRepository.softRemove(task);
     if (this.attachmentsService) {
@@ -518,19 +603,22 @@ export class TasksService {
     // But we need the actual entity to update
     const task = await this.taskRepository.findOne({
       where: { id, organizationId: user.organizationId },
-      relations: { dossier: true, assignee: true, checklistItems: true },
+      relations: {
+        dossier: true,
+        assignee: true,
+        creator: true,
+        checklistItems: true,
+      },
     });
 
-    if (!task) {
-      throw new NotFoundException(`Không tìm thấy công việc với ID "${id}"`);
+    const mutableTask = this.taskAccessPolicy.assertCanMutate(user, task, id);
+
+    mutableTask.status = TaskStatus.IN_PROGRESS;
+    if (!mutableTask.startAt) {
+      mutableTask.startAt = new Date();
     }
 
-    task.status = TaskStatus.IN_PROGRESS;
-    if (!task.startAt) {
-      task.startAt = new Date();
-    }
-
-    const savedTask = await this.taskRepository.save(task);
+    const savedTask = await this.taskRepository.save(mutableTask);
 
     await this.redisService.delByPattern(
       `skylux:tasks:v2::api:tasks:org:${user.organizationId}:*`,
@@ -556,14 +644,21 @@ export class TasksService {
       relations: {
         dossier: true,
         assignee: true,
+        creator: true,
         checklistItems: true,
         kpiTarget: true,
       },
     });
 
-    if (!task) {
-      throw new NotFoundException(`Không tìm thấy công việc với ID "${id}"`);
-    }
+    const mutableTask = this.taskAccessPolicy.assertCanMutate(user, task, id);
+    const previousStatus = mutableTask.status;
+
+    await this.assertCanSyncKpiOnTaskCompleted(
+      user,
+      previousStatus,
+      mutableTask.kpiTargetId ?? null,
+      { kpiTargetId: mutableTask.kpiTargetId, status: TaskStatus.COMPLETED },
+    );
 
     let uploadedBatch: AttachmentSummary[] = [];
     if (files && files.length > 0) {
@@ -576,22 +671,21 @@ export class TasksService {
         user.organizationId,
         user.id,
         ATTACHMENT_ENTITY_TYPES.TASK,
-        task.id,
+        mutableTask.id,
         files,
       );
     }
 
-    const previousStatus = task.status;
-    task.status = TaskStatus.COMPLETED;
-    task.completedAt = new Date();
-    task.progressPercent = 100;
+    mutableTask.status = TaskStatus.COMPLETED;
+    mutableTask.completedAt = new Date();
+    mutableTask.progressPercent = 100;
     if (dto?.comment?.trim()) {
-      task.completionNote = dto.comment.trim();
+      mutableTask.completionNote = dto.comment.trim();
     }
 
     let savedTask: Task;
     try {
-      savedTask = await this.taskRepository.save(task);
+      savedTask = await this.taskRepository.save(mutableTask);
     } catch (error) {
       if (uploadedBatch.length > 0) {
         await this.attachmentsService
@@ -601,7 +695,7 @@ export class TasksService {
           )
           .catch((rollbackErr) => {
             this.logger.warn(
-              `Failed to roll back task completion attachments for task=${task.id}: ${(rollbackErr as Error).message}`,
+              `Failed to roll back task completion attachments for task=${mutableTask.id}: ${(rollbackErr as Error).message}`,
             );
           });
       }
@@ -611,7 +705,7 @@ export class TasksService {
     await this.syncKpiOnTaskCompleted(
       user,
       previousStatus,
-      task.kpiTargetId ?? null,
+      mutableTask.kpiTargetId ?? null,
       savedTask,
       dto?.comment,
     );
@@ -638,6 +732,7 @@ export class TasksService {
     files: UploadFileOptions[],
   ): Promise<{ data: AttachmentSummary[]; meta: Record<string, unknown> }> {
     const task = await this.findTaskEntityOrThrow(user.organizationId, id);
+    this.taskAccessPolicy.assertCanMutate(user, task, id);
     if (!files || files.length === 0) {
       throw new BadRequestException('Vui lòng chọn ít nhất một tệp đính kèm');
     }
@@ -664,6 +759,7 @@ export class TasksService {
     attachmentId: string,
   ): Promise<{ data: { deleted: boolean }; meta: Record<string, unknown> }> {
     const task = await this.findTaskEntityOrThrow(user.organizationId, id);
+    this.taskAccessPolicy.assertCanMutate(user, task, id);
     if (!this.attachmentsService) {
       throw new NotFoundException('Không tìm thấy tệp đính kèm');
     }
@@ -683,6 +779,7 @@ export class TasksService {
     attachmentId: string,
   ) {
     const task = await this.findTaskEntityOrThrow(user.organizationId, id);
+    this.taskAccessPolicy.assertCanView(user, task, id);
     if (!this.attachmentsService) {
       throw new NotFoundException('Không tìm thấy tệp đính kèm');
     }
@@ -700,6 +797,7 @@ export class TasksService {
   ): Promise<Task> {
     const task = await this.taskRepository.findOne({
       where: { id, organizationId },
+      relations: { assignee: true, creator: true },
     });
     if (!task) {
       throw new NotFoundException(`Không tìm thấy công việc với ID "${id}"`);
@@ -741,18 +839,25 @@ export class TasksService {
   ): Promise<any> {
     const task = await this.taskRepository.findOne({
       where: { id, organizationId: user.organizationId },
-      relations: { dossier: true, assignee: true, checklistItems: true },
+      relations: {
+        dossier: true,
+        assignee: true,
+        creator: true,
+        checklistItems: true,
+      },
     });
 
-    if (!task) {
-      throw new NotFoundException(`Không tìm thấy công việc với ID "${id}"`);
-    }
+    const approvedTask = this.taskAccessPolicy.assertCanApproveExtension(
+      user,
+      task,
+      id,
+    );
 
     if (dto.dueDate) {
-      task.dueAt = new Date(dto.dueDate);
+      approvedTask.dueAt = new Date(dto.dueDate);
     }
 
-    const savedTask = await this.taskRepository.save(task);
+    const savedTask = await this.taskRepository.save(approvedTask);
 
     await this.redisService.delByPattern(
       `skylux:tasks:v2::api:tasks:org:${user.organizationId}:*`,
@@ -772,13 +877,10 @@ export class TasksService {
 
     const task = await this.taskRepository.findOne({
       where: { id: taskId, organizationId },
+      relations: { assignee: true, creator: true },
     });
 
-    if (!task) {
-      throw new NotFoundException(
-        `Không tìm thấy công việc với ID "${taskId}"`,
-      );
-    }
+    this.taskAccessPolicy.assertCanView(user, task, taskId);
 
     const items = await this.checklistItemRepository.find({
       where: { taskId },
@@ -806,14 +908,19 @@ export class TasksService {
 
     const task = await this.taskRepository.findOne({
       where: { id: taskId, organizationId },
-      relations: { dossier: true, assignee: true, checklistItems: true },
+      relations: {
+        dossier: true,
+        assignee: true,
+        creator: true,
+        checklistItems: true,
+      },
     });
 
-    if (!task) {
-      throw new NotFoundException(
-        `Không tìm thấy công việc với ID "${taskId}"`,
-      );
-    }
+    const mutableTask = this.taskAccessPolicy.assertCanMutate(
+      user,
+      task,
+      taskId,
+    );
 
     const newItem = this.checklistItemRepository.create({
       taskId,
@@ -822,10 +929,10 @@ export class TasksService {
       isCompleted: false,
     });
 
-    task.checklistItems.push(newItem);
-    this.recalculateTaskProgress(task);
+    mutableTask.checklistItems.push(newItem);
+    this.recalculateTaskProgress(mutableTask);
 
-    const savedTask = await this.taskRepository.save(task);
+    const savedTask = await this.taskRepository.save(mutableTask);
 
     await this.redisService.delByPattern(
       `skylux:tasks:v2::api:tasks:org:${organizationId}:*`,
@@ -850,16 +957,21 @@ export class TasksService {
 
     const task = await this.taskRepository.findOne({
       where: { id: taskId, organizationId },
-      relations: { dossier: true, assignee: true, checklistItems: true },
+      relations: {
+        dossier: true,
+        assignee: true,
+        creator: true,
+        checklistItems: true,
+      },
     });
 
-    if (!task) {
-      throw new NotFoundException(
-        `Không tìm thấy công việc với ID "${taskId}"`,
-      );
-    }
+    const mutableTask = this.taskAccessPolicy.assertCanMutate(
+      user,
+      task,
+      taskId,
+    );
 
-    const item = task.checklistItems.find((i) => i.id === itemId);
+    const item = mutableTask.checklistItems.find((i) => i.id === itemId);
     if (!item) {
       throw new NotFoundException(`Không tìm thấy việc phụ với ID "${itemId}"`);
     }
@@ -871,14 +983,41 @@ export class TasksService {
       item.completedAt = dto.isCompleted ? new Date() : undefined;
     }
 
-    const previousStatus = task.status;
-    this.recalculateTaskProgress(task);
+    const previousStatus = mutableTask.status;
+    const prevItemCompleted = item.isCompleted;
+    const prevCompletedAt = item.completedAt;
+    const prevTitle = item.title;
+    const prevSortOrder = item.sortOrder;
 
-    const savedTask = await this.taskRepository.save(task);
+    if (dto.title !== undefined) item.title = dto.title;
+    if (dto.sortOrder !== undefined) item.sortOrder = dto.sortOrder;
+    if (dto.isCompleted !== undefined) {
+      item.isCompleted = dto.isCompleted;
+      item.completedAt = dto.isCompleted ? new Date() : undefined;
+    }
+
+    this.recalculateTaskProgress(mutableTask);
+
+    try {
+      await this.assertCanSyncKpiOnTaskCompleted(
+        user,
+        previousStatus,
+        mutableTask.kpiTargetId ?? null,
+        mutableTask,
+      );
+    } catch (err) {
+      item.title = prevTitle;
+      item.sortOrder = prevSortOrder;
+      item.isCompleted = prevItemCompleted;
+      item.completedAt = prevCompletedAt;
+      throw err;
+    }
+
+    const savedTask = await this.taskRepository.save(mutableTask);
     await this.syncKpiOnTaskCompleted(
       user,
       previousStatus,
-      task.kpiTargetId ?? null,
+      mutableTask.kpiTargetId ?? null,
       savedTask,
     );
 
@@ -993,34 +1132,66 @@ export class TasksService {
     kpiTargetId: string,
     expectedAssigneeId?: string | null,
   ): Promise<void> {
+    if (!this.kpiTargetService) {
+      throw new BadRequestException(
+        'Dịch vụ kiểm tra chỉ tiêu KPI chưa sẵn sàng',
+      );
+    }
+    await this.kpiTargetService.assertTargetAssignableToUser(
+      organizationId,
+      kpiTargetId,
+      expectedAssigneeId,
+    );
+  }
+
+  private toKpiActorContext(actor: CurrentUserPayload) {
+    return {
+      userId: actor.id,
+      departmentId: actor.departmentId,
+      fullName: actor.fullName,
+      roles: actor.roles,
+      permissions: actor.permissions,
+    };
+  }
+
+  private isKpiCompletionSyncRequired(
+    previousStatus: TaskStatus,
+    previousKpiTargetId: string | null,
+    nextTask: { kpiTargetId?: string | null; status: TaskStatus },
+  ): nextTask is { kpiTargetId: string; status: TaskStatus.COMPLETED } {
+    if (!nextTask.kpiTargetId || nextTask.status !== TaskStatus.COMPLETED) {
+      return false;
+    }
+    const transitionedToCompleted = previousStatus !== TaskStatus.COMPLETED;
+    const newlyLinkedToCompletedTask =
+      previousStatus === TaskStatus.COMPLETED &&
+      previousKpiTargetId !== nextTask.kpiTargetId;
+    return transitionedToCompleted || newlyLinkedToCompletedTask;
+  }
+
+  private async assertCanSyncKpiOnTaskCompleted(
+    actor: CurrentUserPayload,
+    previousStatus: TaskStatus,
+    previousKpiTargetId: string | null,
+    nextTask: { kpiTargetId?: string | null; status: TaskStatus },
+  ): Promise<void> {
     if (
-      this.kpisService &&
-      typeof this.kpisService.assertTargetAssignableToUser === 'function'
+      !this.kpiTargetService ||
+      typeof this.kpiTargetService.assertActorCanRecordTaskLinkedCompletion !==
+        'function' ||
+      !this.isKpiCompletionSyncRequired(
+        previousStatus,
+        previousKpiTargetId,
+        nextTask,
+      )
     ) {
-      await this.kpisService.assertTargetAssignableToUser(
-        organizationId,
-        kpiTargetId,
-        expectedAssigneeId,
-      );
       return;
     }
-    if (!this.kpiTargetRepository) {
-      return;
-    }
-    const target = await this.kpiTargetRepository.findOne({
-      where: { id: kpiTargetId, organizationId },
-      select: { id: true, userId: true },
-    });
-    if (!target) {
-      throw new BadRequestException(
-        'Chỉ tiêu KPI liên kết không tồn tại hoặc không thuộc tổ chức',
-      );
-    }
-    if (!expectedAssigneeId || target.userId !== expectedAssigneeId) {
-      throw new BadRequestException(
-        'Chỉ tiêu KPI liên kết phải thuộc về nhân sự phụ trách công việc',
-      );
-    }
+    await this.kpiTargetService.assertActorCanRecordTaskLinkedCompletion(
+      actor.organizationId,
+      nextTask.kpiTargetId,
+      this.toKpiActorContext(actor),
+    );
   }
 
   private async syncKpiOnTaskCompleted(
@@ -1032,16 +1203,12 @@ export class TasksService {
   ): Promise<void> {
     if (
       !this.kpisService ||
-      !savedTask.kpiTargetId ||
-      savedTask.status !== TaskStatus.COMPLETED
+      !this.isKpiCompletionSyncRequired(
+        previousStatus,
+        previousKpiTargetId,
+        savedTask,
+      )
     ) {
-      return;
-    }
-    const transitionedToCompleted = previousStatus !== TaskStatus.COMPLETED;
-    const newlyLinkedToCompletedTask =
-      previousStatus === TaskStatus.COMPLETED &&
-      previousKpiTargetId !== savedTask.kpiTargetId;
-    if (!transitionedToCompleted && !newlyLinkedToCompletedTask) {
       return;
     }
 
@@ -1049,12 +1216,7 @@ export class TasksService {
       await this.kpisService.recordTaskLinkedCompletion(
         actor.organizationId,
         savedTask.kpiTargetId,
-        {
-          userId: actor.id,
-          fullName: actor.fullName,
-          roles: actor.roles,
-          permissions: actor.permissions,
-        },
+        this.toKpiActorContext(actor),
         {
           taskId: savedTask.id,
           taskTitle: savedTask.title,
@@ -1062,6 +1224,9 @@ export class TasksService {
         },
       );
     } catch (error: unknown) {
+      if (error instanceof ForbiddenException) {
+        throw error;
+      }
       const reason = error instanceof Error ? error.message : String(error);
       this.logger.warn(
         `Không thể đồng bộ KPI ${savedTask.kpiTargetId} từ công việc ${savedTask.id}: ${reason}`,

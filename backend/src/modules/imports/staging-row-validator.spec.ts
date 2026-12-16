@@ -114,4 +114,27 @@ describe('staging-row-validator (contact policy parity & warning lifecycle)', ()
     expect(alignedResult.normalizedData?.customerStatus).toBe('EXISTING');
     expect(alignedResult.normalizedData?.customerId).toBe('cust-alpha');
   });
+
+  it('neutralizes formula-injection prefixes (=, +, -, @, tab, CR) during synchronous staging edits', () => {
+    const formulaResult = normalizeAndValidateStagingRowSync({
+      incomingRawData: {
+        __importFormat: CUSTOMER_BUDGET_FORMAT,
+        'Mã hồ sơ': '@HYPERLINK("http://evil")',
+        'Tên hồ sơ': '=cmd|/c calc!A1',
+        'Tên khách hàng': '+SUM(1,2)',
+        'Tuyến đường': '\t-1+1',
+        'Số điện thoại': '\r=1+1',
+        Email: '-bad@invalid',
+        'Ngày bắt đầu': '2026-12-10',
+      },
+      existingNormalizedData: {},
+    });
+
+    expect(formulaResult.normalizedData?.code).toBe('\'@HYPERLINK("http://evil")');
+    expect(formulaResult.normalizedData?.name).toBe("'=cmd|/c calc!A1");
+    expect(formulaResult.normalizedData?.customerName).toBe("'+SUM(1,2)");
+    expect(formulaResult.normalizedData?.route).toBe("'\t-1+1");
+    expect(formulaResult.normalizedData?.phone).toBe("'\r=1+1");
+    expect(formulaResult.normalizedData?.email).toBe("'-bad@invalid");
+  });
 });

@@ -18,6 +18,9 @@ import { Payment } from './entities/payment.entity';
 import { Estimate } from '../estimates/entities/estimate.entity';
 import { Customer } from '../customers/entities/customer.entity';
 import { User } from '../users/entities/user.entity';
+import { BusinessLine } from '../master-data/entities/business-line.entity';
+import { MarketType } from '../master-data/entities/market-type.entity';
+import { CustomerAccessPolicyService } from '../customers/customer-access-policy.service';
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { QueryDossierDto } from './dto/query-dossier.dto';
 import { CreateDossierDto } from './dto/create-dossier.dto';
@@ -43,7 +46,7 @@ describe('DossiersService', () => {
   const mockUserPayload = {
     id: 'user-uuid',
     organizationId: 'org-uuid',
-    permissions: ['dossier.view.all', 'dossier.create', 'dossier.update'],
+    permissions: ['dossier.view.all', 'dossier.create', 'dossier.update', 'customer.view'],
     roles: [],
   } as unknown as CurrentUserPayload;
 
@@ -85,6 +88,18 @@ describe('DossiersService', () => {
     find: jest.fn().mockResolvedValue([]),
   };
 
+  const mockBusinessLineRepository = {
+    findOne: jest.fn().mockResolvedValue({ id: 'bl-uuid', status: 'ACTIVE' }),
+  };
+
+  const mockMarketTypeRepository = {
+    findOne: jest.fn().mockResolvedValue({ id: 'mt-uuid', status: 'ACTIVE' }),
+  };
+
+  const mockUserRepository = {
+    find: jest.fn().mockResolvedValue([{ id: mockUserPayload.id }]),
+  };
+
   const mockEntityManager = {
     find: jest.fn(),
     findOne: jest.fn(),
@@ -93,7 +108,15 @@ describe('DossiersService', () => {
     delete: jest.fn().mockResolvedValue({ affected: 1 }),
     update: jest.fn().mockResolvedValue({ affected: 1 }),
     createQueryBuilder: jest.fn(() => mockQueryBuilder),
-    getRepository: jest.fn(() => mockDossierRepository),
+    getRepository: jest.fn((entity: any) => {
+      if (entity === Customer) return mockCustomerRepository;
+      if (entity === User) return mockUserRepository;
+      if (entity === Payment) return mockPaymentRepository;
+      if (entity === AuditLog) return mockAuditLogRepository;
+      if (entity === BusinessLine) return mockBusinessLineRepository;
+      if (entity === MarketType) return mockMarketTypeRepository;
+      return mockDossierRepository;
+    }),
   };
 
   const mockDataSource = {
@@ -101,6 +124,8 @@ describe('DossiersService', () => {
     getRepository: jest.fn((entity: any) => {
       if (entity === Payment) return mockPaymentRepository;
       if (entity === AuditLog) return mockAuditLogRepository;
+      if (entity === BusinessLine) return mockBusinessLineRepository;
+      if (entity === MarketType) return mockMarketTypeRepository;
       return mockDossierRepository;
     }),
   };
@@ -113,8 +138,18 @@ describe('DossiersService', () => {
     mockCustomerRepository.findOne.mockResolvedValue({
       id: 'cust-uuid',
       organizationId: 'org-uuid',
+      assignedSalesId: 'user-uuid',
+    });
+    mockBusinessLineRepository.findOne.mockResolvedValue({
+      id: 'bl-uuid',
+      status: 'ACTIVE',
+    });
+    mockMarketTypeRepository.findOne.mockResolvedValue({
+      id: 'mt-uuid',
+      status: 'ACTIVE',
     });
     mockPaymentRepository.find.mockResolvedValue([]);
+    mockQueryBuilder.getOne.mockReset();
     mockQueryBuilder.getOne.mockImplementation(async () =>
       mockDossierRepository.findOne(),
     );
@@ -125,6 +160,7 @@ describe('DossiersService', () => {
       providers: [
         DossiersService,
         DossierAccessPolicyService,
+        CustomerAccessPolicyService,
         {
           provide: getRepositoryToken(Dossier),
           useValue: mockDossierRepository,
@@ -143,9 +179,7 @@ describe('DossiersService', () => {
         },
         {
           provide: getRepositoryToken(User),
-          useValue: {
-            find: jest.fn().mockResolvedValue([{ id: mockUserPayload.id }]),
-          },
+          useValue: mockUserRepository,
         },
         {
           provide: AuditLogsService,
@@ -488,6 +522,54 @@ describe('DossiersService', () => {
         where: { id: 'cross-org-customer-id', organizationId: 'org-uuid' },
       });
     });
+
+    it('rejects create when Sales assigns another rep private customer outside CustomerAccessPolicy scope', async () => {
+      const salesUser = {
+        ...mockUserPayload,
+        id: 'sales-a',
+        roles: ['SALES'],
+        permissions: ['dossier.create', 'customer.view'],
+      } as unknown as CurrentUserPayload;
+      repository.findOne.mockResolvedValue(null);
+      mockCustomerRepository.findOne.mockResolvedValueOnce({
+        id: 'private-cust-b',
+        organizationId: 'org-uuid',
+        assignedSalesId: 'sales-b',
+      });
+
+      await expect(
+        service.create(salesUser, {
+          code: 'HS-PRIV',
+          name: 'Private Cust Dossier',
+          customerId: 'private-cust-b',
+        }),
+      ).rejects.toThrow();
+      expect(repository.save).not.toHaveBeenCalled();
+    });
+
+    it('rejects create when businessLineId or marketTypeId is invalid or inactive', async () => {
+      repository.findOne.mockResolvedValue(null);
+      mockBusinessLineRepository.findOne.mockResolvedValueOnce(null);
+
+      await expect(
+        service.create(mockUserPayload, {
+          code: 'HS-BAD-BL',
+          name: 'Invalid BL',
+          customerId: 'cust-uuid',
+          businessLineId: 'non-existent-bl',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      mockMarketTypeRepository.findOne.mockResolvedValueOnce(null);
+      await expect(
+        service.create(mockUserPayload, {
+          code: 'HS-BAD-MT',
+          name: 'Invalid MT',
+          customerId: 'cust-uuid',
+          marketTypeId: 'non-existent-mt',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
   });
 
   describe('update', () => {
@@ -592,7 +674,12 @@ describe('DossiersService', () => {
       ).rejects.toThrow(ConflictException);
     });
 
-    it('sets revenueRecognitionDate automatically when adding schedule dates to an unscheduled COMPLETED dossier', async () => {
+    it('allows CEO override to set revenueRecognitionDate automatically on an unscheduled COMPLETED dossier', async () => {
+      const ceoUser = {
+        ...mockUserPayload,
+        roles: ['CEO_ADMIN'],
+        permissions: ['*'],
+      } as unknown as CurrentUserPayload;
       const completedNoDates = {
         ...mockDossier,
         status: DossierStatus.COMPLETED,
@@ -607,7 +694,7 @@ describe('DossiersService', () => {
         Promise.resolve(entity as any),
       );
 
-      const result = await service.update(mockUserPayload, 'dossier-uuid', {
+      const result = await service.update(ceoUser, 'dossier-uuid', {
         startDate: '2026-12-02',
         endDate: '2026-12-15',
       });
@@ -617,7 +704,12 @@ describe('DossiersService', () => {
       expect(result.revenueRecognitionDate).toBe('2026-12-15');
     });
 
-    it('syncs revenueRecognitionDate when schedule changes unless a custom override was set', async () => {
+    it('allows CEO override to sync revenueRecognitionDate when schedule changes unless custom override was set', async () => {
+      const ceoUser = {
+        ...mockUserPayload,
+        roles: ['CEO_ADMIN'],
+        permissions: ['*'],
+      } as unknown as CurrentUserPayload;
       const dossierWithDefaultRecog = {
         ...mockDossier,
         status: DossierStatus.COMPLETED,
@@ -632,7 +724,7 @@ describe('DossiersService', () => {
         Promise.resolve(entity as any),
       );
 
-      const synced = await service.update(mockUserPayload, 'dossier-uuid', {
+      const synced = await service.update(ceoUser, 'dossier-uuid', {
         startDate: '2026-12-10',
         endDate: '2026-12-20',
       });
@@ -649,14 +741,114 @@ describe('DossiersService', () => {
       repository.findOne.mockResolvedValue(dossierWithCustomRecog);
       mockQueryBuilder.getOne.mockResolvedValueOnce({ ...dossierWithCustomRecog });
 
-      const preserved = await service.update(mockUserPayload, 'dossier-uuid', {
+      const preserved = await service.update(ceoUser, 'dossier-uuid', {
         startDate: '2026-12-10',
         endDate: '2026-12-20',
       });
       expect(preserved.revenueRecognitionDate).toBe('2026-12-31');
     });
 
+    it.each(['APPROVED', 'COMPLETED'])(
+      'forbids non-CEO from mutating sensitive fields on post-review %s dossier',
+      async (postReviewStatus) => {
+        const postReviewDossier = {
+          ...mockDossier,
+          status: postReviewStatus as DossierStatus,
+          customerId: 'cust-uuid',
+          salesUserId: 'user-uuid',
+          operatorUserId: 'op-uuid',
+          startDate: '2026-12-01',
+          endDate: '2026-12-05',
+          revenueRecognitionDate: '2026-12-05',
+        } as unknown as Dossier;
+
+        repository.findOne.mockResolvedValue(postReviewDossier);
+        mockQueryBuilder.getOne.mockResolvedValue({ ...postReviewDossier });
+
+        await expect(
+          service.update(mockUserPayload, 'dossier-uuid', {
+            revenueRecognitionDate: '2026-11-01',
+          }),
+        ).rejects.toThrow(ForbiddenException);
+
+        await expect(
+          service.update(mockUserPayload, 'dossier-uuid', {
+            startDate: '2026-12-03',
+          }),
+        ).rejects.toThrow(ForbiddenException);
+
+        await expect(
+          service.update(mockUserPayload, 'dossier-uuid', {
+            customerId: 'cust-2',
+          }),
+        ).rejects.toThrow(ForbiddenException);
+
+        // Non-CEO with DIRECTOR / ADMIN / dossier.manage.all must NOT bypass CEO post-review lock
+        await expect(
+          service.update(
+            {
+              ...mockUserPayload,
+              id: 'director-user',
+              roles: ['DIRECTOR'],
+              permissions: ['dossier.manage.all'],
+            },
+            'dossier-uuid',
+            { revenueRecognitionDate: '2026-11-01' },
+          ),
+        ).rejects.toThrow(ForbiddenException);
+      },
+    );
+
+    it('normalizes Date instances cleanly in hasDateFieldChanged on post-review dossiers', async () => {
+      const postReviewWithDateInstances = {
+        ...mockDossier,
+        status: DossierStatus.APPROVED,
+        customerId: 'cust-uuid',
+        salesUserId: 'user-uuid',
+        operatorUserId: 'op-uuid',
+        startDate: new Date('2026-12-01T00:00:00.000Z'),
+        endDate: new Date('2026-12-05T00:00:00.000Z'),
+        revenueRecognitionDate: new Date('2026-12-05T00:00:00.000Z'),
+      } as unknown as Dossier;
+
+      repository.findOne.mockResolvedValue(postReviewWithDateInstances);
+      mockQueryBuilder.getOne.mockResolvedValueOnce({
+        ...postReviewWithDateInstances,
+      });
+      repository.save.mockImplementation((entity) =>
+        Promise.resolve(entity as any),
+      );
+
+      // Re-sending identical ISO date strings while editing non-sensitive name must succeed
+      const unchangedResult = await service.update(
+        mockUserPayload,
+        'dossier-uuid',
+        {
+          name: 'Updated note only',
+          startDate: '2026-12-01',
+          endDate: '2026-12-05',
+          revenueRecognitionDate: '2026-12-05',
+        },
+      );
+      expect(unchangedResult.name).toBe('Updated note only');
+
+      // Changing date compared against Date instance must reject for non-CEO
+      mockQueryBuilder.getOne.mockResolvedValueOnce({
+        ...postReviewWithDateInstances,
+      });
+      await expect(
+        service.update(mockUserPayload, 'dossier-uuid', {
+          startDate: '2026-12-02',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
     it('rejects schedule update when endDate is earlier than startDate or dossier is LOCKED', async () => {
+      const ceoUser = {
+        ...mockUserPayload,
+        roles: ['CEO_ADMIN'],
+        permissions: ['*'],
+      } as unknown as CurrentUserPayload;
       const activeDossier = {
         ...mockDossier,
         status: DossierStatus.COMPLETED,
@@ -665,7 +857,7 @@ describe('DossiersService', () => {
       mockQueryBuilder.getOne.mockResolvedValueOnce({ ...activeDossier });
 
       await expect(
-        service.update(mockUserPayload, 'dossier-uuid', {
+        service.update(ceoUser, 'dossier-uuid', {
           startDate: '2026-12-15',
           endDate: '2026-12-02',
         }),

@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsNumber, IsOptional, Min } from 'class-validator';
+import { IsBoolean, IsNumber, IsOptional, Max, Min } from 'class-validator';
+import { MAX_KPI_NUMERIC_VALUE } from '../kpi-bounds.constants';
 
 export class UpdateManualKpiActualDto {
   @ApiPropertyOptional({
@@ -10,6 +11,9 @@ export class UpdateManualKpiActualDto {
   @Type(() => Number)
   @IsNumber()
   @Min(0)
+  @Max(MAX_KPI_NUMERIC_VALUE, {
+    message: `Giá trị thực tế không được vượt quá ${MAX_KPI_NUMERIC_VALUE}`,
+  })
   actualValue?: number;
 
   @ApiPropertyOptional({
@@ -19,6 +23,9 @@ export class UpdateManualKpiActualDto {
   @Type(() => Number)
   @IsNumber()
   @Min(0.01)
+  @Max(MAX_KPI_NUMERIC_VALUE, {
+    message: `Giá trị cộng thêm không được vượt quá ${MAX_KPI_NUMERIC_VALUE}`,
+  })
   incrementBy?: number;
 }
 

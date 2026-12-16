@@ -2,6 +2,10 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { KpisService } from './kpis.service';
 import { KpisController } from './kpis.controller';
+import { KpiCatalogService } from './services/kpi-catalog.service';
+import { KpiTargetService } from './services/kpi-target.service';
+import { KpiEvaluationService } from './services/kpi-evaluation.service';
+import { KpiEvidenceService } from './services/kpi-evidence.service';
 import { KpiTarget } from './entities/kpi-target.entity';
 import { KpiResult } from './entities/kpi-result.entity';
 import { KpiMetricDefinition } from './entities/kpi-metric-definition.entity';
@@ -37,7 +41,20 @@ import { AttachmentsModule } from '../attachments/attachments.module';
     AttachmentsModule,
   ],
   controllers: [KpisController],
-  providers: [KpisService],
-  exports: [KpisService, TypeOrmModule],
+  providers: [
+    KpiCatalogService,
+    KpiTargetService,
+    KpiEvaluationService,
+    KpiEvidenceService,
+    KpisService,
+  ],
+  exports: [
+    KpisService,
+    KpiCatalogService,
+    KpiTargetService,
+    KpiEvaluationService,
+    KpiEvidenceService,
+    TypeOrmModule,
+  ],
 })
 export class KpisModule {}

@@ -27,6 +27,8 @@ import { CurrentUserPayload } from '../../common/decorators/current-user.decorat
 import { PaginatedResponse } from '../../common/interfaces/api-response.interface';
 import { DossierStatus, EstimateStatus } from '../../common/enums';
 import { FinancialReadModelService } from '../financials/financial-read-model.service';
+import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
+import { hasPermission } from '../../common/utils/permission.util';
 import {
   LATEST_APPROVED_ESTIMATE_SUBQUERY,
   VALUED_COST_NET_SQL,
@@ -59,6 +61,8 @@ export class SuppliersService {
     @Optional()
     @InjectRepository(User)
     private readonly userRepository?: Repository<User>,
+    @Optional()
+    private readonly dossierAccessPolicy?: DossierAccessPolicyService,
   ) {
     this.supplierRepository = createTenantScopedRepository(supplierRepository);
     this.estimateCostLineRepository = createTenantScopedRepository(
@@ -513,6 +517,7 @@ export class SuppliersService {
     updateSupplierDto: UpdateSupplierDto,
   ): Promise<Supplier> {
     const supplier = await this.findOne(user, id);
+    this.assertCanMutateSupplier(user, supplier);
     const {
       code,
       supplierTypeId,
@@ -603,6 +608,7 @@ export class SuppliersService {
 
   async remove(user: CurrentUserPayload, id: string): Promise<void> {
     const supplier = await this.findOne(user, id);
+    this.assertCanMutateSupplier(user, supplier);
     const organizationId = user.organizationId;
 
     // Check if supplier is used in any estimate cost lines
@@ -682,7 +688,12 @@ export class SuppliersService {
       );
     }
 
-    // 1. Base query for distinct dossiers count
+    // 1. Base query for distinct dossiers count (scoped by caller dossier visibility)
+    if (!this.dossierAccessPolicy) {
+      throw new ForbiddenException(
+        'DossierAccessPolicyService is required for supplier dossier visibility',
+      );
+    }
     const countQb = this.applySupplierDossierFilters(
       this.estimateCostLineRepository
         .createQueryBuilder('line')
@@ -692,6 +703,7 @@ export class SuppliersService {
       organizationId,
       queryDto,
     );
+    this.dossierAccessPolicy.applyVisibilityScope(countQb, 'dossier', user);
 
     const countRaw = await countQb
       .select('COUNT(DISTINCT dossier.id)', 'count')
@@ -699,7 +711,7 @@ export class SuppliersService {
     const total = Number(countRaw?.count || 0);
     const totalPages = Math.ceil(total / limit) || 1;
 
-    // 2. Query aggregated dossier history items
+    // 2. Query aggregated dossier history items (scoped by caller dossier visibility)
     const dataQb = this.applySupplierDossierFilters(
       this.estimateCostLineRepository
         .createQueryBuilder('line')
@@ -711,6 +723,10 @@ export class SuppliersService {
       organizationId,
       queryDto,
     );
+    this.dossierAccessPolicy.applyVisibilityScope(dataQb, 'dossier', user, {
+      salesUserAlias: 'salesUser',
+      operatorUserAlias: 'operatorUser',
+    });
 
     const rows = await dataQb
       .select('dossier.id', 'dossierId')
@@ -783,13 +799,40 @@ export class SuppliersService {
   }
 
   private canAssignSupplierSales(user: CurrentUserPayload): boolean {
+    const permissions = user.permissions || [];
     return Boolean(
       user.roles?.some((role) => ['SUPER_ADMIN', 'CEO_ADMIN'].includes(role)) ||
-      user.permissions?.includes('*') ||
-      (user.permissions?.includes('kpi.manage') &&
-        (user.permissions?.includes('kpi.view.all') ||
-          user.permissions?.includes('kpi.view.team'))),
+        hasPermission(permissions, '*') ||
+        (hasPermission(permissions, 'kpi.manage') &&
+          (hasPermission(permissions, 'kpi.view.all') ||
+            hasPermission(permissions, 'kpi.view.team'))),
     );
+  }
+
+  private isSupplierManager(user: CurrentUserPayload): boolean {
+    const permissions = user.permissions || [];
+    return Boolean(
+      this.canAssignSupplierSales(user) ||
+        user.roles?.some((role) =>
+          ['DIRECTOR', 'ADMIN', 'OPERATOR'].includes(role),
+        ) ||
+        hasPermission(permissions, 'supplier.manage.all') ||
+        hasPermission(permissions, 'dossier.manage.all'),
+    );
+  }
+
+  private assertCanMutateSupplier(
+    user: CurrentUserPayload,
+    supplier: Supplier,
+  ): void {
+    if (this.isSupplierManager(user)) {
+      return;
+    }
+    if (supplier.assignedSalesId !== user.id) {
+      throw new ForbiddenException(
+        'Bạn chỉ được chỉnh sửa hoặc xóa đối tác do mình phụ trách',
+      );
+    }
   }
 
   private async assertAssignedSalesInOrganization(

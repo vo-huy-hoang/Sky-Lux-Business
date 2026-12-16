@@ -16,6 +16,7 @@ import { EstimateRevenueLine } from '../estimates/entities/estimate-revenue-line
 import { Dossier } from '../dossiers/entities/dossier.entity';
 import { User } from '../users/entities/user.entity';
 import { FinancialReadModelService } from '../financials/financial-read-model.service';
+import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { QuerySupplierDto } from './dto/query-supplier.dto';
 import { CreateSupplierDto } from './dto/create-supplier.dto';
@@ -31,8 +32,8 @@ describe('SuppliersService', () => {
   const mockUserPayload = {
     id: 'user-uuid',
     organizationId: 'org-uuid',
-    permissions: ['supplier.manage'],
-    roles: [],
+    permissions: ['supplier.manage', 'dossier.view.all'],
+    roles: ['OPERATOR'],
   } as unknown as CurrentUserPayload;
 
   const mockSupplier = {
@@ -123,6 +124,7 @@ describe('SuppliersService', () => {
       providers: [
         SuppliersService,
         FinancialReadModelService,
+        DossierAccessPolicyService,
         {
           provide: getRepositoryToken(Estimate),
           useValue: { createQueryBuilder: jest.fn() },
@@ -705,6 +707,82 @@ describe('SuppliersService', () => {
         suppliers: [{ code: 'TA-B1', name: 'Batch TA' }],
       });
       expect(batch.items[0].assignedSalesId).toBe('sales-user-1');
+    });
+
+    it('blocks SALES from updating or removing colleague or unassigned suppliers while allowing own assignedSalesId writes', async () => {
+      const colleagueSupplier = {
+        ...mockSupplier,
+        id: 'sup-colleague',
+        assignedSalesId: 'other-sales-uuid',
+      } as Supplier;
+      const unassignedSupplier = {
+        ...mockSupplier,
+        id: 'sup-unassigned',
+        assignedSalesId: null,
+      } as Supplier;
+      const ownSupplier = {
+        ...mockSupplier,
+        id: 'sup-own',
+        assignedSalesId: 'sales-user-1',
+      } as Supplier;
+
+      supplierRepository.findOne.mockResolvedValueOnce(colleagueSupplier);
+      await expect(
+        service.update(salesUser, 'sup-colleague', { name: 'Hijack Name' }),
+      ).rejects.toThrow(ForbiddenException);
+
+      supplierRepository.findOne.mockResolvedValueOnce(unassignedSupplier);
+      await expect(
+        service.update(salesUser, 'sup-unassigned', { name: 'Hijack Unassigned' }),
+      ).rejects.toThrow(ForbiddenException);
+
+      supplierRepository.findOne.mockResolvedValueOnce(colleagueSupplier);
+      await expect(
+        service.remove(salesUser, 'sup-colleague'),
+      ).rejects.toThrow(ForbiddenException);
+      supplierRepository.findOne.mockResolvedValueOnce(unassignedSupplier);
+      await expect(
+        service.remove(salesUser, 'sup-unassigned'),
+      ).rejects.toThrow(ForbiddenException);
+      expect(supplierRepository.softRemove).not.toHaveBeenCalled();
+
+      // Own supplier succeeds
+      supplierRepository.findOne
+        .mockResolvedValueOnce(ownSupplier)
+        .mockResolvedValueOnce({ ...ownSupplier, name: 'Updated Own TA' });
+      supplierRepository.save.mockResolvedValueOnce({
+        ...ownSupplier,
+        name: 'Updated Own TA',
+      });
+      const updated = await service.update(salesUser, 'sup-own', {
+        name: 'Updated Own TA',
+      });
+      expect(updated.name).toBe('Updated Own TA');
+    });
+
+    it('applies dossier visibility scoping on getSupplierDossierHistory for SALES callers', async () => {
+      supplierRepository.findOne.mockResolvedValueOnce(mockSupplier);
+      mockCostLineQB.getRawOne.mockResolvedValueOnce({ count: '0' });
+      mockCostLineQB.getRawMany.mockResolvedValueOnce([]);
+
+      const scopedSales = {
+        id: 'sales-user-1',
+        organizationId: 'org-uuid',
+        roles: ['SALES'],
+        permissions: ['supplier.manage', 'dossier.view.own'],
+      } as unknown as CurrentUserPayload;
+
+      await service.getSupplierDossierHistory(scopedSales, 'sup-uuid', {
+        page: 1,
+        limit: 10,
+      });
+
+      const whereCalls = mockCostLineQB.andWhere.mock.calls.map((c) => c[0]);
+      expect(
+        whereCalls.some((sql) =>
+          String(sql).includes('dossier.salesUserId = :userId'),
+        ),
+      ).toBe(true);
     });
   });
 });

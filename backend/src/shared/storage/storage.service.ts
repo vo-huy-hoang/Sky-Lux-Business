@@ -8,9 +8,13 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import {
+  sanitizeFileName,
+  sanitizeLeafFilename,
+} from '../../common/utils/filename.util';
 import { derivePurposeSecret } from '../../common/utils/jwt-purpose.util';
 import {
   SAFE_RASTER_IMAGE_EXTENSIONS,
@@ -32,6 +36,21 @@ export interface UploadResult {
   objectKey: string;
   fileSize: number;
   publicUrl?: string;
+}
+
+export interface StoreValidatedUploadParams {
+  file: UploadFileOptions;
+  policy: UploadPolicy;
+  keyPrefix: string;
+  filenameSuffix?: string;
+  fallbackBaseName?: string;
+}
+
+export interface StoredValidatedUploadResult extends UploadResult {
+  originalName: string;
+  extension: string;
+  mimeType: string;
+  isRasterImage: boolean;
 }
 
 export interface VerifiedFileDownloadToken {
@@ -137,6 +156,60 @@ export class StorageService {
     return validateUploadFile(file, policy);
   }
 
+  private buildSafeOriginalName(
+    rawName: string | undefined,
+    fallbackBaseName: string | undefined,
+    extension: string,
+  ): string {
+    const leaf = sanitizeLeafFilename(rawName, '');
+    const safeCandidate =
+      !leaf || leaf === '.' || leaf === '..' ? '' : leaf;
+    const baseFallback = `${fallbackBaseName || 'file'}${extension}`;
+    const candidate = safeCandidate || baseFallback;
+    if (candidate.length <= 255) {
+      return candidate;
+    }
+
+    const ext = path.posix.extname(candidate) || extension;
+    const maxBaseLength = Math.max(1, 255 - ext.length);
+    const base = candidate.slice(0, candidate.length - ext.length).slice(0, maxBaseLength);
+    return `${base}${ext}`.slice(0, 255);
+  }
+
+  /**
+   * Deep upload seam: validates magic bytes & policy size limits, sanitizes filename,
+   * constructs tenant-safe UUID objectKey under `keyPrefix`, and persists the payload.
+   */
+  async storeValidatedUpload(
+    params: StoreValidatedUploadParams,
+  ): Promise<StoredValidatedUploadResult> {
+    const validated = this.validateUpload(params.file, params.policy);
+    const originalName = this.buildSafeOriginalName(
+      params.file.originalname,
+      params.fallbackBaseName,
+      validated.extension,
+    );
+    const suffix = params.filenameSuffix ? String(params.filenameSuffix) : '';
+    const objectKey = sanitizeObjectKey(
+      `${params.keyPrefix}/${randomUUID()}${suffix}${validated.extension}`,
+    );
+
+    const uploaded = await this.persistValidatedObject(
+      params.file.buffer,
+      objectKey,
+      validated.mimeType,
+      originalName,
+    );
+
+    return {
+      ...uploaded,
+      originalName,
+      extension: validated.extension,
+      mimeType: validated.mimeType,
+      isRasterImage: validated.isRasterImage,
+    };
+  }
+
   async uploadFile(
     file: UploadFileOptions,
     objectKey: string,
@@ -144,10 +217,29 @@ export class StorageService {
   ): Promise<UploadResult> {
     const safeKey = sanitizeObjectKey(objectKey);
     const validated = this.validateUpload(file, policy);
-    const fileSize = file.size ?? file.buffer.length;
+    const originalName = this.buildSafeOriginalName(
+      file.originalname,
+      'file',
+      validated.extension,
+    );
+    return this.persistValidatedObject(
+      file.buffer,
+      safeKey,
+      validated.mimeType,
+      originalName,
+    );
+  }
+
+  private async persistValidatedObject(
+    buffer: Buffer,
+    safeKey: string,
+    mimeType: string,
+    originalName: string,
+  ): Promise<UploadResult> {
+    const fileSize = buffer.length;
 
     if (this.cloudinaryEnabled) {
-      const resourceType = this.resourceTypeFromMimeType(validated.mimeType);
+      const resourceType = this.resourceTypeFromMimeType(mimeType);
       const publicId = this.toPublicId(safeKey, resourceType);
       const timestamp = Math.floor(Date.now() / 1000);
       const params: Record<string, string | number> = {
@@ -163,8 +255,8 @@ export class StorageService {
       const formData = new FormData();
       formData.append(
         'file',
-        new Blob([new Uint8Array(file.buffer)], { type: validated.mimeType }),
-        file.originalname,
+        new Blob([new Uint8Array(buffer)], { type: mimeType }),
+        originalName,
       );
       for (const [key, value] of Object.entries(params)) {
         formData.append(key, String(value));
@@ -191,7 +283,7 @@ export class StorageService {
 
     const fullPath = this.resolveSafeLocalPath(safeKey);
     fs.mkdirSync(path.dirname(fullPath), { recursive: true });
-    await fs.promises.writeFile(fullPath, file.buffer);
+    await fs.promises.writeFile(fullPath, buffer);
     return { objectKey: safeKey, fileSize };
   }
 

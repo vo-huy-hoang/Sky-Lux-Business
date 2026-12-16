@@ -6,7 +6,11 @@ import {
   ApiBearerAuth,
 } from '@nestjs/swagger';
 import { DashboardsService } from './dashboards.service';
-import { QueryDashboardDto } from './dto/query-dashboard.dto';
+import {
+  QueryCeoMonthlyTrendDto,
+  QueryDashboardDto,
+  QueryOperatorMonthlyTrendDto,
+} from './dto/query-dashboard.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 
@@ -78,11 +82,11 @@ export class DashboardsController {
   })
   getOperatorMonthlyTrend(
     @CurrentUser('organizationId') organizationId: string,
-    @Query('months') months?: number,
+    @Query() query: QueryOperatorMonthlyTrendDto,
   ) {
     return this.dashboardsService.getOperatorMonthlyTrend(
       organizationId,
-      months ? Number(months) : 6,
+      query?.months ?? 6,
     );
   }
 
@@ -98,13 +102,12 @@ export class DashboardsController {
   })
   getCeoMonthlyTrend(
     @CurrentUser('organizationId') organizationId: string,
-    @Query('year') year?: number,
-    @Query('allTime') allTime?: string,
+    @Query() query: QueryCeoMonthlyTrendDto,
   ) {
     return this.dashboardsService.getCeoMonthlyTrend(
       organizationId,
-      year ? Number(year) : new Date().getFullYear(),
-      allTime === 'true',
+      query?.year ?? new Date().getFullYear(),
+      Boolean(query?.allTime),
     );
   }
 

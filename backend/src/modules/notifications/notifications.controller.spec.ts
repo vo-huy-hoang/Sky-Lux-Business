@@ -122,6 +122,7 @@ describe('NotificationsController', () => {
   describe('POST /notifications HTTP role matrix (Ticket 01)', () => {
     const createTestAppWithRoles = async (
       roles: string[],
+      isSystem = false,
     ): Promise<INestApplication> => {
       const moduleRef: TestingModule = await Test.createTestingModule({
         controllers: [NotificationsController],
@@ -140,6 +141,7 @@ describe('NotificationsController', () => {
         req.user = {
           ...mockUser,
           roles,
+          isSystem,
         };
         next();
       });
@@ -166,7 +168,7 @@ describe('NotificationsController', () => {
     it.each(['CEO_ADMIN', 'SUPER_ADMIN'])(
       'allows %s on POST /notifications',
       async (role) => {
-        const app = await createTestAppWithRoles([role]);
+        const app = await createTestAppWithRoles([role], role === 'SUPER_ADMIN');
         try {
           const res = await request(app.getHttpServer())
             .post('/notifications')
@@ -179,6 +181,19 @@ describe('NotificationsController', () => {
         }
       },
     );
+
+    it('returns 403 Forbidden for unverified SUPER_ADMIN (isSystem=false) on POST /notifications', async () => {
+      const app = await createTestAppWithRoles(['SUPER_ADMIN'], false);
+      try {
+        await request(app.getHttpServer())
+          .post('/notifications')
+          .send({ userId: 'user-2', title: 'Spoofed Notice', content: 'Invalid' })
+          .expect(403);
+        expect(mockService.create).not.toHaveBeenCalled();
+      } finally {
+        await app.close();
+      }
+    });
   });
 
   it('markAllAsRead should call service.markAllAsRead', async () => {

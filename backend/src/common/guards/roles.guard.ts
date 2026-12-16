@@ -9,6 +9,10 @@ import { Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { ROLES_KEY } from '../decorators/roles.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+import {
+  hasAuthenticSuperAdmin,
+  hasConfiguredTenantAdmin,
+} from '../constants/system-roles';
 
 @Injectable()
 export class RolesGuard implements CanActivate {
@@ -50,22 +54,24 @@ export class RolesGuard implements CanActivate {
       'CEO_ADMIN',
     ];
 
-    // 1. SUPER_ADMIN has platform-wide universal bypass across all endpoints
-    if (user.roles.includes('SUPER_ADMIN')) {
+    // 1. SUPER_ADMIN has platform-wide universal bypass ONLY when verified as authentic system role
+    const isAuthenticSuperAdmin = hasAuthenticSuperAdmin(user);
+    if (isAuthenticSuperAdmin) {
       return true;
     }
 
     // 2. Configured admin roles (e.g. CEO_ADMIN) have organization-level bypass over operational roles,
     // but CANNOT bypass when the endpoint explicitly requires SUPER_ADMIN
     const isSuperAdminRequired = requiredRoles.includes('SUPER_ADMIN');
-    const hasTenantAdminRole = user.roles.some(
-      (role: string) => adminRoles.includes(role) && role !== 'SUPER_ADMIN',
-    );
-    if (hasTenantAdminRole && !isSuperAdminRequired) {
+    if (hasConfiguredTenantAdmin(user, adminRoles) && !isSuperAdminRequired) {
       return true;
     }
 
-    const hasRole = requiredRoles.some((role) => user.roles.includes(role));
+    const hasRole = requiredRoles.some((role) =>
+      role === 'SUPER_ADMIN'
+        ? isAuthenticSuperAdmin
+        : user.roles.includes(role),
+    );
     if (!hasRole) {
       throw new ForbiddenException(
         `Access denied: Required one of roles [${requiredRoles.join(', ')}]`,

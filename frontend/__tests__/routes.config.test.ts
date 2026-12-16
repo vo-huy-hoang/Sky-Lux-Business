@@ -149,6 +149,15 @@ describe('routes.config - Permission-Driven Dynamic Navigation', () => {
     // Backward compatibility check with legacy /main
     const legacyMeta = getRouteMeta('/main/dossiers', operatorCtx);
     expect(legacyMeta.title).toBe('Hồ sơ chờ xử lý');
+
+    // Matches shared getRouteMetaPolicy prefix resolution including /organizations/new & /dossiers/[id]
+    const orgNewMeta = getRouteMeta('/organizations/new', { isSuperAdmin: true });
+    expect(orgNewMeta.title).toBe('Tạo doanh nghiệp mới');
+    expect(orgNewMeta.icon).toBeDefined();
+
+    const dossierDetailMeta = getRouteMeta('/dossiers/abc-123', operatorCtx);
+    expect(dossierDetailMeta.title).toBe('Chi tiết hồ sơ');
+    expect(dossierDetailMeta.icon).toBeUndefined();
   });
 
   it('isPathAccessible: allows /dossiers/[id] for OPERATOR, SALES, CEO/Admin and denies unauthorized roles', () => {

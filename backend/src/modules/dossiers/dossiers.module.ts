@@ -8,10 +8,13 @@ import { Payment } from './entities/payment.entity';
 import { Comment } from './entities/comment.entity';
 import { Customer } from '../customers/entities/customer.entity';
 import { User } from '../users/entities/user.entity';
+import { BusinessLine } from '../master-data/entities/business-line.entity';
+import { MarketType } from '../master-data/entities/market-type.entity';
 import { ApprovalsModule } from '../approvals/approvals.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { AuditLogsModule } from '../audit-logs/audit-logs.module';
+import { CustomersModule } from '../customers/customers.module';
 import { DossierAccessModule } from './dossier-access.module';
 
 @Module({
@@ -23,8 +26,11 @@ import { DossierAccessModule } from './dossier-access.module';
       Comment,
       Customer,
       User,
+      BusinessLine,
+      MarketType,
     ]),
     DossierAccessModule,
+    CustomersModule,
     ApprovalsModule,
     DocumentsModule,
     NotificationsModule,

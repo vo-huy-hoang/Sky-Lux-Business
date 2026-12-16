@@ -1,27 +1,15 @@
+import { UPLOAD_POLICY_CONFIG } from '../lib/upload-policy';
+
 export const ATTACHMENT_UPLOAD_LIMITS = {
-  maxFiles: 5,
-  maxFileSizeBytes: 10 * 1024 * 1024, // 10 MB / file
-  maxTotalBytes: 25 * 1024 * 1024, // 25 MB cumulative request payload
-  multipartTimeoutMs: 90_000,
+  maxFiles: UPLOAD_POLICY_CONFIG.attachment.maxFiles,
+  maxFileSizeBytes: UPLOAD_POLICY_CONFIG.attachment.maxFileSizeBytes,
+  maxTotalBytes: UPLOAD_POLICY_CONFIG.attachment.maxTotalBytes,
+  multipartTimeoutMs: UPLOAD_POLICY_CONFIG.attachment.multipartTimeoutMs,
 } as const;
 
-export const ATTACHMENT_ALLOWED_EXTENSIONS = [
-  '.doc',
-  '.docx',
-  '.pdf',
-  '.xls',
-  '.xlsx',
-  '.csv',
-  '.ppt',
-  '.pptx',
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.webp',
-  '.gif',
-] as const;
+export const ATTACHMENT_ALLOWED_EXTENSIONS = UPLOAD_POLICY_CONFIG.attachment.extensions;
 
-export const ATTACHMENT_ACCEPT_ATTR = ATTACHMENT_ALLOWED_EXTENSIONS.join(',');
+export const ATTACHMENT_ACCEPT_ATTR = UPLOAD_POLICY_CONFIG.attachment.accept;
 
 export interface AttachmentSummary {
   id: string;

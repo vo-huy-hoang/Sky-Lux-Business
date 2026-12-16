@@ -1,8 +1,14 @@
+import { INestApplication } from '@nestjs/common';
+import { APP_GUARD, Reflector } from '@nestjs/core';
+import { ConfigService } from '@nestjs/config';
+import request from 'supertest';
 import { Test, TestingModule } from '@nestjs/testing';
 import { RolesController } from './roles.controller';
 import { RolesService } from './roles.service';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
 
 describe('RolesController', () => {
   let controller: RolesController;
@@ -140,6 +146,82 @@ describe('RolesController', () => {
 
       expect(service.assignPermissions).toHaveBeenCalledWith(id, dto, orgId);
       expect(result).toEqual({ message: 'Success' });
+    });
+  });
+
+  describe('HTTP admin role & permission gates (Ticket 02)', () => {
+    const createHttpApp = async (user: {
+      id: string;
+      organizationId: string;
+      roles: string[];
+      permissions: string[];
+      isSystem?: boolean;
+    }): Promise<INestApplication> => {
+      const moduleRef: TestingModule = await Test.createTestingModule({
+        controllers: [RolesController],
+        providers: [
+          { provide: RolesService, useValue: mockRolesService },
+          Reflector,
+          {
+            provide: ConfigService,
+            useValue: {
+              get: jest.fn((key: string) =>
+                key === 'app.adminRoles' ? ['SUPER_ADMIN', 'CEO_ADMIN'] : undefined,
+              ),
+            },
+          },
+          { provide: APP_GUARD, useClass: RolesGuard },
+          { provide: APP_GUARD, useClass: PermissionsGuard },
+        ],
+      }).compile();
+
+      const app = moduleRef.createNestApplication();
+      app.use((req: any, _res: any, next: () => void) => {
+        req.user = user;
+        next();
+      });
+      await app.init();
+      return app;
+    };
+
+    it('rejects non-admin user even if they hold role.manage on role endpoints', async () => {
+      const app = await createHttpApp({
+        id: 'sales-1',
+        organizationId: 'org-1',
+        roles: ['SALES'],
+        permissions: ['role.manage'],
+      });
+      try {
+        await request(app.getHttpServer()).get('/roles').expect(403);
+        await request(app.getHttpServer())
+          .post('/roles')
+          .send({ code: 'TEAM_LEAD', name: 'Team Lead' })
+          .expect(403);
+        await request(app.getHttpServer())
+          .put('/roles/role-1/permissions')
+          .send({ permissions: [] })
+          .expect(403);
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('allows CEO_ADMIN on role mutation endpoints', async () => {
+      mockRolesService.assignPermissions.mockResolvedValue({ message: 'OK' });
+      const app = await createHttpApp({
+        id: 'ceo-1',
+        organizationId: 'org-1',
+        roles: ['CEO_ADMIN'],
+        permissions: ['*'],
+      });
+      try {
+        await request(app.getHttpServer())
+          .put('/roles/role-1/permissions')
+          .send({ permissions: [] })
+          .expect(200);
+      } finally {
+        await app.close();
+      }
     });
   });
 });

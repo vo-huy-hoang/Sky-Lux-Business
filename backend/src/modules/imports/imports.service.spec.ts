@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { getQueueToken } from '@nestjs/bullmq';
 import { DataSource } from 'typeorm';
-import { NotFoundException, BadRequestException } from '@nestjs/common';
+import { NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { ImportsService } from './imports.service';
 import { ImportSession } from './entities/import-session.entity';
 import { ImportRow } from './entities/import-row.entity';
@@ -64,9 +64,22 @@ describe('ImportsService', () => {
       add: jest.fn(),
     };
 
+    const createSessionLockedTxManager = (overrides?: Record<string, any>) => {
+      const manager = createMockEntityManager(overrides);
+      if (!overrides?.createQueryBuilder) {
+        (manager.createQueryBuilder as jest.Mock).mockReturnValue({
+          setLock: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          getOne: jest.fn(() => sessionRepository.findOne()),
+        });
+      }
+      return manager;
+    };
+
     dataSource = {
       transaction: jest.fn().mockImplementation((cb) => {
-        return cb(createMockEntityManager());
+        return cb(createSessionLockedTxManager());
       }),
     };
 
@@ -308,6 +321,7 @@ describe('ImportsService', () => {
       const mockSession = {
         id: 'session-id',
         organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
         errorRows: 0,
         uploadedBy: 'user-id',
       };
@@ -358,6 +372,7 @@ describe('ImportsService', () => {
       expect(savedRow.normalizedData?.hasWarning).toBe(false);
 
       // Confirm persists edited dates and revenueRecognitionDate onto created dossier
+      mockSession.status = ImportSessionStatus.READY_FOR_REVIEW;
       rowRepository.find.mockResolvedValue([{ ...savedRow, status: 'VALID' }]);
       dossierRepository.create.mockImplementation((data) => data);
       await service.confirm('org-id', 'session-id');
@@ -467,6 +482,7 @@ describe('ImportsService', () => {
       const mockSession = {
         id: 'session-id',
         organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
         errorRows: 0,
         uploadedBy: 'user-id',
       };
@@ -504,6 +520,7 @@ describe('ImportsService', () => {
       const mockSession = {
         id: 'session-id',
         organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
         errorRows: 0,
         uploadedBy: 'user-id',
       };
@@ -524,7 +541,14 @@ describe('ImportsService', () => {
         },
       ]);
 
-      const transactionManager = createMockEntityManager();
+      const transactionManager = createMockEntityManager({
+        createQueryBuilder: jest.fn().mockReturnValue({
+          setLock: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          getOne: jest.fn(() => sessionRepository.findOne()),
+        }),
+      });
       dataSource.transaction.mockImplementationOnce((callback: any) =>
         callback(transactionManager),
       );
@@ -553,6 +577,7 @@ describe('ImportsService', () => {
       const mockSession = {
         id: 'session-id',
         organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
         errorRows: 0,
         uploadedBy: 'user-id',
       };
@@ -574,6 +599,12 @@ describe('ImportsService', () => {
       dossierRepository.create.mockImplementation((data) => data);
 
       const transactionManager = createMockEntityManager({
+        createQueryBuilder: jest.fn().mockReturnValue({
+          setLock: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          getOne: jest.fn(() => sessionRepository.findOne()),
+        }),
         findOne: jest.fn().mockResolvedValue({
           id: 'customer-1',
           organizationId: 'org-id',
@@ -600,6 +631,7 @@ describe('ImportsService', () => {
       const mockSession = {
         id: 'session-id',
         organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
         errorRows: 0,
         uploadedBy: 'user-id',
       };
@@ -649,6 +681,7 @@ describe('ImportsService', () => {
       const mockSession = {
         id: 'session-id',
         organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
         errorRows: 0,
         uploadedBy: 'user-id',
       };
@@ -672,6 +705,12 @@ describe('ImportsService', () => {
       dossierRepository.create.mockImplementation((data) => data);
 
       const transactionManager = createMockEntityManager({
+        createQueryBuilder: jest.fn().mockReturnValue({
+          setLock: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          getOne: jest.fn(() => sessionRepository.findOne()),
+        }),
         find: jest.fn().mockResolvedValue([
           {
             id: 'existing-customer',
@@ -703,6 +742,7 @@ describe('ImportsService', () => {
       const mockSession = {
         id: 'session-new-name-shared-contact',
         organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
         errorRows: 0,
         uploadedBy: 'sales-user-1',
       };
@@ -776,6 +816,7 @@ describe('ImportsService', () => {
       const mockSession = {
         id: 'session-non-destructive-reuse',
         organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
         errorRows: 0,
         uploadedBy: 'user-id',
       };
@@ -878,6 +919,7 @@ describe('ImportsService', () => {
       const mockSession = {
         id: 'session-id',
         organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
         errorRows: 0,
         uploadedBy: 'user-id',
         fileName: 'budget.xlsx',
@@ -966,6 +1008,7 @@ describe('ImportsService', () => {
       const mockSession = {
         id: 'session-regular-new-cust',
         organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
         errorRows: 0,
         uploadedBy: 'user-id',
         fileName: 'dossiers.xlsx',
@@ -1043,6 +1086,7 @@ describe('ImportsService', () => {
       const mockSession = {
         id: 'session-fail',
         organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
         errorRows: 0,
         uploadedBy: 'user-id',
       };
@@ -1080,6 +1124,7 @@ describe('ImportsService', () => {
       const mockSession = {
         id: 'session-rev-mult',
         organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
         errorRows: 0,
         uploadedBy: 'user-id',
       };
@@ -1159,6 +1204,7 @@ describe('ImportsService', () => {
       sessionRepository.findOne.mockResolvedValue({
         id: 'session-assign-new',
         organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
         errorRows: 0,
         uploadedBy: 'sales-a-uuid',
       });
@@ -1224,6 +1270,7 @@ describe('ImportsService', () => {
       sessionRepository.findOne.mockResolvedValue({
         id: 'session-system',
         organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
         errorRows: 0,
       });
       rowRepository.find.mockResolvedValue([
@@ -1287,6 +1334,7 @@ describe('ImportsService', () => {
       sessionRepository.findOne.mockResolvedValue({
         id: 'session-sales-b',
         organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
         errorRows: 0,
         uploadedBy: salesB.id,
       });
@@ -1347,6 +1395,7 @@ describe('ImportsService', () => {
       sessionRepository.findOne.mockResolvedValue({
         id: 'session-op-confirm',
         organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
         errorRows: 0,
         uploadedBy: 'sales-uploader-uuid',
         uploader: {
@@ -1402,6 +1451,7 @@ describe('ImportsService', () => {
       sessionRepository.findOne.mockResolvedValue({
         id: 'session-immutable-cost',
         organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
         errorRows: 0,
         uploadedBy: 'user-id',
         fileName: 'immutable-budget.xlsx',
@@ -1548,6 +1598,81 @@ describe('ImportsService', () => {
       const res = await service.confirm('org-id', 'session-norm-confirm');
       expect(createdCustomers).toHaveLength(0);
       expect(res.importedRowsCount).toBe(1);
+    });
+
+    it('enforces READY_FOR_REVIEW status + pessimistic_write lock on confirm and blocks concurrent double-confirm and post-confirm staging edits', async () => {
+      // 1. Reject confirm on non-READY_FOR_REVIEW statuses
+      for (const badStatus of [
+        ImportSessionStatus.UPLOADED,
+        ImportSessionStatus.PROCESSING,
+        ImportSessionStatus.FAILED,
+        ImportSessionStatus.CONFIRMED,
+      ]) {
+        sessionRepository.findOne.mockResolvedValueOnce({
+          id: 'session-bad-status',
+          organizationId: 'org-id',
+          errorRows: 0,
+          status: badStatus,
+        });
+        await expect(
+          service.confirm('org-id', 'session-bad-status'),
+        ).rejects.toThrow();
+      }
+
+      // 2. Reject updateRowStaging and validateSession after session is CONFIRMED
+      sessionRepository.findOne.mockResolvedValue({
+        id: 'session-confirmed',
+        organizationId: 'org-id',
+        errorRows: 0,
+        status: ImportSessionStatus.CONFIRMED,
+      });
+      await expect(
+        service.updateRowStaging('org-id', 'session-confirmed', 'row-1', {
+          rawData: { name: 'Tamper after confirm' },
+        }),
+      ).rejects.toThrow();
+      await expect(
+        service.validateSession('org-id', 'session-confirmed'),
+      ).rejects.toThrow();
+
+      // 3. Concurrency: initial read sees READY_FOR_REVIEW, but locked row inside tx already moved to CONFIRMED
+      const staleSession = {
+        id: 'session-race',
+        organizationId: 'org-id',
+        errorRows: 0,
+        status: ImportSessionStatus.READY_FOR_REVIEW,
+        uploadedBy: 'user-id',
+      };
+      sessionRepository.findOne.mockResolvedValueOnce(staleSession);
+      rowRepository.find.mockResolvedValueOnce([
+        {
+          id: 'row-r1',
+          sessionId: 'session-race',
+          status: 'VALID',
+          normalizedData: { code: 'D-RACE', name: 'Race Tour' },
+        },
+      ]);
+
+      const lockMock = jest.fn().mockReturnThis();
+      const raceTxManager = createMockEntityManager();
+      (raceTxManager.createQueryBuilder as jest.Mock).mockReturnValue({
+        setLock: lockMock,
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue({
+          ...staleSession,
+          status: ImportSessionStatus.CONFIRMED,
+        }),
+      });
+      dataSource.transaction.mockImplementationOnce((cb: any) =>
+        cb(raceTxManager),
+      );
+
+      await expect(
+        service.confirm('org-id', 'session-race'),
+      ).rejects.toThrow(ConflictException);
+      expect(lockMock).toHaveBeenCalledWith('pessimistic_write');
+      expect(raceTxManager.save).not.toHaveBeenCalled();
     });
   });
 });

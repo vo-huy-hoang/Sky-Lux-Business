@@ -24,6 +24,17 @@ import {
   getAccessibleRoutesPolicy,
   getRouteMetaPolicy,
   getActiveMenuKeyPolicy,
+  isRouteVisibleInNavigation,
+  canEditDossierSchedule,
+  resolveDashboardActorRoles,
+  isTaskAssignableRoleCode,
+  canAssignTaskToUser,
+  formatTaskAssigneeRolesLabel,
+  canSelectAssignableRole,
+  shouldDisplayUserRoleTag,
+  getUserRoleTagColor,
+  countUsersByRole,
+  countExecutiveUsers,
   ROUTE_POLICY_DEFINITIONS,
   RoutePolicyDefinition,
   UserContext,
@@ -637,6 +648,143 @@ describe('AuthorizationPolicy Module', () => {
       expect(getActiveMenuKeyPolicy('/kpi', ROUTE_POLICY_DEFINITIONS, salesCtx)).toBe('/kpi');
       expect(getActiveMenuKeyPolicy('/kpi', ROUTE_POLICY_DEFINITIONS, operatorCtx)).toBe('/kpi');
       expect(getActiveMenuKeyPolicy('/kpi', ROUTE_POLICY_DEFINITIONS, ceoCtx)).toBe('/reports');
+    });
+  });
+
+  // ==========================================================================
+  // 5. Semantic Capabilities for UI Components (Ticket 07)
+  // ==========================================================================
+  describe('Semantic capability helpers for Dossier, Dashboard, Task & User components', () => {
+    it('evaluates canEditDossierSchedule respecting LOCKED status, executives, operators, and owners', () => {
+      const dossier = {
+        id: 'dos-1',
+        status: 'DRAFT',
+        salesUserId: 'sales-a',
+        operatorUserId: 'op-a',
+        createdBy: 'sales-a',
+      };
+      expect(
+        canEditDossierSchedule(
+          { id: 'op-other', roles: ['OPERATOR'], permissions: ['dossier.update'] },
+          dossier,
+        ),
+      ).toBe(true);
+      expect(
+        canEditDossierSchedule(
+          { id: 'sales-a', roles: ['SALES'], permissions: ['dossier.update'] },
+          dossier,
+        ),
+      ).toBe(true);
+      expect(
+        canEditDossierSchedule(
+          { id: 'sales-b', roles: ['SALES'], permissions: ['dossier.update'] },
+          dossier,
+        ),
+      ).toBe(false);
+      expect(
+        canEditDossierSchedule(
+          { id: 'ceo-1', roles: ['CEO_ADMIN'], permissions: ['*'] },
+          { ...dossier, status: 'LOCKED' },
+        ),
+      ).toBe(false);
+      // Post-approval schedule parity with Backend dossiers.service:
+      // only CEO_ADMIN / SUPER_ADMIN can edit startDate/endDate on APPROVED or COMPLETED dossiers
+      for (const postApprovalStatus of ['APPROVED', 'COMPLETED'] as const) {
+        expect(
+          canEditDossierSchedule(
+            { id: 'op-1', roles: ['OPERATOR'], permissions: ['dossier.manage.all'] },
+            { ...dossier, status: postApprovalStatus },
+          ),
+        ).toBe(false);
+        expect(
+          canEditDossierSchedule(
+            { id: 'sales-a', roles: ['SALES'], permissions: ['dossier.update'] },
+            { ...dossier, status: postApprovalStatus },
+          ),
+        ).toBe(false);
+        expect(
+          canEditDossierSchedule(
+            { id: 'ceo-1', roles: ['CEO_ADMIN'], permissions: ['*'] },
+            { ...dossier, status: postApprovalStatus },
+          ),
+        ).toBe(true);
+      }
+    });
+
+    it('resolves dashboard actor roles cleanly with fallback to auth store hasRole mock', () => {
+      expect(
+        resolveDashboardActorRoles({
+          user: { roles: ['OPERATOR'], permissions: [] },
+        }),
+      ).toEqual({
+        isOperator: true,
+        isSales: false,
+        isExecutiveAdmin: false,
+      });
+
+      expect(
+        resolveDashboardActorRoles({
+          user: { roles: [] },
+          hasRole: (role) =>
+            Array.isArray(role) ? role.includes('CEO_ADMIN') : role === 'SALES',
+        }),
+      ).toEqual({
+        isOperator: false,
+        isSales: true,
+        isExecutiveAdmin: true,
+      });
+    });
+
+    it('filters and formats task-assignable users and role management helpers consistently', () => {
+      expect(isTaskAssignableRoleCode('SALES')).toBe(true);
+      expect(isTaskAssignableRoleCode('OPERATOR')).toBe(true);
+      expect(isTaskAssignableRoleCode('CEO_ADMIN')).toBe(false);
+
+      const salesOpUser = {
+        roles: [{ code: 'SALES' }, { code: 'OPERATOR' }],
+      };
+      const viewerUser = { roles: [{ code: 'ACCOUNTANT' }] };
+      expect(canAssignTaskToUser(salesOpUser)).toBe(true);
+      expect(canAssignTaskToUser(viewerUser)).toBe(false);
+      expect(formatTaskAssigneeRolesLabel(salesOpUser)).toBe('Sales, Điều hành');
+
+      const ceoSubject: UserContext = { roles: ['CEO_ADMIN'], isCeoAdmin: true };
+      const superSubject: UserContext = { roles: ['SUPER_ADMIN'], isSuperAdmin: true };
+      expect(canSelectAssignableRole(ceoSubject, 'SUPER_ADMIN')).toBe(false);
+      expect(canSelectAssignableRole(ceoSubject, 'SALES')).toBe(true);
+      expect(canSelectAssignableRole(superSubject, 'SUPER_ADMIN')).toBe(true);
+
+      expect(shouldDisplayUserRoleTag(superSubject, 'SUPER_ADMIN')).toBe(false);
+      expect(shouldDisplayUserRoleTag(superSubject, 'CEO_ADMIN')).toBe(true);
+      expect(shouldDisplayUserRoleTag(ceoSubject, 'SALES')).toBe(true);
+
+      expect(getUserRoleTagColor('SUPER_ADMIN')).toBe('magenta');
+      expect(getUserRoleTagColor('CEO_ADMIN')).toBe('purple');
+      expect(getUserRoleTagColor('SALES')).toBe('blue');
+      expect(getUserRoleTagColor('OPERATOR')).toBe('cyan');
+      expect(getUserRoleTagColor('CUSTOM')).toBe('green');
+
+      const sampleUsers = [
+        { roles: [{ code: 'SALES' }] },
+        { roles: [{ code: 'OPERATOR' }, { code: 'SALES' }] },
+        { roles: [{ code: 'CEO_ADMIN' }] },
+      ];
+      expect(countUsersByRole(sampleUsers, 'SALES')).toBe(2);
+      expect(countUsersByRole(sampleUsers, 'OPERATOR')).toBe(1);
+      expect(countExecutiveUsers(sampleUsers)).toBe(1);
+
+      expect(
+        isRouteVisibleInNavigation(
+          { hideFromNavigationRoles: ['SALES'] },
+          { roles: ['SALES'] },
+        ),
+      ).toBe(false);
+      expect(
+        isRouteVisibleInNavigation(
+          { hideFromNavigationRoles: ['SALES'] },
+          { roles: ['CEO_ADMIN'] },
+        ),
+      ).toBe(true);
     });
   });
 });

@@ -5,6 +5,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import './database/setup-numeric-parser';
 import { AppModule } from './app.module';
+import { resolveAllowedOrigins } from './config/cors.util';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -37,12 +38,7 @@ async function bootstrap() {
       crossOriginResourcePolicy: { policy: 'cross-origin' },
     }),
   );
-  const corsOrigins = (
-    process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000'
-  )
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
+  const corsOrigins = resolveAllowedOrigins(process.env.CORS_ORIGINS);
   app.enableCors({
     origin: corsOrigins,
     credentials: true,

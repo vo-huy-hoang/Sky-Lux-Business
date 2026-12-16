@@ -2,13 +2,14 @@
 
 import React from 'react';
 import { App, Modal, Checkbox } from 'antd';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { rbacService } from '@/services/rbac.service';
 import { useRbacStore } from '../store';
 import { useShallow } from 'zustand/react/shallow';
 import { queryKeys } from '@/lib/query-keys';
 import { useUserRoles } from '@/hooks/use-users';
 import { useAuthStore } from '@/lib/stores/auth-store';
+import { canSelectAssignableRole } from '@/lib/authorization-policy';
 
 export default function UserRoleModal() {
   const { message } = App.useApp();
@@ -31,13 +32,14 @@ export default function UserRoleModal() {
   );
 
   // 1. Fetch All Roles (Deep Hook with signal)
+  const currentActor = useAuthStore((state) => state.user);
   const isSuperAdmin = useAuthStore((state) => state.isPlatformSuperAdmin());
   const { data: rolesData } = useUserRoles('', {
     enabled: !isSuperAdmin && isUserRoleModalOpen,
   });
   const roles = rolesData || [];
-  const assignableRoles = roles.filter(
-    (role) => isSuperAdmin || role.code !== 'SUPER_ADMIN',
+  const assignableRoles = roles.filter((role) =>
+    canSelectAssignableRole(currentActor ?? { isSuperAdmin }, role.code),
   );
 
   const assignUserRolesMutation = useMutation({

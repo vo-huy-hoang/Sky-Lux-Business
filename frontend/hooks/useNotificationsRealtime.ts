@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { App as AntApp } from 'antd';
@@ -8,7 +8,7 @@ import { notificationsService } from '@/services/notifications.service';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { useUIStore } from '@/lib/stores/ui-store';
 import { NotificationItem, NotificationQuery } from '@/types/notification';
-import { calculateSseBackoffWithJitter } from '@/lib/backoff';
+import { useSseLifecycle } from '@/hooks/useSseLifecycle';
 
 /**
  * Hook kết nối luồng Server-Sent Events (SSE) nhận thông báo thời gian thực
@@ -20,232 +20,110 @@ export function useNotificationsRealtime(options?: { enabled?: boolean }) {
   const router = useRouter();
   const setNotificationsStatus = useUIStore((state) => state.setNotificationsStatus);
   const reconnectTrigger = useUIStore((state) => state.reconnectTrigger);
-
-  const eventSourceRef = useRef<EventSource | null>(null);
-  const retryTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const attemptRef = useRef<number>(0);
-  const connectRef = useRef<() => void>(() => {});
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
-  const [refreshTick, setRefreshTick] = useState<number>(0);
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const handleTokenRefreshed = () => {
-      setRefreshTick((t) => t + 1);
-    };
-    window.addEventListener('skylux:token-refreshed', handleTokenRefreshed);
-    return () => {
-      window.removeEventListener('skylux:token-refreshed', handleTokenRefreshed);
-    };
-  }, []);
+  const handleOpen = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all });
+    queryClient.invalidateQueries({ queryKey: queryKeys.notifications.unreadCount() });
+  }, [queryClient]);
 
-  const connect = useCallback(async () => {
-    if (!enabled || typeof window === 'undefined') return;
+  const handleMessage = useCallback(
+    (event: MessageEvent) => {
+      try {
+        const parsed = JSON.parse(event.data);
+        const { type, payload } = parsed as { type: string; payload: any };
 
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close();
-      eventSourceRef.current = null;
-    }
+        if (type === 'notification.created') {
+          const newNotif = payload as NotificationItem;
+          queryClient.invalidateQueries({
+            queryKey: queryKeys.notifications.lists(),
+          });
+          queryClient.invalidateQueries({
+            queryKey: queryKeys.notifications.unreadCount(),
+          });
 
-    try {
-      const eventSource = new EventSource(
-        `${API_BASE_URL}/notifications/stream`,
-        { withCredentials: true },
-      );
-      eventSourceRef.current = eventSource;
-
-      eventSource.onopen = () => {
-        attemptRef.current = 0;
-        setNotificationsStatus('connected');
-        // Invalidate và làm mới dữ liệu thông báo & số lượng chưa đọc khi kết nối thành công (sync delta)
-        queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all });
-        queryClient.invalidateQueries({ queryKey: queryKeys.notifications.unreadCount() });
-      };
-
-      eventSource.onmessage = (event) => {
-        try {
-          const parsed = JSON.parse(event.data);
-          const { type, payload } = parsed as { type: string; payload: any };
-
-          if (type === 'notification.created') {
-            const newNotif = payload as NotificationItem;
-            // Invalidate TanStack Query để refetch dữ liệu tươi mới
-            queryClient.invalidateQueries({
-              queryKey: queryKeys.notifications.lists(),
-            });
-            queryClient.invalidateQueries({
-              queryKey: queryKeys.notifications.unreadCount(),
-            });
-
-            if (newNotif.type === 'TASK') {
-              queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
-            }
-            if (newNotif.type === 'KPI' || newNotif.type === 'DOSSIER') {
-              queryClient.invalidateQueries({ queryKey: queryKeys.kpis.all });
-              if (newNotif.type === 'DOSSIER') {
-                queryClient.invalidateQueries({
-                  queryKey: queryKeys.dashboards.all,
-                });
-              }
-            }
-
-            const dossierId = newNotif.metadata?.dossierId;
-            if (dossierId) {
+          if (newNotif.type === 'TASK') {
+            queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
+          }
+          if (newNotif.type === 'KPI' || newNotif.type === 'DOSSIER') {
+            queryClient.invalidateQueries({ queryKey: queryKeys.kpis.all });
+            if (newNotif.type === 'DOSSIER') {
               queryClient.invalidateQueries({
-                queryKey: queryKeys.dossiers.changeRequests(dossierId),
-              });
-            }
-
-            // 3. Hiển thị popup toast nổi góc màn hình
-            notification.info({
-              title: newNotif.title,
-              description: newNotif.content,
-              placement: 'topRight',
-              duration: 5,
-              onClick: () => {
-                if (newNotif.linkUrl) {
-                  router.push(newNotif.linkUrl);
-                }
-              },
-            });
-          } else if (type === 'notification.read') {
-            queryClient.invalidateQueries({
-              queryKey: queryKeys.notifications.lists(),
-            });
-            queryClient.invalidateQueries({
-              queryKey: queryKeys.notifications.unreadCount(),
-            });
-          } else if (type === 'notification.unread_count') {
-            const { unreadCount } = payload as { unreadCount: number };
-            queryClient.setQueryData(queryKeys.notifications.unreadCount(), {
-              unreadCount,
-            });
-            queryClient.invalidateQueries({
-              queryKey: queryKeys.notifications.unreadCount(),
-            });
-          } else if (type === 'payment.updated') {
-            const { dossierId } = payload as { dossierId?: string };
-            if (dossierId) {
-              queryClient.invalidateQueries({
-                queryKey: queryKeys.payments.financeSummary(dossierId),
-              });
-              queryClient.invalidateQueries({
-                queryKey: queryKeys.payments.dossierPayments(dossierId),
+                queryKey: queryKeys.dashboards.all,
               });
             }
           }
-        } catch (err) {
-          console.error('Lỗi phân giải SSE Notification:', err);
+
+          const dossierId = newNotif.metadata?.dossierId;
+          if (dossierId) {
+            queryClient.invalidateQueries({
+              queryKey: queryKeys.dossiers.changeRequests(dossierId),
+            });
+          }
+
+          notification.info({
+            title: newNotif.title,
+            description: newNotif.content,
+            placement: 'topRight',
+            duration: 5,
+            onClick: () => {
+              if (newNotif.linkUrl) {
+                router.push(newNotif.linkUrl);
+              }
+            },
+          });
+        } else if (type === 'notification.read') {
+          queryClient.invalidateQueries({
+            queryKey: queryKeys.notifications.lists(),
+          });
+          queryClient.invalidateQueries({
+            queryKey: queryKeys.notifications.unreadCount(),
+          });
+        } else if (type === 'notification.unread_count') {
+          const { unreadCount } = payload as { unreadCount: number };
+          queryClient.setQueryData(queryKeys.notifications.unreadCount(), {
+            unreadCount,
+          });
+          queryClient.invalidateQueries({
+            queryKey: queryKeys.notifications.unreadCount(),
+          });
+        } else if (type === 'payment.updated') {
+          const { dossierId } = payload as { dossierId?: string };
+          if (dossierId) {
+            queryClient.invalidateQueries({
+              queryKey: queryKeys.payments.financeSummary(dossierId),
+            });
+            queryClient.invalidateQueries({
+              queryKey: queryKeys.payments.dossierPayments(dossierId),
+            });
+          }
         }
-      };
+      } catch (err) {
+        console.error('Lỗi phân giải SSE Notification:', err);
+      }
+    },
+    [notification, queryClient, router],
+  );
 
-      eventSource.onerror = () => {
-        eventSource.close();
-        eventSourceRef.current = null;
+  const handleVisibleWhileConnected = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: queryKeys.notifications.unreadCount() });
+  }, [queryClient]);
 
-        // Exponential Backoff với Jitter (Phase 4: 1s, 2s, 4s... max 15s)
-        const nextAttempt = attemptRef.current + 1;
-        attemptRef.current = nextAttempt;
+  const handleCleanup = useCallback(() => {
+    setNotificationsStatus('connected');
+  }, [setNotificationsStatus]);
 
-        if (nextAttempt > 10) {
-          setNotificationsStatus('reconnect_failed');
-          return;
-        }
-
-        setNotificationsStatus('reconnecting');
-
-        // Khi tab đang ẩn: tạm hoãn retry để tiết kiệm tài nguyên
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-          return;
-        }
-
-        const delay = calculateSseBackoffWithJitter(nextAttempt);
-        if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
-        retryTimerRef.current = setTimeout(() => {
-          connectRef.current();
-        }, delay);
-      };
-    } catch {
-      setNotificationsStatus('reconnecting');
-    }
-  }, [
-    queryClient,
-    router,
-    setNotificationsStatus,
+  useSseLifecycle({
+    url: `${API_BASE_URL}/notifications/stream`,
     enabled,
-    notification,
-  ]);
-
-  useEffect(() => {
-    connectRef.current = connect;
-  }, [connect]);
-
-  // Phản hồi khi người dùng bấm "Thử lại" thủ công từ UI banner/indicator
-  useEffect(() => {
-    if (reconnectTrigger > 0) {
-      attemptRef.current = 0;
-      setNotificationsStatus('reconnecting');
-      connect();
-    }
-  }, [reconnectTrigger, connect, setNotificationsStatus]);
-
-  useEffect(() => {
-    if (!enabled) return;
-    connect();
-
-    const handleOnline = () => {
-      attemptRef.current = 0;
-      setNotificationsStatus('reconnecting');
-      connect();
-    };
-
-    const handleOffline = () => {
-      setNotificationsStatus('offline');
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-        eventSourceRef.current = null;
-      }
-      if (retryTimerRef.current) {
-        clearTimeout(retryTimerRef.current);
-        retryTimerRef.current = null;
-      }
-    };
-
-    // Page Visibility API: Quản lý vòng đời kết nối khi người dùng ẩn/hiện tab
-    const handleVisibilityChange = () => {
-      if (typeof document === 'undefined') return;
-      if (document.visibilityState === 'visible') {
-        if (!eventSourceRef.current) {
-          attemptRef.current = 0;
-          setNotificationsStatus('reconnecting');
-          connect();
-        } else {
-          queryClient.invalidateQueries({ queryKey: queryKeys.notifications.unreadCount() });
-        }
-      } else {
-        if (retryTimerRef.current) {
-          clearTimeout(retryTimerRef.current);
-          retryTimerRef.current = null;
-        }
-      }
-    };
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-        eventSourceRef.current = null;
-      }
-      setNotificationsStatus('connected');
-    };
-  }, [connect, isAuthenticated, refreshTick, enabled, queryClient, setNotificationsStatus]);
+    reconnectTrigger,
+    authKey: isAuthenticated,
+    onStatusChange: setNotificationsStatus,
+    onOpen: handleOpen,
+    onMessage: handleMessage,
+    onVisibleWhileConnected: handleVisibleWhileConnected,
+    onCleanup: handleCleanup,
+  });
 
   return null;
 }

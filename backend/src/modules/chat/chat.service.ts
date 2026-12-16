@@ -10,8 +10,6 @@ import { Subject, Observable } from 'rxjs';
 import { filter, map, mergeMap } from 'rxjs/operators';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository, Not, MoreThan } from 'typeorm';
-import * as path from 'path';
-import * as crypto from 'crypto';
 import { Conversation } from './entities/conversation.entity';
 import { ConversationMember } from './entities/conversation-member.entity';
 import { Message, ChatAttachmentPayload } from './entities/message.entity';
@@ -25,8 +23,7 @@ import { Dossier } from '../dossiers/entities/dossier.entity';
 import { toPublicUser } from '../../common/utils/public-user';
 import { RedisService } from '../../common/redis/redis.service';
 import { StorageService } from '../../shared/storage/storage.service';
-import { validateUploadFile } from '../../shared/storage/file-validation.util';
-import { sanitizeFileName } from '../../common/utils/filename.util';
+import { sanitizeObjectKey } from '../../shared/storage/file-validation.util';
 import { ChatPubSubService, ChatEventType } from './chat-pubsub.service';
 
 @Injectable()
@@ -318,50 +315,27 @@ export class ChatService {
       throw new BadRequestException('Vui lòng chọn tệp đính kèm');
     }
 
-    const MAX_FILE_SIZE = 15 * 1024 * 1024; // 15MB
-    const fileSize = file.size ?? file.buffer.length;
-    if (fileSize > MAX_FILE_SIZE) {
-      throw new BadRequestException(
-        'Dung lượng tệp đính kèm không được vượt quá 15MB',
-      );
-    }
-
     if (!this.storageService) {
       throw new BadRequestException('Dịch vụ lưu trữ chưa sẵn sàng');
     }
 
-    const validated =
-      typeof this.storageService.validateUpload === 'function'
-        ? this.storageService.validateUpload(file, 'chat')
-        : validateUploadFile(file, 'chat');
-
     const now = new Date();
     const year = now.getFullYear();
     const month = String(now.getMonth() + 1).padStart(2, '0');
-    const safeName =
-      sanitizeFileName(file.originalname) || `file${validated.extension}`;
-    const uniqueFileName = `${Date.now()}-${crypto.randomUUID()}${validated.extension}`;
-    const objectKey = `${user.organizationId}/chat/${year}/${month}/${user.id}/${uniqueFileName}`;
+    const stored = await this.storageService.storeValidatedUpload({
+      file,
+      policy: 'chat',
+      keyPrefix: `${user.organizationId}/chat/${year}/${month}/${user.id}`,
+    });
 
-    await this.storageService.uploadFile(
-      {
-        buffer: file.buffer,
-        originalname: safeName,
-        mimetype: validated.mimeType,
-        size: fileSize,
-      },
-      objectKey,
-      'chat',
-    );
-
-    const fileUrl = `/api/files/chat?key=${encodeURIComponent(objectKey)}`;
+    const fileUrl = `/api/files/chat?key=${encodeURIComponent(stored.objectKey)}`;
 
     return {
       url: fileUrl,
-      originalName: safeName,
-      fileSize,
-      mimeType: validated.mimeType,
-      thumbnailUrl: validated.isRasterImage ? fileUrl : undefined,
+      originalName: stored.originalName,
+      fileSize: stored.fileSize,
+      mimeType: stored.mimeType,
+      thumbnailUrl: stored.isRasterImage ? fileUrl : undefined,
     };
   }
 
@@ -382,6 +356,10 @@ export class ChatService {
       throw new BadRequestException(
         'Tin nhắn phải có nội dung văn bản hoặc tệp đính kèm',
       );
+    }
+
+    if (hasAttachments) {
+      this.assertOwnedChatAttachments(attachments!, user);
     }
 
     // 1. Kiểm tra Idempotency Key chống gửi trùng tin nhắn
@@ -1007,5 +985,75 @@ export class ChatService {
         unreadCount,
       },
     });
+  }
+
+  private assertOwnedChatAttachments(
+    attachments: ChatAttachmentPayload[],
+    user: CurrentUserPayload,
+  ): void {
+    for (const attachment of attachments) {
+      this.assertOwnedChatAttachmentUrl(attachment?.url, user, 'url');
+      if (attachment?.thumbnailUrl) {
+        this.assertOwnedChatAttachmentUrl(
+          attachment.thumbnailUrl,
+          user,
+          'thumbnailUrl',
+        );
+      }
+    }
+  }
+
+  private assertOwnedChatAttachmentUrl(
+    rawUrl: string | undefined,
+    user: CurrentUserPayload,
+    fieldName: string,
+  ): void {
+    const trimmed = String(rawUrl || '').trim();
+    if (!trimmed || trimmed.startsWith('//') || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+      throw new BadRequestException(
+        `Đường dẫn tệp đính kèm (${fieldName}) không hợp lệ`,
+      );
+    }
+
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed, 'http://localhost');
+    } catch {
+      throw new BadRequestException(
+        `Đường dẫn tệp đính kèm (${fieldName}) không hợp lệ`,
+      );
+    }
+
+    if (
+      parsed.pathname !== '/api/files/chat' &&
+      parsed.pathname !== '/files/chat'
+    ) {
+      throw new BadRequestException(
+        `Đường dẫn tệp đính kèm (${fieldName}) không hợp lệ`,
+      );
+    }
+
+    const keyParam = parsed.searchParams.get('key');
+    if (!keyParam) {
+      throw new BadRequestException(
+        `Thiếu khóa tệp đính kèm (${fieldName})`,
+      );
+    }
+
+    const safeKey = sanitizeObjectKey(keyParam);
+    const parts = safeKey.split('/');
+    if (
+      parts.length < 6 ||
+      parts[0] !== user.organizationId ||
+      parts[1] !== 'chat' ||
+      !/^\d{4}$/.test(parts[2]) ||
+      !/^\d{2}$/.test(parts[3]) ||
+      parts[4] !== user.id ||
+      !parts.slice(5).join('/').trim()
+    ) {
+      throw new ForbiddenException(
+        'Bạn chỉ có thể đính kèm tệp chat thuộc quyền sở hữu của mình',
+      );
+    }
   }
 }

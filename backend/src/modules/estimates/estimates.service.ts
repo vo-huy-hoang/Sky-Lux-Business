@@ -33,21 +33,24 @@ import {
   AuditAction,
   AuditEntityType,
 } from '../audit-logs/audit-event.constants';
-import {
-  calculateWorkbookGrossAmount,
-  parseVatRate,
-  ValuationLineInput,
-} from '../../common/utils/estimate-valuation.util';
+import { computeLineAmounts } from '../../common/utils/estimate-valuation.util';
 import { FinancialReadModelService } from '../financials/financial-read-model.service';
 
-function calculateLineNetAmount(line: ValuationLineInput): number {
-  return calculateWorkbookGrossAmount(line);
-}
+const ESTIMATE_MUTATION_PERMS = [
+  'estimate.create',
+  'estimate.update',
+  'dossier.update',
+  'dossier.manage.all',
+  'dossier.manage.own',
+];
 
-function calculateLineGrossAmount(line: ValuationLineInput): number {
-  const netAmount = calculateLineNetAmount(line);
-  return netAmount * (1 + parseVatRate(line.vatRate) / 100);
-}
+const FORBIDDEN_GENERIC_UPDATE_ESTIMATE_STATUSES = new Set<EstimateStatus>([
+  EstimateStatus.IN_REVIEW,
+  EstimateStatus.APPROVED,
+  EstimateStatus.REJECTED,
+  EstimateStatus.NEED_CHANGES,
+  EstimateStatus.SUPERSEDED,
+]);
 
 function removeSourceAmountNote(note?: string): string | undefined {
   const cleaned = note
@@ -203,7 +206,13 @@ export class EstimatesService {
       throw new NotFoundException(`Không tìm thấy bản báo giá với ID "${id}"`);
     }
 
-    await this.dossierAccessPolicy.assertCanView(user, estimate.dossierId);
+    const verifiedDossier = await this.dossierAccessPolicy.assertCanView(
+      user,
+      estimate.dossierId,
+    );
+    if (!estimate.dossier) {
+      estimate.dossier = verifiedDossier;
+    }
 
     if (logSensitiveView) {
       await this.auditLogsService.record({
@@ -243,7 +252,11 @@ export class EstimatesService {
     const organizationId = user.organizationId;
 
     // Verify dossier exists and is authorized (without recording spurious DOSSIER_VIEWED audit)
-    await this.dossiersService.findOne(user, dossierId, false);
+    const initialDossier = await this.dossiersService.findOne(
+      user,
+      dossierId,
+      false,
+    );
 
     // Verify suppliers belong to organization
     if (costLines.length > 0) {
@@ -271,6 +284,23 @@ export class EstimatesService {
         );
       }
 
+      this.dossierAccessPolicy.assertCanMutate(
+        user,
+        { ...(initialDossier || {}), ...lockedDossier },
+        dossierId,
+        { allowedPermissions: ESTIMATE_MUTATION_PERMS },
+      );
+
+      if (
+        lockedDossier.status === DossierStatus.COMPLETED ||
+        lockedDossier.status === DossierStatus.LOCKED ||
+        lockedDossier.status === DossierStatus.CANCELLED
+      ) {
+        throw new BadRequestException(
+          'Hồ sơ đã hoàn thành hoặc bị khóa, không thể tạo mới bản dự toán',
+        );
+      }
+
       // Compute next monotonic revision number under parent Dossier lock
       const maxVersionRow = await txEstRepo
         .createQueryBuilder('estimate')
@@ -283,24 +313,30 @@ export class EstimatesService {
         .getRawOne<{ maxVersionNo?: string | number | null }>();
       const versionNo = Number(maxVersionRow?.maxVersionNo ?? 0) + 1;
 
-      // Calculate math values for lines and assign organizationId
+      // Calculate math values for lines and assign organizationId (strip client line IDs on create)
       const processedRevenueLines = revenueLines.map((line) => {
-        const netAmount = calculateLineNetAmount(line);
-        const grossAmount = calculateLineGrossAmount(line);
+        const { id: _ignoredLineId, ...lineData } = line;
+        const { multiplier, vatRate, netAmount, grossAmount } =
+          computeLineAmounts(line);
         return txRevRepo.create({
-          ...line,
+          ...lineData,
           organizationId,
+          multiplier,
+          vatRate,
           netAmount,
           grossAmount,
         });
       });
 
       const processedCostLines = costLines.map((line) => {
-        const netAmount = calculateLineNetAmount(line);
-        const grossAmount = calculateLineGrossAmount(line);
+        const { id: _ignoredLineId, ...lineData } = line;
+        const { multiplier, vatRate, netAmount, grossAmount } =
+          computeLineAmounts(line);
         return txCostRepo.create({
-          ...line,
+          ...lineData,
           organizationId,
+          multiplier,
+          vatRate,
           sourceAmount: line.sourceAmount ?? null,
           netAmount,
           grossAmount,
@@ -352,6 +388,13 @@ export class EstimatesService {
       version: expectedVersion,
     } = updateEstimateDto;
 
+    this.dossierAccessPolicy.assertCanMutate(
+      user,
+      estimate.dossier,
+      estimate.dossierId,
+      { allowedPermissions: ESTIMATE_MUTATION_PERMS },
+    );
+
     if (expectedVersion !== undefined && estimate.version !== expectedVersion) {
       throw new ConflictException(
         'Bản báo giá đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
@@ -362,6 +405,7 @@ export class EstimatesService {
       estimate.status,
       estimate.dossier?.status,
       status ?? estimate.status,
+      status,
     );
 
     if (costLines && costLines.length > 0) {
@@ -436,61 +480,88 @@ export class EstimatesService {
 
       const currentDossierStatus =
         lockedDossier?.status ?? estimate.dossier?.status;
+      if (lockedDossier) {
+        this.dossierAccessPolicy.assertCanMutate(
+          user,
+          { ...(estimate.dossier || {}), ...lockedDossier },
+          lockedDossier.id,
+          { allowedPermissions: ESTIMATE_MUTATION_PERMS },
+        );
+      }
       const currentStatus = lockedEstimate.status;
       const { isApprovedEstimate, nextStatus } = this.resolveUpdateTransition(
         currentStatus,
         currentDossierStatus,
         status ?? currentStatus,
+        status,
       );
 
       if (nextStatus !== currentStatus) {
-        estimate.status = nextStatus;
-        if (nextStatus === EstimateStatus.APPROVED) {
-          estimate.approvedBy = user.id;
-          estimate.approvedAt = new Date();
-        } else if (nextStatus === EstimateStatus.SUBMITTED) {
-          estimate.submittedBy = user.id;
-          estimate.submittedAt = new Date();
+        lockedEstimate.status = nextStatus;
+        if (nextStatus === EstimateStatus.SUBMITTED) {
+          lockedEstimate.submittedBy = user.id;
+          lockedEstimate.submittedAt = new Date();
+        }
+        if (currentStatus === EstimateStatus.APPROVED) {
+          lockedEstimate.approvedBy = null;
+          lockedEstimate.approvedAt = null;
         }
       }
 
-      if (note !== undefined) estimate.note = note;
-      if (currency !== undefined) estimate.currency = currency;
+      if (note !== undefined) lockedEstimate.note = note;
+      if (currency !== undefined) lockedEstimate.currency = currency;
 
-      // Sync revenue lines
+      // Sync revenue lines (validate all line IDs BEFORE any deletes)
       if (revenueLines) {
+        const existingRevenueLines =
+          typeof revRepo.find === 'function'
+            ? await revRepo.find({ where: { estimateId: id, organizationId } })
+            : (estimate.revenueLines ?? lockedEstimate.revenueLines ?? []);
+        const existingRevenueMap = new Map(
+          existingRevenueLines.map((el) => [el.id, el]),
+        );
+
+        for (const line of revenueLines) {
+          if (line.id && !existingRevenueMap.has(line.id)) {
+            throw new BadRequestException(
+              `Dòng doanh thu "${line.id}" không tồn tại hoặc không thuộc dự toán này`,
+            );
+          }
+        }
+
         const inputIds = revenueLines
           .map((l) => l.id)
           .filter(Boolean) as string[];
-        const existingIds = estimate.revenueLines.map((l) => l.id);
-
-        // Remove lines not in input
-        const idsToDelete = existingIds.filter(
-          (eid) => !inputIds.includes(eid),
-        );
+        const idsToDelete = existingRevenueLines
+          .map((l) => l.id)
+          .filter((eid) => !inputIds.includes(eid));
         if (idsToDelete.length > 0) {
           await revRepo.delete(idsToDelete);
         }
 
-        // Update or create input lines
-        estimate.revenueLines = revenueLines.map((line) => {
-          const netAmount = calculateLineNetAmount(line);
-          const grossAmount = calculateLineGrossAmount(line);
+        lockedEstimate.revenueLines = revenueLines.map((line) => {
+          const { multiplier, vatRate, netAmount, grossAmount } =
+            computeLineAmounts(line);
 
           if (line.id) {
-            const existing = estimate.revenueLines.find(
-              (el) => el.id === line.id,
-            );
-            return Object.assign(existing || new EstimateRevenueLine(), {
+            const existing = existingRevenueMap.get(line.id)!;
+            return Object.assign(existing, {
               ...line,
+              organizationId,
+              estimateId: id,
+              multiplier,
+              vatRate,
               netAmount,
               grossAmount,
             });
           } else {
+            const { id: _ignoredLineId, ...lineData } = line;
             return revRepo.create({
-              ...line,
+              ...lineData,
               organizationId,
               estimateId: id,
+              multiplier,
+              vatRate,
               netAmount,
               grossAmount,
             });
@@ -498,46 +569,65 @@ export class EstimatesService {
         });
       }
 
-      // Sync cost lines
+      // Sync cost lines (validate all line IDs BEFORE any deletes)
       if (costLines) {
-        const inputIds = costLines.map((l) => l.id).filter(Boolean) as string[];
-        const existingIds = estimate.costLines.map((l) => l.id);
-
-        // Remove lines not in input
-        const idsToDelete = existingIds.filter(
-          (eid) => !inputIds.includes(eid),
+        const existingCostLines =
+          typeof costRepo.find === 'function'
+            ? await costRepo.find({ where: { estimateId: id, organizationId } })
+            : (estimate.costLines ?? lockedEstimate.costLines ?? []);
+        const existingCostMap = new Map(
+          existingCostLines.map((el) => [el.id, el]),
         );
+
+        for (const line of costLines) {
+          if (line.id && !existingCostMap.has(line.id)) {
+            throw new BadRequestException(
+              `Dòng chi phí "${line.id}" không tồn tại hoặc không thuộc dự toán này`,
+            );
+          }
+        }
+
+        const inputIds = costLines.map((l) => l.id).filter(Boolean) as string[];
+        const idsToDelete = existingCostLines
+          .map((l) => l.id)
+          .filter((eid) => !inputIds.includes(eid));
         if (idsToDelete.length > 0) {
           await costRepo.delete(idsToDelete);
         }
 
-        // Update or create input lines
-        estimate.costLines = costLines.map((line) => {
-          const netAmount = calculateLineNetAmount(line);
-          const grossAmount = calculateLineGrossAmount(line);
+        lockedEstimate.costLines = costLines.map((line) => {
+          const { multiplier, vatRate, netAmount, grossAmount } =
+            computeLineAmounts(line);
 
           if (line.id) {
-            const existing = estimate.costLines.find((el) => el.id === line.id);
+            const existing = existingCostMap.get(line.id)!;
             const sourceAmount =
               line.sourceAmount === null
                 ? null
-                : (line.sourceAmount ?? existing?.sourceAmount ?? null);
-            const note =
+                : (line.sourceAmount ?? existing.sourceAmount ?? null);
+            const cleanedNote =
               sourceAmount === null
-                ? removeSourceAmountNote(line.note ?? existing?.note)
+                ? removeSourceAmountNote(line.note ?? existing.note)
                 : line.note;
-            return Object.assign(existing || new EstimateCostLine(), {
+            return Object.assign(existing, {
               ...line,
+              organizationId,
+              estimateId: id,
+              multiplier,
+              vatRate,
               sourceAmount,
-              note,
+              note: cleanedNote,
               netAmount,
               grossAmount,
             });
           } else {
+            const { id: _ignoredLineId, ...lineData } = line;
             return costRepo.create({
-              ...line,
+              ...lineData,
               organizationId,
               estimateId: id,
+              multiplier,
+              vatRate,
               sourceAmount: line.sourceAmount ?? null,
               netAmount,
               grossAmount,
@@ -546,10 +636,11 @@ export class EstimatesService {
         });
       }
 
-      estimate.updatedAt = new Date();
+      lockedEstimate.updatedAt = new Date();
 
       try {
-        const saved = await estRepo.save(estimate);
+        const saved = await estRepo.save(lockedEstimate);
+        saved.dossier ??= lockedDossier ?? estimate.dossier;
 
         // Atomic revision transition inside the transaction (Ticket 05)
         let revisedDossierStatus: DossierStatus | undefined;
@@ -572,19 +663,14 @@ export class EstimatesService {
             revisedDossierStatus = revisionResult.targetDossierStatus;
           } else {
             // Direct transactional fallback
-            if (
-              currentDossierStatus !== DossierStatus.COMPLETED ||
+            const targetDossierStatus =
               saved.status === EstimateStatus.SUBMITTED
-            ) {
-              const targetDossierStatus =
-                saved.status === EstimateStatus.SUBMITTED
-                  ? DossierStatus.RESUBMITTED
-                  : DossierStatus.EDITING;
-              if (currentDossierStatus !== targetDossierStatus) {
-                lockedDossier.status = targetDossierStatus;
-                await manager.save(Dossier, lockedDossier);
-                revisedDossierStatus = targetDossierStatus;
-              }
+                ? DossierStatus.RESUBMITTED
+                : DossierStatus.EDITING;
+            if (currentDossierStatus !== targetDossierStatus) {
+              lockedDossier.status = targetDossierStatus;
+              await manager.save(Dossier, lockedDossier);
+              revisedDossierStatus = targetDossierStatus;
             }
           }
         }
@@ -683,9 +769,76 @@ export class EstimatesService {
 
   async remove(user: CurrentUserPayload, id: string): Promise<void> {
     const estimate = await this.findOne(user, id, false);
-    await this.estimateRepository.softRemove(estimate);
+    const organizationId = user.organizationId;
+
+    await this.dataSource.transaction(async (manager) => {
+      const txDossierRepo = manager.getRepository(Dossier);
+      const txEstRepo = manager.getRepository(Estimate);
+
+      let lockedDossier: Dossier | null = null;
+      if (estimate.dossierId) {
+        lockedDossier = await txDossierRepo
+          .createQueryBuilder('dossier')
+          .setLock('pessimistic_write')
+          .where('dossier.id = :dossierId', {
+            dossierId: estimate.dossierId,
+          })
+          .andWhere('dossier.organizationId = :organizationId', {
+            organizationId,
+          })
+          .getOne();
+
+        if (!lockedDossier) {
+          throw new NotFoundException(
+            `Không tìm thấy hồ sơ với ID "${estimate.dossierId}"`,
+          );
+        }
+
+        this.dossierAccessPolicy.assertCanMutate(
+          user,
+          { ...(estimate.dossier || {}), ...lockedDossier },
+          lockedDossier.id,
+          { allowedPermissions: ESTIMATE_MUTATION_PERMS },
+        );
+
+        if (
+          lockedDossier.status === DossierStatus.COMPLETED ||
+          lockedDossier.status === DossierStatus.LOCKED ||
+          lockedDossier.status === DossierStatus.CANCELLED
+        ) {
+          throw new BadRequestException(
+            'Hồ sơ đã hoàn thành hoặc bị khóa, không thể xóa dự toán',
+          );
+        }
+      }
+
+      const lockedEstimate = await txEstRepo
+        .createQueryBuilder('estimate')
+        .setLock('pessimistic_write')
+        .where('estimate.id = :id', { id })
+        .andWhere('estimate.organizationId = :organizationId', {
+          organizationId,
+        })
+        .getOne();
+
+      if (!lockedEstimate) {
+        throw new NotFoundException(`Không tìm thấy bản báo giá với ID "${id}"`);
+      }
+
+      if (
+        lockedEstimate.status === EstimateStatus.APPROVED ||
+        lockedEstimate.status === EstimateStatus.SUPERSEDED
+      ) {
+        throw new BadRequestException(
+          'Không thể xóa bản dự toán đã được duyệt hoặc đã bị thay thế',
+        );
+      }
+
+      await txEstRepo.softRemove(lockedEstimate);
+    });
+
     await this.auditLogsService.record({
-      organizationId: user.organizationId,
+      organizationId,
       actorUserId: user.id,
       action: AuditAction.ESTIMATE_DELETED,
       entityType: AuditEntityType.ESTIMATE,
@@ -717,20 +870,44 @@ export class EstimatesService {
     currentStatus: EstimateStatus,
     currentDossierStatus: DossierStatus | undefined,
     requestedStatus: EstimateStatus,
+    explicitRequestedStatus?: EstimateStatus,
   ): { isApprovedEstimate: boolean; nextStatus: EstimateStatus } {
+    if (
+      explicitRequestedStatus !== undefined &&
+      FORBIDDEN_GENERIC_UPDATE_ESTIMATE_STATUSES.has(explicitRequestedStatus)
+    ) {
+      throw new BadRequestException(
+        'Không thể chuyển trạng thái phê duyệt dự toán qua API cập nhật chung. Vui lòng sử dụng quy trình duyệt hồ sơ.',
+      );
+    }
+
     if (currentStatus === EstimateStatus.SUPERSEDED) {
       throw new BadRequestException(
         'Bản báo giá đã được thay thế, không thể chỉnh sửa thông tin',
       );
     }
 
-    if (currentDossierStatus === DossierStatus.LOCKED) {
+    if (currentStatus === EstimateStatus.IN_REVIEW) {
+      throw new BadRequestException(
+        'Bản báo giá đang trong quy trình duyệt, không thể chỉnh sửa trực tiếp',
+      );
+    }
+
+    if (
+      currentDossierStatus === DossierStatus.LOCKED ||
+      currentDossierStatus === DossierStatus.CANCELLED
+    ) {
       throw new BadRequestException(
         'Hồ sơ đã bị khóa an toàn, không thể chỉnh sửa dự toán',
       );
     }
 
     const isApprovedEstimate = currentStatus === EstimateStatus.APPROVED;
+    if (currentDossierStatus === DossierStatus.COMPLETED && !isApprovedEstimate) {
+      throw new BadRequestException(
+        'Hồ sơ đã hoàn thành, không thể chỉnh sửa bản dự toán chưa được duyệt',
+      );
+    }
     if (
       isApprovedEstimate &&
       currentDossierStatus !== DossierStatus.APPROVED &&
@@ -745,13 +922,12 @@ export class EstimatesService {
     const nextStatus = isApprovedEstimate
       ? requestedStatus === EstimateStatus.SUBMITTED
         ? EstimateStatus.SUBMITTED
-        : currentDossierStatus === DossierStatus.COMPLETED
-          ? currentStatus
-          : EstimateStatus.EDITING
+        : EstimateStatus.EDITING
       : requestedStatus;
 
     if (nextStatus !== currentStatus) {
-      if (!(isApprovedEstimate && nextStatus === EstimateStatus.SUBMITTED)) {
+      if (!(isApprovedEstimate && nextStatus === EstimateStatus.EDITING) &&
+          !(isApprovedEstimate && nextStatus === EstimateStatus.SUBMITTED)) {
         this.validateStatusTransition(currentStatus, nextStatus);
       }
     }
@@ -767,25 +943,16 @@ export class EstimatesService {
 
     const validTransitions: Record<EstimateStatus, EstimateStatus[]> = {
       [EstimateStatus.DRAFT]: [EstimateStatus.SUBMITTED],
-      [EstimateStatus.SUBMITTED]: [
-        EstimateStatus.IN_REVIEW,
-        EstimateStatus.APPROVED,
-        EstimateStatus.REJECTED,
-        EstimateStatus.DRAFT,
-      ],
-      [EstimateStatus.IN_REVIEW]: [
-        EstimateStatus.APPROVED,
-        EstimateStatus.REJECTED,
-        EstimateStatus.NEED_CHANGES,
-      ],
+      [EstimateStatus.SUBMITTED]: [EstimateStatus.DRAFT],
+      [EstimateStatus.IN_REVIEW]: [],
       [EstimateStatus.NEED_CHANGES]: [
         EstimateStatus.DRAFT,
         EstimateStatus.SUBMITTED,
       ],
       [EstimateStatus.EDITING]: [EstimateStatus.SUBMITTED],
       [EstimateStatus.APPROVED]: [
-        EstimateStatus.SUPERSEDED,
         EstimateStatus.EDITING,
+        EstimateStatus.SUBMITTED,
       ],
       [EstimateStatus.REJECTED]: [EstimateStatus.DRAFT],
       [EstimateStatus.SUPERSEDED]: [],

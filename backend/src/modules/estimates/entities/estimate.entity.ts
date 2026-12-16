@@ -58,13 +58,13 @@ export class Estimate extends BaseEntity {
   submittedBy?: string;
 
   @Column({ name: 'approved_by', type: 'uuid', nullable: true })
-  approvedBy?: string;
+  approvedBy?: string | null;
 
   @Column({ name: 'submitted_at', type: 'timestamptz', nullable: true })
   submittedAt?: Date;
 
   @Column({ name: 'approved_at', type: 'timestamptz', nullable: true })
-  approvedAt?: Date;
+  approvedAt?: Date | null;
 
   @ManyToOne(() => Organization, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'organization_id' })

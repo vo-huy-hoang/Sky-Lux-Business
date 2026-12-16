@@ -4,9 +4,11 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
   Min,
 } from 'class-validator';
+import { MAX_KPI_NUMERIC_VALUE } from '../kpi-bounds.constants';
 
 export class CompleteKpiTargetDto {
   @ApiPropertyOptional({
@@ -21,6 +23,9 @@ export class CompleteKpiTargetDto {
   )
   @IsNumber()
   @Min(0.01)
+  @Max(MAX_KPI_NUMERIC_VALUE, {
+    message: `Bước tăng tiến độ không được vượt quá ${MAX_KPI_NUMERIC_VALUE}`,
+  })
   incrementBy?: number;
 
   @ApiPropertyOptional({

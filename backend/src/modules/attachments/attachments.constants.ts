@@ -1,16 +1,12 @@
-export const ATTACHMENT_UPLOAD_LIMITS = {
-  maxFiles: 5,
-  maxFileSizeBytes: 10 * 1024 * 1024, // 10 MB per file (Cloudinary raw & Nginx safe)
-  maxTotalBytes: 25 * 1024 * 1024, // 25 MB cumulative request payload
-} as const;
+import { createUploadMulterOptions } from '../../shared/storage/file-validation.util';
+import { ATTACHMENT_UPLOAD_LIMITS } from '../../shared/storage/upload-policy.constants';
+
+export { ATTACHMENT_UPLOAD_LIMITS };
 
 export function createAttachmentMulterOptions() {
-  return {
-    limits: {
-      fileSize: ATTACHMENT_UPLOAD_LIMITS.maxFileSizeBytes,
-      files: ATTACHMENT_UPLOAD_LIMITS.maxFiles,
-    },
-  };
+  return createUploadMulterOptions('attachment', {
+    files: ATTACHMENT_UPLOAD_LIMITS.maxFiles,
+  });
 }
 
 export const ATTACHMENT_ENTITY_TYPES = {

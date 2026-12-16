@@ -64,12 +64,9 @@ export class UsersController {
   findAllCeo(
     @Query() queryDto: QueryUserDto,
     @CurrentUser('roles') actorRoles: string[] = [],
+    @CurrentUser('isSystem') isSystem?: boolean,
   ) {
-    if (!actorRoles.includes('SUPER_ADMIN')) {
-      throw new ForbiddenException(
-        'Chỉ SUPER_ADMIN được xem danh sách CEO_ADMIN',
-      );
-    }
+    this.assertSuperAdmin(actorRoles, isSystem);
     return this.usersService.findAllCeo(queryDto);
   }
 
@@ -149,12 +146,9 @@ export class UsersController {
     @Body() dto: CreateCeoUserDto,
     @CurrentUser('id') actorUserId: string,
     @CurrentUser('roles') actorRoles: string[] = [],
+    @CurrentUser('isSystem') isSystem?: boolean,
   ) {
-    if (!actorRoles.includes('SUPER_ADMIN')) {
-      throw new ForbiddenException(
-        'Chỉ SUPER_ADMIN được tạo tài khoản CEO_ADMIN',
-      );
-    }
+    this.assertSuperAdmin(actorRoles, isSystem);
     return this.usersService.createCeo(dto, actorUserId, actorRoles);
   }
 
@@ -166,8 +160,9 @@ export class UsersController {
     @Body() dto: UpdateCeoUserDto,
     @CurrentUser('id') actorUserId: string,
     @CurrentUser('roles') actorRoles: string[] = [],
+    @CurrentUser('isSystem') isSystem?: boolean,
   ) {
-    this.assertSuperAdmin(actorRoles);
+    this.assertSuperAdmin(actorRoles, isSystem);
     return this.usersService.updateCeo(id, dto, actorUserId, actorRoles);
   }
 
@@ -269,8 +264,9 @@ export class UsersController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('id') actorUserId: string,
     @CurrentUser('roles') actorRoles: string[] = [],
+    @CurrentUser('isSystem') isSystem?: boolean,
   ) {
-    this.assertSuperAdmin(actorRoles);
+    this.assertSuperAdmin(actorRoles, isSystem);
     return this.usersService.removeCeo(id, actorUserId, actorRoles);
   }
 
@@ -338,8 +334,8 @@ export class UsersController {
     }
   }
 
-  private assertSuperAdmin(roles: string[] = []) {
-    if (!roles.includes('SUPER_ADMIN')) {
+  private assertSuperAdmin(roles: string[] = [], isSystem?: boolean) {
+    if (!roles.includes('SUPER_ADMIN') || isSystem !== true) {
       throw new ForbiddenException(
         'Chỉ SUPER_ADMIN được quản lý tài khoản CEO_ADMIN',
       );

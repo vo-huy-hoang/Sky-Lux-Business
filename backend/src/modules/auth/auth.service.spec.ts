@@ -3,7 +3,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
-import * as bcrypt from 'bcrypt';
+import { getMetadataArgsStorage } from 'typeorm';
 import { AuthService } from './auth.service';
 import { derivePurposeSecret } from '../../common/utils/jwt-purpose.util';
 import { UserStatus } from '../../common/enums';
@@ -98,7 +98,7 @@ describe('AuthService', () => {
       employeeCode: 'SLX-ADMIN-001', fullName: 'Admin', email: 'admin@example.com',
       passwordHash: 'bcrypt-hash', status: 'ACTIVE', authVersion: 0,
       organization: { name: 'Sky-Lux Travel Corporation' }, department: null,
-      roles: [{ id: 'role-id', code: 'SUPER_ADMIN' }],
+      roles: [{ id: 'role-id', code: 'SUPER_ADMIN', isSystem: true }],
     };
     mockUserRepository.findOne.mockResolvedValue(user);
     mockUserRepository.save.mockImplementation(async (value: any) => value);
@@ -113,7 +113,7 @@ describe('AuthService', () => {
 
     expect(result.user).toMatchObject({ roles: ['SUPER_ADMIN'], permissions: ['*'] });
     expect(jwtService.signAsync).toHaveBeenCalledWith(expect.objectContaining({
-      roles: ['SUPER_ADMIN'], permissions: ['*'], email: 'admin@example.com',
+      roles: ['SUPER_ADMIN'], permissions: ['*'], email: 'admin@example.com', isSystem: true,
     }), expect.objectContaining({ secret: derivePurposeSecret('test-jwt-secret', 'access') }));
     expect(jwtService.signAsync).toHaveBeenCalledWith(expect.objectContaining({
       id: 'admin-id',
@@ -121,6 +121,37 @@ describe('AuthService', () => {
     }), expect.objectContaining({ secret: derivePurposeSecret('test-jwt-secret', 'refresh') }));
     const rolePermissionRepository = testingModule.get<any>(getRepositoryToken(RolePermission));
     expect(rolePermissionRepository.createQueryBuilder).not.toHaveBeenCalled();
+  });
+
+  it('denies wildcard bypass and strips SUPER_ADMIN claim when role has isSystem=false', async () => {
+    const user = {
+      id: 'spoofed-id', organizationId: 'org-id', departmentId: null,
+      employeeCode: 'EMP999', fullName: 'Spoofed', email: 'spoof@example.com',
+      passwordHash: 'bcrypt-hash', status: 'ACTIVE', authVersion: 0,
+      organization: { name: 'Tenant Org' }, department: null,
+      roles: [{ id: 'fake-role-id', code: 'SUPER_ADMIN', isSystem: false }],
+    };
+    mockUserRepository.findOne.mockResolvedValue(user);
+    mockUserRepository.save.mockImplementation(async (value: any) => value);
+    mockRefreshTokenRepository.create.mockImplementation((value: any) => value);
+    mockRefreshTokenRepository.save.mockResolvedValue(undefined);
+    const jwtService = testingModule.get<JwtService>(JwtService);
+    const configService = testingModule.get<ConfigService>(ConfigService);
+    jest.spyOn(configService, 'get').mockReturnValue('test-jwt-secret');
+    jest.spyOn(jwtService, 'signAsync').mockResolvedValue('signed-token');
+
+    const result = await service.login({ email: 'spoof@example.com', password: 'password' });
+
+    expect(result.user.permissions).not.toContain('*');
+    expect(result.user.roles).not.toContain('SUPER_ADMIN');
+    expect(jwtService.signAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        roles: [],
+        permissions: [],
+        isSystem: false,
+      }),
+      expect.objectContaining({ secret: derivePurposeSecret('test-jwt-secret', 'access') }),
+    );
   });
 
   it('createStreamToken signs a fresh short-lived token without inherited JWT claims', async () => {
@@ -436,6 +467,56 @@ describe('AuthService', () => {
           mustChangePassword: false,
         }),
       );
+    });
+  });
+
+  describe('User passwordHash column exclusion & explicit auth selection (Ticket 02)', () => {
+    it('configures passwordHash with select: false on User persistence metadata', () => {
+      const col = getMetadataArgsStorage().columns.find(
+        (c) => c.target === User && c.propertyName === 'passwordHash',
+      );
+      expect(col).toBeDefined();
+      expect(col?.options?.select).toBe(false);
+    });
+
+    it('explicitly calls addSelect("user.passwordHash") during login and changePassword when QueryBuilder is used', async () => {
+      const qb = {
+        addSelect: jest.fn().mockReturnThis(),
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue({
+          id: 'user-qb-1',
+          organizationId: 'org-1',
+          employeeCode: 'EMP010',
+          fullName: 'QB User',
+          email: 'qb@skylux.vn',
+          passwordHash: 'bcrypt-secret',
+          status: UserStatus.ACTIVE,
+          authVersion: 1,
+          roles: [{ id: 'r1', code: 'SALES', isSystem: false }],
+        }),
+      };
+      mockUserRepository.createQueryBuilder = jest.fn(() => qb);
+      mockUserRepository.save.mockImplementation((u: any) => Promise.resolve(u));
+      mockRefreshTokenRepository.create.mockImplementation((v: any) => v);
+      mockRefreshTokenRepository.save.mockResolvedValue(undefined);
+      mockRefreshTokenRepository.update.mockResolvedValue({ affected: 1 });
+
+      const configService = testingModule.get<ConfigService>(ConfigService);
+      const jwtService = testingModule.get<JwtService>(JwtService);
+      jest.spyOn(configService, 'get').mockReturnValue('test-jwt-secret');
+      jest.spyOn(jwtService, 'signAsync').mockResolvedValue('signed-jwt');
+
+      await service.login({ email: 'qb@skylux.vn', password: 'password' });
+      expect(mockUserRepository.createQueryBuilder).toHaveBeenCalledWith('user');
+      expect(qb.addSelect).toHaveBeenCalledWith('user.passwordHash');
+
+      qb.addSelect.mockClear();
+      await service.changePassword('user-qb-1', {
+        currentPassword: 'oldPassword123',
+        newPassword: 'newPassword123',
+      });
+      expect(qb.addSelect).toHaveBeenCalledWith('user.passwordHash');
     });
   });
 });

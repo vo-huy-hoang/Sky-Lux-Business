@@ -101,7 +101,7 @@ describe('Auth Concurrency, 0ms Realtime Revocation & Rollback (Integration)', (
       status: UserStatus.ACTIVE,
       authVersion: 1,
       passwordHash: 'old-hashed-password',
-      roles: [{ id: 'role-ceo', code: 'CEO_ADMIN' }],
+      roles: [{ id: 'role-ceo', code: 'CEO_ADMIN', isSystem: true }],
     });
 
     mockUserRepo = {
@@ -173,7 +173,9 @@ describe('Auth Concurrency, 0ms Realtime Revocation & Rollback (Integration)', (
           delete: jest.fn().mockResolvedValue({ affected: 1 }),
           create: jest.fn((entity: any, data: any) => data),
           save: jest.fn(async (entity: any, data?: any) => data || entity),
-          query: jest.fn().mockResolvedValue(undefined),
+          query: jest.fn((queryStr: string, params?: any[]) =>
+            mockDataSource.query(queryStr, params),
+          ),
         };
         return cb(transactionalEntityManager);
       }),

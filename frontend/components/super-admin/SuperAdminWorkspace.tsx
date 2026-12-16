@@ -18,6 +18,7 @@ import { useUIStore } from '@/lib/stores/ui-store';
 import { useUnreadNotificationsCountQuery } from '@/hooks/useNotificationsRealtime';
 import { teardownSession } from '@/lib/session-manager';
 import { getAccessibleRoutes, type UserContext } from '@/lib/routes.config';
+import { isRouteVisibleInNavigation } from '@/lib/authorization-policy';
 import { BrandLogo } from '@/components/ui';
 import { themeTokens } from '@/lib/theme/tokens.config';
 import styles from './super-admin.module.css';
@@ -47,9 +48,7 @@ export function SuperAdminWorkspace({ children, routeMeta, userCtx }: SuperAdmin
           (route) =>
             route.path !== '/messages' &&
             route.path !== '/profile' &&
-            !route.hideFromNavigationRoles?.some((role) =>
-              userCtx.roles?.includes(role),
-            ),
+            isRouteVisibleInNavigation(route, userCtx),
         )
         .map((route) => ({
           key: route.key,

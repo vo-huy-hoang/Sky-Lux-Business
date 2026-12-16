@@ -12,24 +12,12 @@ import {
   REFRESH_TOKEN_COOKIE,
   parseCookieHeader,
 } from '../utils/cookie.util';
+import {
+  normalizeOrigin,
+  resolveAllowedOrigins,
+} from '../../config/cors.util';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-
-function normalizeOrigin(raw?: string | string[]): string | null {
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  if (!value || typeof value !== 'string') {
-    return null;
-  }
-  const trimmed = value.trim();
-  if (!trimmed || trimmed === 'null') {
-    return null;
-  }
-  try {
-    return new URL(trimmed).origin;
-  } catch {
-    return null;
-  }
-}
 
 function timingSafeMatch(expected: string, actual: string): boolean {
   const expectedBuf = Buffer.from(expected, 'utf8');
@@ -105,18 +93,9 @@ export class CsrfGuard implements CanActivate {
 
   private getAllowedOrigins(): Set<string> {
     const rawOrigins =
-      this.configService.get<string>('CORS_ORIGINS') ||
-      process.env.CORS_ORIGINS ||
-      'http://localhost:3000,http://127.0.0.1:3000';
-
-    const origins = new Set<string>();
-    for (const entry of rawOrigins.split(',')) {
-      const normalized = normalizeOrigin(entry);
-      if (normalized) {
-        origins.add(normalized);
-      }
-    }
-    return origins;
+      this.configService.get<string>('CORS_ORIGINS') ??
+      process.env.CORS_ORIGINS;
+    return new Set(resolveAllowedOrigins(rawOrigins));
   }
 }
 

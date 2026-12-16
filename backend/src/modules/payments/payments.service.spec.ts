@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, ValidationPipe } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { PaymentsService } from './payments.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -11,11 +11,13 @@ import { RedisService } from '../../common/redis/redis.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
 import {
+  DossierStatus,
   PaymentDirection,
   PaymentMethod,
   PaymentStatus,
 } from '../../common/enums';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
+import { CreatePaymentDto } from './dto/create-payment.dto';
 
 describe('PaymentsService', () => {
   let service: PaymentsService;
@@ -548,7 +550,7 @@ describe('PaymentsService', () => {
           dossierId: 'dossier-1',
           amount: 100000,
           paymentDirection: PaymentDirection.CUSTOMER_RECEIPT,
-          status: PaymentStatus.PAID,
+          status: PaymentStatus.PENDING,
         })
         .mockResolvedValueOnce({
           id: 'dossier-1',
@@ -583,7 +585,7 @@ describe('PaymentsService', () => {
                   dossierId: 'dossier-1',
                   amount: 100000,
                   paymentDirection: PaymentDirection.CUSTOMER_RECEIPT,
-                  status: PaymentStatus.PAID,
+                  status: PaymentStatus.PENDING,
                 }),
                 getRawOne: jest.fn().mockResolvedValue({ totalPaid: '150000' }),
               };
@@ -633,6 +635,176 @@ describe('PaymentsService', () => {
       ).rejects.toThrow(BadRequestException);
 
       expect(mockRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('enforces assertCanMutate on createPayment/updatePayment and blocks colleague Sales IDOR writes', async () => {
+      const colleagueSales: CurrentUserPayload = {
+        id: 'sales-2',
+        organizationId: 'org-1',
+        employeeCode: 'SALES-02',
+        fullName: 'Sales Two',
+        email: 'sales2@skylux.vn',
+        roles: ['SALES'],
+        permissions: ['dossier.view.all', 'dossier.update', 'finance.manage'],
+      };
+
+      // Dossier owned by sales-1, viewed via dossier.view.all, but sales-2 cannot mutate it
+      mockRepository.findOne.mockResolvedValueOnce({
+        id: 'dossier-1',
+        organizationId: 'org-1',
+        salesUserId: 'sales-1',
+        operatorUserId: 'op-1',
+        createdBy: 'sales-1',
+        status: DossierStatus.APPROVED,
+      });
+      await expect(
+        service.createPayment(colleagueSales, 'dossier-1', { amount: 100000 }),
+      ).rejects.toThrow(ForbiddenException);
+
+      mockRepository.findOne
+        .mockResolvedValueOnce({
+          id: 'payment-1',
+          organizationId: 'org-1',
+          dossierId: 'dossier-1',
+          amount: 100000,
+          status: PaymentStatus.PENDING,
+        })
+        .mockResolvedValueOnce({
+          id: 'dossier-1',
+          organizationId: 'org-1',
+          salesUserId: 'sales-1',
+          operatorUserId: 'op-1',
+          createdBy: 'sales-1',
+          status: DossierStatus.APPROVED,
+        });
+      await expect(
+        service.updatePayment(colleagueSales, 'payment-1', { note: 'Tamper' }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('rejects createPayment and updatePayment on LOCKED or CANCELLED dossiers and rejects <= 0 amounts', async () => {
+      const user = createUser();
+
+      // $0 amount rejected by both DTO ValidationPipe and service
+      const pipe = new ValidationPipe({ whitelist: true, transform: true });
+      await expect(
+        pipe.transform(
+          { amount: 0 },
+          { type: 'body', metatype: CreatePaymentDto },
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      mockRepository.findOne.mockResolvedValue({
+        id: 'dossier-1',
+        organizationId: 'org-1',
+        status: DossierStatus.APPROVED,
+      });
+      await expect(
+        service.createPayment(user, 'dossier-1', { amount: 0 }),
+      ).rejects.toThrow(BadRequestException);
+
+      for (const blockedStatus of [DossierStatus.LOCKED, DossierStatus.CANCELLED]) {
+        mockRepository.findOne.mockResolvedValueOnce({
+          id: 'dossier-blocked',
+          organizationId: 'org-1',
+          status: blockedStatus,
+        });
+        await expect(
+          service.createPayment(user, 'dossier-blocked', { amount: 100000 }),
+        ).rejects.toThrow(BadRequestException);
+
+        mockRepository.findOne
+          .mockResolvedValueOnce({
+            id: 'pay-blocked',
+            organizationId: 'org-1',
+            dossierId: 'dossier-blocked',
+            amount: 100000,
+            status: PaymentStatus.PENDING,
+          })
+          .mockResolvedValueOnce({
+            id: 'dossier-blocked',
+            organizationId: 'org-1',
+            status: blockedStatus,
+          });
+        await expect(
+          service.updatePayment(user, 'pay-blocked', { note: 'Edit on locked' }),
+        ).rejects.toThrow(BadRequestException);
+      }
+      expect(mockRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('keeps PAID payment financial fields (amount, paidAt, method, direction) immutable while allowing note updates', async () => {
+      const user = createUser();
+      const paidPayment = {
+        id: 'payment-paid-1',
+        organizationId: 'org-1',
+        dossierId: 'dossier-1',
+        amount: 100000,
+        paymentDate: '2026-09-07',
+        paymentMethod: PaymentMethod.BANK_TRANSFER,
+        paymentDirection: PaymentDirection.CUSTOMER_RECEIPT,
+        status: PaymentStatus.PAID,
+        note: 'Initial',
+      };
+
+      const setupPaidTx = () => {
+        mockRepository.findOne
+          .mockResolvedValueOnce({ ...paidPayment })
+          .mockResolvedValueOnce({
+            id: 'dossier-1',
+            organizationId: 'org-1',
+            status: DossierStatus.COMPLETED,
+          });
+        mockDataSource.transaction.mockImplementationOnce(async (cb: any) => {
+          const txDossierRepo = {
+            createQueryBuilder: jest.fn(() => ({
+              setLock: jest.fn().mockReturnThis(),
+              where: jest.fn().mockReturnThis(),
+              andWhere: jest.fn().mockReturnThis(),
+              getOne: jest.fn().mockResolvedValue({
+                id: 'dossier-1',
+                organizationId: 'org-1',
+                status: DossierStatus.COMPLETED,
+              }),
+            })),
+          };
+          const txPaymentRepo = {
+            createQueryBuilder: jest.fn(() => ({
+              setLock: jest.fn().mockReturnThis(),
+              where: jest.fn().mockReturnThis(),
+              andWhere: jest.fn().mockReturnThis(),
+              getOne: jest.fn().mockResolvedValue({ ...paidPayment }),
+            })),
+            save: jest.fn(async (p: any) => p),
+          };
+          return cb({
+            getRepository: jest.fn((entity: any) =>
+              entity === Dossier ? txDossierRepo : txPaymentRepo,
+            ),
+          });
+        });
+      };
+
+      for (const mutation of [
+        { amount: 50000 },
+        { paidAt: '2026-09-10T00:00:00Z' },
+        { method: PaymentMethod.CASH },
+        { paymentDirection: PaymentDirection.SUPPLIER_PAYMENT },
+      ]) {
+        setupPaidTx();
+        await expect(
+          service.updatePayment(user, 'payment-paid-1', mutation),
+        ).rejects.toThrow(BadRequestException);
+      }
+
+      // Note-only update on PAID payment succeeds
+      setupPaidTx();
+      const noteUpdated = await service.updatePayment(user, 'payment-paid-1', {
+        note: 'Adjusted bank ref note',
+      });
+      expect(noteUpdated.data.note).toBe('Adjusted bank ref note');
+      expect(noteUpdated.data.amount).toBe(100000);
     });
   });
 

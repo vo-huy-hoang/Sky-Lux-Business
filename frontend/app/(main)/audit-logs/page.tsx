@@ -31,6 +31,7 @@ import {
 import { useAuditLogDetail, useAuditLogs } from '@/hooks/audit-logs';
 import { AuditLogItem } from '@/types/audit-log';
 import { useDebounce } from '@/hooks/use-debounce';
+import { formatDateTimeWithSeconds } from '@/lib/formatters';
 
 const { Text } = Typography;
 const { RangePicker } = DatePicker;
@@ -233,15 +234,7 @@ function getActionColor(action: string): string {
 }
 
 function formatDate(val?: string) {
-  if (!val) return '-';
-  return new Date(val).toLocaleString('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
+  return formatDateTimeWithSeconds(val, '-');
 }
 
 export default function AuditLogsPage() {

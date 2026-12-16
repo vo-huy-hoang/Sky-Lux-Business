@@ -37,15 +37,7 @@ import {
   CustomerIdentity,
   CustomerIdentityIndex,
 } from './customer-identity-index';
-
-function sanitizeCellValue(value: any): string {
-  if (value === null || value === undefined) return '';
-  const str = String(value).trim();
-  if (['=', '+', '-', '@'].some((prefix) => str.startsWith(prefix))) {
-    return `'${str}`;
-  }
-  return str;
-}
+import { sanitizeSpreadsheetCellValue } from '../../../common/utils/spreadsheet-sanitizer.util';
 
 @Processor('import-queue')
 export class ImportProcessor extends WorkerHost {
@@ -262,18 +254,22 @@ export class ImportProcessor extends WorkerHost {
         : undefined;
 
       // 1. Basic validation rules for Dossier import
-      const code = String(data[codeKey] || '').trim();
-      const name = String(data[nameKey] || '').trim();
-      const customerCode = String(data[customerKey] || '').trim();
+      const rawCode = String(data[codeKey] || '');
+      const rawName = String(data[nameKey] || '');
+      const rawCustomerCode = String(data[customerKey] || '');
+      const code = rawCode.trim();
+      const name = rawName.trim();
+      const customerCode = rawCustomerCode.trim();
       const startDate = String(data[startDateKey] || '').trim();
       const endDate = String(data[endDateKey] || '').trim();
 
       // Additional customer info fields if present in Excel
-      const customerName = String(
+      const rawCustomerName = String(
         data[customerNameKey] !== undefined
           ? data[customerNameKey]
           : data['Tên khách hàng'] || '',
-      ).trim();
+      );
+      const customerName = rawCustomerName.trim();
       const phone = String(
         data[phoneKey] !== undefined
           ? data[phoneKey]
@@ -451,45 +447,57 @@ export class ImportProcessor extends WorkerHost {
         budgetData,
       );
 
+      const resolvedCustomerCode =
+        customer?.code ||
+        (customerCode
+          ? sanitizeSpreadsheetCellValue(rawCustomerCode)
+          : undefined);
+
       const baseNormalizedData: ImportedNormalizedDossierPayload = {
-        code: sanitizeCellValue(code),
-        name: sanitizeCellValue(name),
+        code: sanitizeSpreadsheetCellValue(rawCode),
+        name: sanitizeSpreadsheetCellValue(rawName),
         customerId: customer?.id || undefined,
         customerStatus,
-        customerCode: customer?.code || customerCode || undefined,
+        customerCode: resolvedCustomerCode,
         customerResolution: {
           status: customerStatus,
           ...(customer?.id ? { id: customer.id } : {}),
-          code: customer?.code || customerCode || undefined,
-          name: customer?.displayName || effectiveCustomerName || undefined,
+          code: resolvedCustomerCode,
+          name:
+            customer?.displayName ||
+            (effectiveCustomerName
+              ? sanitizeSpreadsheetCellValue(effectiveCustomerName)
+              : undefined),
         },
-        route: sanitizeCellValue(String(data[routeKey] || '').trim()),
+        route: sanitizeSpreadsheetCellValue(String(data[routeKey] || '')),
         startDate: normalizedStartDate,
         endDate: normalizedEndDate,
         warnings: baseWarnings,
         hasWarning: baseWarnings.length > 0,
         ...(isCustomerBudget && data.tourDuration
           ? {
-              tourDuration: sanitizeCellValue(
-                String(data.tourDuration).trim(),
-              ),
+              tourDuration: sanitizeSpreadsheetCellValue(data.tourDuration),
             }
           : {}),
         priority: (data[priorityKey] as PriorityLevel) || PriorityLevel.MEDIUM,
         ...(effectiveCustomerName
-          ? { customerName: sanitizeCellValue(effectiveCustomerName) }
+          ? {
+              customerName: sanitizeSpreadsheetCellValue(
+                customerName && !customer ? rawCustomerName : effectiveCustomerName,
+              ),
+            }
           : {}),
         ...(resolvedPhone
           ? {
               phone: hasPhoneSyntaxError
-                ? sanitizeCellValue(resolvedPhone)
+                ? sanitizeSpreadsheetCellValue(resolvedPhone)
                 : resolvedPhone,
             }
           : {}),
         ...(resolvedEmail
           ? {
               email: hasEmailSyntaxError
-                ? sanitizeCellValue(resolvedEmail)
+                ? sanitizeSpreadsheetCellValue(resolvedEmail)
                 : resolvedEmail,
             }
           : {}),
@@ -498,11 +506,42 @@ export class ImportProcessor extends WorkerHost {
           ? {
               importFormat: CUSTOMER_BUDGET_FORMAT,
               businessLineCode: budgetData.__businessLineCode,
-              businessLineName: budgetData.__businessLineName,
+              businessLineName: budgetData.__businessLineName
+                ? sanitizeSpreadsheetCellValue(budgetData.__businessLineName)
+                : undefined,
               marketTypeCode: budgetData.__marketTypeCode,
-              marketTypeName: budgetData.__marketTypeName,
-              revenueLines: budgetData.__revenueLines,
-              costLines: budgetData.__costLines,
+              marketTypeName: budgetData.__marketTypeName
+                ? sanitizeSpreadsheetCellValue(budgetData.__marketTypeName)
+                : undefined,
+              revenueLines: (budgetData.__revenueLines || []).map((line) => ({
+                ...line,
+                description: line.description
+                  ? sanitizeSpreadsheetCellValue(line.description)
+                  : line.description,
+              })),
+              costLines: (budgetData.__costLines || []).map((line) => ({
+                ...line,
+                description: line.description
+                  ? sanitizeSpreadsheetCellValue(line.description)
+                  : line.description,
+                ...(line.supplierName
+                  ? {
+                      supplierName: sanitizeSpreadsheetCellValue(
+                        line.supplierName,
+                      ),
+                    }
+                  : {}),
+                ...(line.categoryName
+                  ? {
+                      categoryName: sanitizeSpreadsheetCellValue(
+                        line.categoryName,
+                      ),
+                    }
+                  : {}),
+                ...(line.note
+                  ? { note: sanitizeSpreadsheetCellValue(line.note) }
+                  : {}),
+              })),
               sourceSummary: budgetData.__sourceSummary,
               financialReconciliation: computeFinancialReconciliation(
                 budgetData.__revenueLines || [],

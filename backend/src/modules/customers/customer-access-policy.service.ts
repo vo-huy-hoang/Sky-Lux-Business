@@ -115,9 +115,22 @@ export class CustomerAccessPolicyService {
       ...(options?.relations ? { relations: options.relations } : {}),
     });
 
+    return this.assertCanAccessCustomerEntity(user, customer, customerId);
+  }
+
+  /**
+   * Verifies tenant + ownership visibility on an already-loaded Customer entity
+   * (avoiding extra Customer SELECT queries inside transactional FK checks).
+   */
+  async assertCanAccessCustomerEntity(
+    user: CurrentUserPayload,
+    customer: Customer | null | undefined,
+    customerId: string,
+    overrideDossierRepository?: Repository<Dossier>,
+  ): Promise<Customer> {
     const notFoundMessage = `Không tìm thấy khách hàng với ID "${customerId}" trong doanh nghiệp của bạn`;
 
-    if (!customer) {
+    if (!customer || customer.organizationId !== user.organizationId) {
       throw new NotFoundException(notFoundMessage);
     }
 
@@ -133,11 +146,12 @@ export class CustomerAccessPolicyService {
       return customer;
     }
 
-    if (!this.dossierRepository) {
+    const dossierRepo = overrideDossierRepository ?? this.dossierRepository;
+    if (!dossierRepo || typeof dossierRepo.createQueryBuilder !== 'function') {
       throw new NotFoundException(notFoundMessage);
     }
 
-    const linkedDossier = await this.dossierRepository
+    const linkedDossier = await dossierRepo
       .createQueryBuilder('dossier')
       .select('dossier.id')
       .where('dossier.organizationId = :organizationId', {

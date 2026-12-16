@@ -17,11 +17,24 @@ import { RedisService } from '../../common/redis/redis.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
 import {
+  formatVndCurrency,
+  toIsoDateOnly,
+  toIsoDateOnlyOrToday,
+} from '../../common/utils/formatters.util';
+import {
+  DossierStatus,
   EstimateStatus,
   PaymentDirection,
   PaymentMethod,
   PaymentStatus,
 } from '../../common/enums';
+
+const PAYMENT_MUTATION_PERMS = [
+  'dossier.update',
+  'dossier.manage.all',
+  'dossier.manage.own',
+  'finance.manage',
+];
 
 @Injectable()
 export class PaymentsService {
@@ -113,18 +126,26 @@ export class PaymentsService {
       user,
       dossierId,
     );
+    this.assertDossierWritableForPayment(user, dossier, dossierId);
 
-    if (dto.amount < 0) {
-      throw new BadRequestException(
-        'Số tiền thanh toán phải lớn hơn hoặc bằng 0',
-      );
+    if (!Number.isFinite(Number(dto.amount)) || Number(dto.amount) <= 0) {
+      throw new BadRequestException('Số tiền thanh toán phải lớn hơn 0');
     }
 
     const paymentDirection =
       dto.paymentDirection || PaymentDirection.CUSTOMER_RECEIPT;
 
     const savedPayment = await this.dataSource.transaction(async (manager) => {
-      await this.lockParentDossier(manager, organizationId, dossierId);
+      const lockedDossier = await this.lockParentDossier(
+        manager,
+        organizationId,
+        dossierId,
+      );
+      this.assertDossierWritableForPayment(
+        user,
+        { ...dossier, ...lockedDossier },
+        dossierId,
+      );
 
       if (paymentDirection === PaymentDirection.CUSTOMER_RECEIPT) {
         const totals = await this.computeFinanceTotals(
@@ -136,7 +157,7 @@ export class PaymentsService {
         );
         if (dto.amount > totals.remainingDebt) {
           throw new BadRequestException(
-            `Số tiền thanh toán không được vượt quá công nợ còn lại ${this.formatCurrency(totals.remainingDebt)}.`,
+            `Số tiền thanh toán không được vượt quá công nợ còn lại ${formatVndCurrency(totals.remainingDebt)}.`,
           );
         }
       }
@@ -146,7 +167,7 @@ export class PaymentsService {
         amount: dto.amount,
         dossierId,
         organizationId,
-        paymentDate: this.toDateOnly(dto.paidAt),
+        paymentDate: toIsoDateOnlyOrToday(dto.paidAt),
         paymentMethod:
           (dto.method as PaymentMethod) || PaymentMethod.BANK_TRANSFER,
         paymentDirection,
@@ -182,7 +203,7 @@ export class PaymentsService {
           organizationId,
           userId: dossier.salesUserId,
           title: `Hồ sơ ${dossier.code} vừa được thanh toán`,
-          content: `Một khoản thanh toán trị giá ${this.formatCurrency(savedPayment.amount)} vừa được cập nhật cho hồ sơ ${dossier.code}.`,
+          content: `Một khoản thanh toán trị giá ${formatVndCurrency(savedPayment.amount)} vừa được cập nhật cho hồ sơ ${dossier.code}.`,
           type: 'DOSSIER',
           linkUrl: `/dossiers/${dossierId}`,
           metadata: { dossierId, paymentId: savedPayment.id },
@@ -215,22 +236,33 @@ export class PaymentsService {
       );
     }
 
-    await this.dossierAccessPolicy.assertCanView(
+    const parentDossier = await this.dossierAccessPolicy.assertCanView(
       user,
       existingPayment.dossierId,
     );
+    this.assertDossierWritableForPayment(
+      user,
+      parentDossier,
+      existingPayment.dossierId,
+    );
 
-    if (dto.amount !== undefined && dto.amount < 0) {
-      throw new BadRequestException(
-        'Số tiền thanh toán phải lớn hơn hoặc bằng 0',
-      );
+    if (
+      dto.amount !== undefined &&
+      (!Number.isFinite(Number(dto.amount)) || Number(dto.amount) <= 0)
+    ) {
+      throw new BadRequestException('Số tiền thanh toán phải lớn hơn 0');
     }
 
     const savedPayment = await this.dataSource.transaction(async (manager) => {
       // Lock parent Dossier first (consistent lock hierarchy Dossier -> Payment)
-      await this.lockParentDossier(
+      const lockedDossier = await this.lockParentDossier(
         manager,
         organizationId,
+        existingPayment.dossierId,
+      );
+      this.assertDossierWritableForPayment(
+        user,
+        { ...parentDossier, ...lockedDossier },
         existingPayment.dossierId,
       );
 
@@ -250,10 +282,38 @@ export class PaymentsService {
         );
       }
 
+      if (payment.status === PaymentStatus.PAID) {
+        const mutatingAmount =
+          dto.amount !== undefined &&
+          Number(dto.amount) !== Number(payment.amount);
+        const currentPaymentDate = toIsoDateOnly(payment.paymentDate);
+        const mutatingDate =
+          dto.paidAt !== undefined &&
+          toIsoDateOnlyOrToday(dto.paidAt) !== currentPaymentDate;
+        const mutatingMethod =
+          dto.method !== undefined && dto.method !== payment.paymentMethod;
+        const mutatingDirection =
+          dto.paymentDirection !== undefined &&
+          dto.paymentDirection !== payment.paymentDirection;
+        if (
+          mutatingAmount ||
+          mutatingDate ||
+          mutatingMethod ||
+          mutatingDirection
+        ) {
+          throw new BadRequestException(
+            'Khoản thanh toán đã xác nhận (PAID) không thể thay đổi số tiền, ngày, phương thức hoặc chiều thanh toán',
+          );
+        }
+      }
+
       const nextAmount =
         dto.amount !== undefined ? dto.amount : Number(payment.amount);
       const nextDirection = dto.paymentDirection || payment.paymentDirection;
-      if (nextDirection === PaymentDirection.CUSTOMER_RECEIPT) {
+      const shouldCheckReceivable =
+        nextDirection === PaymentDirection.CUSTOMER_RECEIPT &&
+        (dto.amount !== undefined || dto.paymentDirection !== undefined);
+      if (shouldCheckReceivable) {
         const totals = await this.computeFinanceTotals(
           txPaymentRepository,
           manager.getRepository(EstimateCostLine),
@@ -275,14 +335,14 @@ export class PaymentsService {
         );
         if (nextAmount > remainingForCurrent) {
           throw new BadRequestException(
-            `Số tiền thanh toán không được vượt quá công nợ còn lại ${this.formatCurrency(remainingForCurrent)}.`,
+            `Số tiền thanh toán không được vượt quá công nợ còn lại ${formatVndCurrency(remainingForCurrent)}.`,
           );
         }
       }
 
       if (dto.amount !== undefined) payment.amount = dto.amount;
       if (dto.paidAt !== undefined)
-        payment.paymentDate = this.toDateOnly(dto.paidAt);
+        payment.paymentDate = toIsoDateOnlyOrToday(dto.paidAt);
       if (dto.method !== undefined)
         payment.paymentMethod = dto.method as PaymentMethod;
       if (dto.paymentDirection !== undefined)
@@ -367,6 +427,22 @@ export class PaymentsService {
     }
 
     return dossier;
+  }
+
+  private assertDossierWritableForPayment(
+    user: CurrentUserPayload,
+    dossier: Dossier,
+    dossierId: string,
+  ): void {
+    this.dossierAccessPolicy.assertCanMutate(user, dossier, dossierId, {
+      allowedPermissions: PAYMENT_MUTATION_PERMS,
+      allowFinanceRole: true,
+    });
+    if (dossier.status === DossierStatus.CANCELLED) {
+      throw new BadRequestException(
+        'Không thể ghi nhận hoặc cập nhật thanh toán khi hồ sơ đã hủy',
+      );
+    }
   }
 
   private async computeFinanceTotals(
@@ -493,20 +569,5 @@ export class PaymentsService {
       updatedAt: payment.updatedAt,
       createdBy: payment.createdBy,
     };
-  }
-
-  private toDateOnly(value?: string): string {
-    if (!value) {
-      return new Date().toISOString().slice(0, 10);
-    }
-
-    return new Date(value).toISOString().slice(0, 10);
-  }
-
-  private formatCurrency(amount: number): string {
-    return new Intl.NumberFormat('vi-VN', {
-      style: 'currency',
-      currency: 'VND',
-    }).format(amount);
   }
 }

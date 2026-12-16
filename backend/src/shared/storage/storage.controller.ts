@@ -12,7 +12,10 @@ import type { Response } from 'express';
 import { DataSource } from 'typeorm';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
-import { sanitizeFileName } from '../../common/utils/filename.util';
+import {
+  sanitizeContentDispositionFilename,
+  sanitizeFileName,
+} from '../../common/utils/filename.util';
 import { StorageService } from './storage.service';
 import { sanitizeObjectKey } from './file-validation.util';
 
@@ -199,13 +202,14 @@ export class StorageController {
       cacheControl: string;
     },
   ): void {
-    const encodedName = encodeURIComponent(options.fileName);
+    const safeHeaderName = sanitizeContentDispositionFilename(options.fileName);
+    const encodedName = encodeURIComponent(safeHeaderName);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', options.cacheControl);
     res.setHeader('Content-Type', options.mimeType);
     res.setHeader(
       'Content-Disposition',
-      `${options.disposition}; filename="${options.fileName}"; filename*=UTF-8''${encodedName}`,
+      `${options.disposition}; filename="${safeHeaderName}"; filename*=UTF-8''${encodedName}`,
     );
     res.sendFile(options.fullPath);
   }

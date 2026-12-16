@@ -1,13 +1,14 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { ApprovalsController } from './approvals.controller';
-import { ApprovalsService } from './approvals.service';
-import { ApprovalRequest } from './entities/approval-request.entity';
+import { DossierWorkflowService } from './dossier-workflow.service';
 
 describe('ApprovalsController', () => {
   let controller: ApprovalsController;
-  let approvalsService: ApprovalsService;
+  let workflowService: Pick<
+    DossierWorkflowService,
+    'findAllApprovals' | 'findOneApproval'
+  >;
 
   const salesUser: CurrentUserPayload = {
     id: 'sales-a',
@@ -20,30 +21,33 @@ describe('ApprovalsController', () => {
   };
 
   beforeEach(async () => {
+    workflowService = {
+      findAllApprovals: jest.fn(),
+      findOneApproval: jest.fn(),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       controllers: [ApprovalsController],
       providers: [
-        ApprovalsService,
-        { provide: getRepositoryToken(ApprovalRequest), useValue: {} },
+        { provide: DossierWorkflowService, useValue: workflowService },
       ],
     }).compile();
 
     controller = module.get<ApprovalsController>(ApprovalsController);
-    approvalsService = module.get<ApprovalsService>(ApprovalsService);
   });
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
   });
 
-  it('forwards full CurrentUserPayload to approvalsService.findAll', async () => {
+  it('forwards full CurrentUserPayload to dossierWorkflowService.findAllApprovals', async () => {
     const expected = {
       data: [{ id: 'appr-1' }],
       meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
     };
-    const findAllSpy = jest
-      .spyOn(approvalsService, 'findAll')
-      .mockResolvedValue(expected as any);
+    const findAllSpy = (
+      workflowService.findAllApprovals as jest.Mock
+    ).mockResolvedValue(expected);
 
     const query = { page: 1, pageSize: 20 };
     const result = await controller.findAll(salesUser, query);
@@ -52,11 +56,11 @@ describe('ApprovalsController', () => {
     expect(result).toEqual(expected);
   });
 
-  it('forwards full CurrentUserPayload to approvalsService.findOne', async () => {
+  it('forwards full CurrentUserPayload to dossierWorkflowService.findOneApproval', async () => {
     const expected = { data: { id: 'appr-1' } };
-    const findOneSpy = jest
-      .spyOn(approvalsService, 'findOne')
-      .mockResolvedValue(expected as any);
+    const findOneSpy = (
+      workflowService.findOneApproval as jest.Mock
+    ).mockResolvedValue(expected);
 
     const result = await controller.findOne(salesUser, 'appr-1');
 

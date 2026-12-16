@@ -23,8 +23,12 @@ import { Payment } from './entities/payment.entity';
 import { DossierPassenger } from './entities/dossier-passenger.entity';
 import { Estimate } from '../estimates/entities/estimate.entity';
 import { Customer } from '../customers/entities/customer.entity';
+import { CustomerAccessPolicyService } from '../customers/customer-access-policy.service';
 import { User } from '../users/entities/user.entity';
+import { BusinessLine } from '../master-data/entities/business-line.entity';
+import { MarketType } from '../master-data/entities/market-type.entity';
 import { AuditLog } from '../audit-logs/entities/audit-log.entity';
+import { toIsoDateOnly } from '../../common/utils/formatters.util';
 import { QueryDossierDto } from './dto/query-dossier.dto';
 import { QueryArchivedDossierDto } from './dto/query-archived-dossier.dto';
 import { CreateDossierDto } from './dto/create-dossier.dto';
@@ -34,6 +38,7 @@ import { QueryCommentDto } from './dto/query-comment.dto';
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { PaginatedResponse } from '../../common/interfaces/api-response.interface';
 import { DossierStatus, PaymentStatus } from '../../common/enums';
+import { hasAuthenticSuperAdmin } from '../../common/constants/system-roles';
 import { toPublicUser } from '../../common/utils/public-user';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { DossierAccessPolicyService } from './dossier-access-policy.service';
@@ -42,6 +47,11 @@ import {
   AuditEntityType,
 } from '../audit-logs/audit-event.constants';
 import { createTenantScopedRepository, TenantScopedRepositoryType } from '../../common/tenant';
+import {
+  validateDossierCatalogReferences,
+  validateDossierCustomerReference,
+  validateDossierUserReferences,
+} from './dossier-reference-validator.util';
 
 export interface DossierSummaryMetrics {
   total: number;
@@ -75,6 +85,8 @@ export class DossiersService {
     private readonly dataSource: DataSource,
     @Optional()
     private readonly notificationsService?: NotificationsService,
+    @Optional()
+    private readonly customerAccessPolicy?: CustomerAccessPolicyService,
   ) {
     this.dossierRepository = createTenantScopedRepository(dossierRepository);
   }
@@ -463,22 +475,36 @@ export class DossiersService {
       );
     }
 
-    if (createDossierDto.customerId) {
-      const customer = await this.customerRepository.findOne({
-        where: { id: createDossierDto.customerId, organizationId },
-      });
-      if (!customer) {
-        throw new BadRequestException(
-          'Khách hàng không tồn tại hoặc không thuộc tổ chức của bạn',
-        );
-      }
+    if (
+      !this.dossierAccessPolicy.isAdmin(user) &&
+      createDossierDto.salesUserId &&
+      createDossierDto.salesUserId !== user.id
+    ) {
+      throw new ForbiddenException(
+        'Chỉ quản trị viên mới được phép tạo hồ sơ gán cho nhân viên Sales khác',
+      );
     }
+
+    await validateDossierCustomerReference({
+      user,
+      customerId: createDossierDto.customerId,
+      customerRepository: this.customerRepository,
+      customerAccessPolicy: this.customerAccessPolicy,
+      dossierRepository: this.dossierRepository,
+    });
 
     await this.assertAssignedUsersInOrganization(
       organizationId,
       createDossierDto.salesUserId || user.id,
       createDossierDto.operatorUserId,
     );
+
+    await validateDossierCatalogReferences({
+      businessLineId: createDossierDto.businessLineId,
+      marketTypeId: createDossierDto.marketTypeId,
+      businessLineRepository: this.dataSource?.getRepository?.(BusinessLine),
+      marketTypeRepository: this.dataSource?.getRepository?.(MarketType),
+    });
 
     const dossier = this.dossierRepository.create({
       ...createDossierDto,
@@ -596,31 +622,90 @@ export class DossiersService {
           );
         }
 
-        if (updateData.customerId) {
-          const customer = await this.customerRepository.findOne({
-            where: { id: updateData.customerId, organizationId },
-          });
-          if (!customer) {
-            throw new BadRequestException(
-              'Khách hàng không tồn tại hoặc không thuộc tổ chức của bạn',
+        const isCallerAdmin = this.dossierAccessPolicy.isAdmin(user);
+        const isCeoOverride =
+          hasAuthenticSuperAdmin(user) ||
+          (user.roles || []).includes('CEO_ADMIN');
+        const postReviewStatuses = [
+          DossierStatus.APPROVED,
+          DossierStatus.COMPLETED,
+        ];
+        if (postReviewStatuses.includes(dossier.status) && !isCeoOverride) {
+          const sensitiveFieldsChanged =
+            this.hasFieldChanged(updateData.salesUserId, dossier.salesUserId) ||
+            this.hasFieldChanged(
+              updateData.operatorUserId,
+              dossier.operatorUserId,
+            ) ||
+            this.hasFieldChanged(updateData.customerId, dossier.customerId) ||
+            this.hasDateFieldChanged(
+              updateData.revenueRecognitionDate,
+              dossier.revenueRecognitionDate,
+            ) ||
+            this.hasDateFieldChanged(updateData.startDate, dossier.startDate) ||
+            this.hasDateFieldChanged(updateData.endDate, dossier.endDate);
+          if (sensitiveFieldsChanged) {
+            throw new ForbiddenException(
+              'Chỉ Ban Giám đốc (CEO) mới được phép chỉnh sửa thông tin nhạy cảm sau khi hồ sơ đã được phê duyệt',
             );
           }
+        }
+
+        if (
+          !isCallerAdmin &&
+          updateData.salesUserId !== undefined &&
+          updateData.salesUserId !== dossier.salesUserId
+        ) {
+          throw new ForbiddenException(
+            'Chỉ quản trị viên mới được phép thay đổi Sales phụ trách hồ sơ',
+          );
+        }
+
+        const txCustomerRepo =
+          typeof manager?.getRepository === 'function'
+            ? manager.getRepository(Customer)
+            : this.customerRepository;
+        const txUserRepo =
+          typeof manager?.getRepository === 'function'
+            ? manager.getRepository(User)
+            : this.userRepository;
+        const txBusinessLineRepo =
+          typeof manager?.getRepository === 'function'
+            ? manager.getRepository(BusinessLine)
+            : this.dataSource?.getRepository?.(BusinessLine);
+        const txMarketTypeRepo =
+          typeof manager?.getRepository === 'function'
+            ? manager.getRepository(MarketType)
+            : this.dataSource?.getRepository?.(MarketType);
+
+        if (updateData.customerId) {
+          await validateDossierCustomerReference({
+            user,
+            customerId: updateData.customerId,
+            customerRepository: txCustomerRepo,
+            customerAccessPolicy: this.customerAccessPolicy,
+            dossierRepository: txDossierRepo,
+          });
         }
 
         await this.assertAssignedUsersInOrganization(
           organizationId,
           updateData.salesUserId,
           updateData.operatorUserId,
+          txUserRepo,
         );
+
+        await validateDossierCatalogReferences({
+          businessLineId: updateData.businessLineId,
+          marketTypeId: updateData.marketTypeId,
+          businessLineRepository: txBusinessLineRepo,
+          marketTypeRepository: txMarketTypeRepo,
+        });
 
         Object.assign(dossier, updateData);
 
-        const normalizedStart = dossier.startDate
-          ? String(dossier.startDate).slice(0, 10)
-          : undefined;
-        const normalizedEnd = dossier.endDate
-          ? String(dossier.endDate).slice(0, 10)
-          : undefined;
+        const normalizedStart = toIsoDateOnly(dossier.startDate);
+        const normalizedEnd = toIsoDateOnly(dossier.endDate);
 
         if (
           normalizedStart &&
@@ -634,15 +719,11 @@ export class DossiersService {
 
         const scheduleUpdated =
           updateData.startDate !== undefined || updateData.endDate !== undefined;
-        const prevStartOnly = prevStartDate
-          ? String(prevStartDate).slice(0, 10)
-          : undefined;
-        const prevEndOnly = prevEndDate
-          ? String(prevEndDate).slice(0, 10)
-          : undefined;
-        const currentRecogOnly = dossier.revenueRecognitionDate
-          ? String(dossier.revenueRecognitionDate).slice(0, 10)
-          : undefined;
+        const prevStartOnly = toIsoDateOnly(prevStartDate);
+        const prevEndOnly = toIsoDateOnly(prevEndDate);
+        const currentRecogOnly = toIsoDateOnly(
+          dossier.revenueRecognitionDate,
+        );
 
         const recognitionWasDefaulted =
           !currentRecogOnly ||
@@ -724,27 +805,34 @@ export class DossiersService {
     return updatedDossier;
   }
 
+  private hasFieldChanged(
+    incoming: string | null | undefined,
+    current: string | null | undefined,
+  ): boolean {
+    if (incoming === undefined) return false;
+    return (incoming ?? null) !== (current ?? null);
+  }
+
+  private hasDateFieldChanged(
+    incoming: string | Date | null | undefined,
+    current: string | Date | null | undefined,
+  ): boolean {
+    if (incoming === undefined) return false;
+    return toIsoDateOnly(incoming) !== toIsoDateOnly(current);
+  }
+
   private async assertAssignedUsersInOrganization(
     organizationId: string,
     salesUserId?: string | null,
     operatorUserId?: string | null,
+    userRepositoryOverride?: Repository<User>,
   ): Promise<void> {
-    const userIds = [salesUserId, operatorUserId].filter(
-      (id): id is string => typeof id === 'string' && id.length > 0,
-    );
-    const uniqueUserIds = [...new Set(userIds)];
-    if (uniqueUserIds.length === 0) return;
-
-    const users = await this.userRepository.find({
-      where: uniqueUserIds.map((id) => ({ id, organizationId })),
-      select: { id: true },
+    await validateDossierUserReferences({
+      organizationId,
+      userRepository: userRepositoryOverride ?? this.userRepository,
+      salesUserId,
+      operatorUserId,
     });
-    const foundIds = new Set(users.map((candidate) => candidate.id));
-    if (uniqueUserIds.some((id) => !foundIds.has(id))) {
-      throw new BadRequestException(
-        'Người phụ trách không tồn tại hoặc không thuộc tổ chức của bạn',
-      );
-    }
   }
 
   async remove(

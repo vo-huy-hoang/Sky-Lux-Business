@@ -78,26 +78,41 @@ describe('RolesGuard (Hierarchical RBAC)', () => {
     expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
   });
 
-  it('should allow SUPER_ADMIN on any required role (universal bypass)', () => {
+  it('should allow authentic system SUPER_ADMIN on any required role (universal bypass)', () => {
     reflector.getAllAndOverride.mockImplementation((key: string) => {
       if (key === IS_PUBLIC_KEY) return false;
       if (key === ROLES_KEY) return ['OPERATOR', 'SALES'];
       return undefined;
     });
 
-    const context = createMockContext({ id: 'u1', roles: ['SUPER_ADMIN'] });
+    const context = createMockContext({ id: 'u1', roles: ['SUPER_ADMIN'], isSystem: true });
     expect(guard.canActivate(context)).toBe(true);
   });
 
-  it('should allow SUPER_ADMIN on @Roles("SUPER_ADMIN")', () => {
+  it('should allow authentic system SUPER_ADMIN on @Roles("SUPER_ADMIN")', () => {
     reflector.getAllAndOverride.mockImplementation((key: string) => {
       if (key === IS_PUBLIC_KEY) return false;
       if (key === ROLES_KEY) return ['SUPER_ADMIN'];
       return undefined;
     });
 
-    const context = createMockContext({ id: 'u1', roles: ['SUPER_ADMIN'] });
+    const context = createMockContext({ id: 'u1', roles: ['SUPER_ADMIN'], isSystem: true });
     expect(guard.canActivate(context)).toBe(true);
+  });
+
+  it('should REJECT non-system SUPER_ADMIN claim when isSystem is false or missing', () => {
+    reflector.getAllAndOverride.mockImplementation((key: string) => {
+      if (key === IS_PUBLIC_KEY) return false;
+      if (key === ROLES_KEY) return ['SUPER_ADMIN'];
+      return undefined;
+    });
+
+    expect(() =>
+      guard.canActivate(createMockContext({ id: 'u-fake-1', roles: ['SUPER_ADMIN'], isSystem: false })),
+    ).toThrow(ForbiddenException);
+    expect(() =>
+      guard.canActivate(createMockContext({ id: 'u-fake-2', roles: ['SUPER_ADMIN'] })),
+    ).toThrow(ForbiddenException);
   });
 
   it('should REJECT CEO_ADMIN on @Roles("SUPER_ADMIN") (strict hierarchy)', () => {

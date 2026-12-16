@@ -1,7 +1,10 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Not, Repository } from 'typeorm';
-import { QueryDashboardDto } from './dto/query-dashboard.dto';
+import {
+  DASHBOARD_TREND_BOUNDS,
+  QueryDashboardDto,
+} from './dto/query-dashboard.dto';
 export type {
   SupplierSpendSummaryDto,
   SupplierSpendItemDto,
@@ -31,6 +34,7 @@ import {
   LATEST_APPROVED_ESTIMATE_SUBQUERY,
   VALUED_COST_NET_SQL,
   VALUED_REVENUE_NET_SQL,
+  applyCountablePostApprovalDossierFilter,
   zonedMonthKeySql,
 } from '../financials/financial-read-model.sql';
 
@@ -208,27 +212,34 @@ export class DashboardsService {
         this.supplierRepository.count({
           where: { organizationId },
         }),
-        this.revenueLineRepository
-          .createQueryBuilder('line')
-          .select(
-            "COALESCE(NULLIF(dossier.market_type_name, ''), 'Chưa phân loại')",
-            'marketTypeName',
-          )
-          .addSelect(
-            `COALESCE(SUM(${VALUED_REVENUE_NET_SQL('line')}), 0)`,
-            'amount',
-          )
-          .innerJoin('line.estimate', 'estimate')
-          .innerJoin('estimate.dossier', 'dossier')
-          .where('dossier.organizationId = :organizationId', { organizationId })
-          .andWhere('line.organizationId = :organizationId', { organizationId })
-          .andWhere('estimate.status = :approvedEstimateStatus', {
-            approvedEstimateStatus: EstimateStatus.APPROVED,
-          })
-          .andWhere(`estimate.id = ${LATEST_APPROVED_ESTIMATE_SUBQUERY}`, {
-            organizationId,
-            approvedEstimateStatus: EstimateStatus.APPROVED,
-          })
+        applyCountablePostApprovalDossierFilter(
+          this.revenueLineRepository
+            .createQueryBuilder('line')
+            .select(
+              "COALESCE(NULLIF(dossier.market_type_name, ''), 'Chưa phân loại')",
+              'marketTypeName',
+            )
+            .addSelect(
+              `COALESCE(SUM(${VALUED_REVENUE_NET_SQL('line')}), 0)`,
+              'amount',
+            )
+            .innerJoin('line.estimate', 'estimate')
+            .innerJoin('estimate.dossier', 'dossier')
+            .where('dossier.organizationId = :organizationId', {
+              organizationId,
+            })
+            .andWhere('line.organizationId = :organizationId', {
+              organizationId,
+            })
+            .andWhere('estimate.status = :approvedEstimateStatus', {
+              approvedEstimateStatus: EstimateStatus.APPROVED,
+            })
+            .andWhere(`estimate.id = ${LATEST_APPROVED_ESTIMATE_SUBQUERY}`, {
+              organizationId,
+              approvedEstimateStatus: EstimateStatus.APPROVED,
+            }),
+          'dossier',
+        )
           .andWhere('estimate.approvedAt BETWEEN :start AND :end', {
             start: startUtc,
             end: endUtc,
@@ -244,27 +255,34 @@ export class DashboardsService {
           endUtc,
           topLimit: 6,
         }),
-        this.revenueLineRepository
-          .createQueryBuilder('line')
-          .select(
-            "COALESCE(NULLIF(dossier.business_line_name, ''), 'Chưa phân loại')",
-            'businessLineName',
-          )
-          .addSelect(
-            `COALESCE(SUM(${VALUED_REVENUE_NET_SQL('line')}), 0)`,
-            'amount',
-          )
-          .innerJoin('line.estimate', 'estimate')
-          .innerJoin('estimate.dossier', 'dossier')
-          .where('dossier.organizationId = :organizationId', { organizationId })
-          .andWhere('line.organizationId = :organizationId', { organizationId })
-          .andWhere('estimate.status = :approvedEstimateStatus', {
-            approvedEstimateStatus: EstimateStatus.APPROVED,
-          })
-          .andWhere(`estimate.id = ${LATEST_APPROVED_ESTIMATE_SUBQUERY}`, {
-            organizationId,
-            approvedEstimateStatus: EstimateStatus.APPROVED,
-          })
+        applyCountablePostApprovalDossierFilter(
+          this.revenueLineRepository
+            .createQueryBuilder('line')
+            .select(
+              "COALESCE(NULLIF(dossier.business_line_name, ''), 'Chưa phân loại')",
+              'businessLineName',
+            )
+            .addSelect(
+              `COALESCE(SUM(${VALUED_REVENUE_NET_SQL('line')}), 0)`,
+              'amount',
+            )
+            .innerJoin('line.estimate', 'estimate')
+            .innerJoin('estimate.dossier', 'dossier')
+            .where('dossier.organizationId = :organizationId', {
+              organizationId,
+            })
+            .andWhere('line.organizationId = :organizationId', {
+              organizationId,
+            })
+            .andWhere('estimate.status = :approvedEstimateStatus', {
+              approvedEstimateStatus: EstimateStatus.APPROVED,
+            })
+            .andWhere(`estimate.id = ${LATEST_APPROVED_ESTIMATE_SUBQUERY}`, {
+              organizationId,
+              approvedEstimateStatus: EstimateStatus.APPROVED,
+            }),
+          'dossier',
+        )
           .andWhere('estimate.approvedAt BETWEEN :start AND :end', {
             start: startUtc,
             end: endUtc,
@@ -395,6 +413,15 @@ export class DashboardsService {
   }
 
   async getOperatorMonthlyTrend(organizationId: string, monthsCount = 6) {
+    if (
+      !Number.isInteger(monthsCount) ||
+      monthsCount < DASHBOARD_TREND_BOUNDS.MIN_MONTHS ||
+      monthsCount > DASHBOARD_TREND_BOUNDS.MAX_MONTHS
+    ) {
+      throw new BadRequestException(
+        `Số tháng thống kê phải là số nguyên từ ${DASHBOARD_TREND_BOUNDS.MIN_MONTHS} đến ${DASHBOARD_TREND_BOUNDS.MAX_MONTHS}`,
+      );
+    }
     const cacheKey = `dashboard:operator:monthly-trend:v2:${organizationId}:${monthsCount}`;
 
     const compute = async () => {
@@ -511,48 +538,62 @@ export class DashboardsService {
           allTime,
           limit: 5,
         }),
-        this.costLineRepository
-          .createQueryBuilder('line')
-          .select('category.name', 'categoryName')
-          .addSelect(
-            `COALESCE(SUM(${VALUED_COST_NET_SQL('line')}), 0)`,
-            'amount',
-          )
-          .innerJoin('line.estimate', 'estimate')
-          .innerJoin('estimate.dossier', 'dossier')
-          .innerJoin('line.serviceCategory', 'category')
-          .where('dossier.organizationId = :organizationId', { organizationId })
-          .andWhere('line.organizationId = :organizationId', { organizationId })
-          .andWhere('estimate.status = :approvedEstimateStatus', {
-            approvedEstimateStatus: EstimateStatus.APPROVED,
-          })
-          .andWhere(`estimate.id = ${LATEST_APPROVED_ESTIMATE_SUBQUERY}`, {
-            organizationId,
-            approvedEstimateStatus: EstimateStatus.APPROVED,
-          })
+        applyCountablePostApprovalDossierFilter(
+          this.costLineRepository
+            .createQueryBuilder('line')
+            .select('category.name', 'categoryName')
+            .addSelect(
+              `COALESCE(SUM(${VALUED_COST_NET_SQL('line')}), 0)`,
+              'amount',
+            )
+            .innerJoin('line.estimate', 'estimate')
+            .innerJoin('estimate.dossier', 'dossier')
+            .innerJoin('line.serviceCategory', 'category')
+            .where('dossier.organizationId = :organizationId', {
+              organizationId,
+            })
+            .andWhere('line.organizationId = :organizationId', {
+              organizationId,
+            })
+            .andWhere('estimate.status = :approvedEstimateStatus', {
+              approvedEstimateStatus: EstimateStatus.APPROVED,
+            })
+            .andWhere(`estimate.id = ${LATEST_APPROVED_ESTIMATE_SUBQUERY}`, {
+              organizationId,
+              approvedEstimateStatus: EstimateStatus.APPROVED,
+            }),
+          'dossier',
+        )
           .groupBy('category.name')
           .getRawMany(),
-        this.revenueLineRepository
-          .createQueryBuilder('line')
-          .select(
-            "COALESCE(NULLIF(dossier.business_line_name, ''), 'Chưa phân loại')",
-            'businessLineName',
-          )
-          .addSelect(
-            `COALESCE(SUM(${VALUED_REVENUE_NET_SQL('line')}), 0)`,
-            'amount',
-          )
-          .innerJoin('line.estimate', 'estimate')
-          .innerJoin('estimate.dossier', 'dossier')
-          .where('dossier.organizationId = :organizationId', { organizationId })
-          .andWhere('line.organizationId = :organizationId', { organizationId })
-          .andWhere('estimate.status = :approvedEstimateStatus', {
-            approvedEstimateStatus: EstimateStatus.APPROVED,
-          })
-          .andWhere(`estimate.id = ${LATEST_APPROVED_ESTIMATE_SUBQUERY}`, {
-            organizationId,
-            approvedEstimateStatus: EstimateStatus.APPROVED,
-          })
+        applyCountablePostApprovalDossierFilter(
+          this.revenueLineRepository
+            .createQueryBuilder('line')
+            .select(
+              "COALESCE(NULLIF(dossier.business_line_name, ''), 'Chưa phân loại')",
+              'businessLineName',
+            )
+            .addSelect(
+              `COALESCE(SUM(${VALUED_REVENUE_NET_SQL('line')}), 0)`,
+              'amount',
+            )
+            .innerJoin('line.estimate', 'estimate')
+            .innerJoin('estimate.dossier', 'dossier')
+            .where('dossier.organizationId = :organizationId', {
+              organizationId,
+            })
+            .andWhere('line.organizationId = :organizationId', {
+              organizationId,
+            })
+            .andWhere('estimate.status = :approvedEstimateStatus', {
+              approvedEstimateStatus: EstimateStatus.APPROVED,
+            })
+            .andWhere(`estimate.id = ${LATEST_APPROVED_ESTIMATE_SUBQUERY}`, {
+              organizationId,
+              approvedEstimateStatus: EstimateStatus.APPROVED,
+            }),
+          'dossier',
+        )
           .andWhere(
             '(:allTime = true OR estimate.approvedAt BETWEEN :start AND :end)',
             {
@@ -573,22 +614,27 @@ export class DashboardsService {
           allTime,
           topLimit: 6,
         }),
-        this.dossierRepository
-          .createQueryBuilder('dossier')
-          .select(
-            "COALESCE(NULLIF(dossier.market_type_name, ''), 'Chưa phân loại')",
-            'marketName',
-          )
-          .addSelect('COUNT(DISTINCT dossier.id)', 'dossiers')
-          .innerJoin('dossier.estimates', 'estimate')
-          .where('dossier.organizationId = :organizationId', { organizationId })
-          .andWhere('estimate.status = :approvedEstimateStatus', {
-            approvedEstimateStatus: EstimateStatus.APPROVED,
-          })
-          .andWhere(`estimate.id = ${LATEST_APPROVED_ESTIMATE_SUBQUERY}`, {
-            organizationId,
-            approvedEstimateStatus: EstimateStatus.APPROVED,
-          })
+        applyCountablePostApprovalDossierFilter(
+          this.dossierRepository
+            .createQueryBuilder('dossier')
+            .select(
+              "COALESCE(NULLIF(dossier.market_type_name, ''), 'Chưa phân loại')",
+              'marketName',
+            )
+            .addSelect('COUNT(DISTINCT dossier.id)', 'dossiers')
+            .innerJoin('dossier.estimates', 'estimate')
+            .where('dossier.organizationId = :organizationId', {
+              organizationId,
+            })
+            .andWhere('estimate.status = :approvedEstimateStatus', {
+              approvedEstimateStatus: EstimateStatus.APPROVED,
+            })
+            .andWhere(`estimate.id = ${LATEST_APPROVED_ESTIMATE_SUBQUERY}`, {
+              organizationId,
+              approvedEstimateStatus: EstimateStatus.APPROVED,
+            }),
+          'dossier',
+        )
           .andWhere(
             '(:allTime = true OR estimate.approvedAt BETWEEN :start AND :end)',
             {
@@ -601,27 +647,34 @@ export class DashboardsService {
             "COALESCE(NULLIF(dossier.market_type_name, ''), 'Chưa phân loại')",
           )
           .getRawMany(),
-        this.revenueLineRepository
-          .createQueryBuilder('line')
-          .select(
-            "COALESCE(NULLIF(dossier.market_type_name, ''), 'Chưa phân loại')",
-            'marketName',
-          )
-          .addSelect(
-            `COALESCE(SUM(${VALUED_REVENUE_NET_SQL('line')}), 0)`,
-            'revenue',
-          )
-          .innerJoin('line.estimate', 'estimate')
-          .innerJoin('estimate.dossier', 'dossier')
-          .where('dossier.organizationId = :organizationId', { organizationId })
-          .andWhere('line.organizationId = :organizationId', { organizationId })
-          .andWhere('estimate.status = :approvedEstimateStatus', {
-            approvedEstimateStatus: EstimateStatus.APPROVED,
-          })
-          .andWhere(`estimate.id = ${LATEST_APPROVED_ESTIMATE_SUBQUERY}`, {
-            organizationId,
-            approvedEstimateStatus: EstimateStatus.APPROVED,
-          })
+        applyCountablePostApprovalDossierFilter(
+          this.revenueLineRepository
+            .createQueryBuilder('line')
+            .select(
+              "COALESCE(NULLIF(dossier.market_type_name, ''), 'Chưa phân loại')",
+              'marketName',
+            )
+            .addSelect(
+              `COALESCE(SUM(${VALUED_REVENUE_NET_SQL('line')}), 0)`,
+              'revenue',
+            )
+            .innerJoin('line.estimate', 'estimate')
+            .innerJoin('estimate.dossier', 'dossier')
+            .where('dossier.organizationId = :organizationId', {
+              organizationId,
+            })
+            .andWhere('line.organizationId = :organizationId', {
+              organizationId,
+            })
+            .andWhere('estimate.status = :approvedEstimateStatus', {
+              approvedEstimateStatus: EstimateStatus.APPROVED,
+            })
+            .andWhere(`estimate.id = ${LATEST_APPROVED_ESTIMATE_SUBQUERY}`, {
+              organizationId,
+              approvedEstimateStatus: EstimateStatus.APPROVED,
+            }),
+          'dossier',
+        )
           .andWhere(
             '(:allTime = true OR estimate.approvedAt BETWEEN :start AND :end)',
             {
@@ -635,27 +688,34 @@ export class DashboardsService {
           )
           .orderBy('revenue', 'DESC')
           .getRawMany(),
-        this.costLineRepository
-          .createQueryBuilder('line')
-          .select(
-            "COALESCE(NULLIF(dossier.market_type_name, ''), 'Chưa phân loại')",
-            'marketName',
-          )
-          .addSelect(
-            `COALESCE(SUM(${VALUED_COST_NET_SQL('line')}), 0)`,
-            'cost',
-          )
-          .innerJoin('line.estimate', 'estimate')
-          .innerJoin('estimate.dossier', 'dossier')
-          .where('dossier.organizationId = :organizationId', { organizationId })
-          .andWhere('line.organizationId = :organizationId', { organizationId })
-          .andWhere('estimate.status = :approvedEstimateStatus', {
-            approvedEstimateStatus: EstimateStatus.APPROVED,
-          })
-          .andWhere(`estimate.id = ${LATEST_APPROVED_ESTIMATE_SUBQUERY}`, {
-            organizationId,
-            approvedEstimateStatus: EstimateStatus.APPROVED,
-          })
+        applyCountablePostApprovalDossierFilter(
+          this.costLineRepository
+            .createQueryBuilder('line')
+            .select(
+              "COALESCE(NULLIF(dossier.market_type_name, ''), 'Chưa phân loại')",
+              'marketName',
+            )
+            .addSelect(
+              `COALESCE(SUM(${VALUED_COST_NET_SQL('line')}), 0)`,
+              'cost',
+            )
+            .innerJoin('line.estimate', 'estimate')
+            .innerJoin('estimate.dossier', 'dossier')
+            .where('dossier.organizationId = :organizationId', {
+              organizationId,
+            })
+            .andWhere('line.organizationId = :organizationId', {
+              organizationId,
+            })
+            .andWhere('estimate.status = :approvedEstimateStatus', {
+              approvedEstimateStatus: EstimateStatus.APPROVED,
+            })
+            .andWhere(`estimate.id = ${LATEST_APPROVED_ESTIMATE_SUBQUERY}`, {
+              organizationId,
+              approvedEstimateStatus: EstimateStatus.APPROVED,
+            }),
+          'dossier',
+        )
           .andWhere(
             '(:allTime = true OR estimate.approvedAt BETWEEN :start AND :end)',
             {
@@ -764,6 +824,16 @@ export class DashboardsService {
     year = resolvePeriodRange('YEARLY', new Date()).year,
     allTime = false,
   ) {
+    if (
+      !allTime &&
+      (!Number.isInteger(year) ||
+        year < DASHBOARD_TREND_BOUNDS.MIN_YEAR ||
+        year > DASHBOARD_TREND_BOUNDS.MAX_YEAR)
+    ) {
+      throw new BadRequestException(
+        `Năm thống kê phải là số nguyên từ ${DASHBOARD_TREND_BOUNDS.MIN_YEAR} đến ${DASHBOARD_TREND_BOUNDS.MAX_YEAR}`,
+      );
+    }
     const cacheKey = `dashboard:ceo:monthly-trend:v2:${organizationId}:${allTime ? 'all-time' : year}`;
 
     const compute = async () => {

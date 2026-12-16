@@ -79,8 +79,16 @@ describeDatabase('production admin bootstrap PostgreSQL integration', () => {
     });
     expect(user.status).toBe('ACTIVE');
     expect(user.roles.map(({ code }) => code)).toEqual(['SUPER_ADMIN']);
-    expect(user.passwordHash).not.toBe(password);
-    expect(await bcrypt.compare(password, user.passwordHash)).toBe(true);
+    const userWithHash = await db
+      .getRepository(User)
+      .createQueryBuilder('user')
+      .leftJoinAndSelect('user.roles', 'roles')
+      .addSelect('user.passwordHash')
+      .where('user.email = :email', { email: 'admin@example.com' })
+      .getOneOrFail();
+    expect(userWithHash.passwordHash).not.toBe(password);
+    expect(await bcrypt.compare(password, userWithHash.passwordHash)).toBe(true);
+    expect(user.passwordHash).toBeUndefined();
     expect(
       await db
         .getRepository(RolePermission)
@@ -132,9 +140,11 @@ describeDatabase('production admin bootstrap PostgreSQL integration', () => {
   it('a second apply is an idempotent no-op and never changes the password', async () => {
     await runProductionAdminBootstrap(db, input, { apply: true });
     const userRepo = db.getRepository(User);
-    const before = await userRepo.findOneByOrFail({
-      email: 'admin@example.com',
-    });
+    const before = await userRepo
+      .createQueryBuilder('user')
+      .addSelect('user.passwordHash')
+      .where('user.email = :email', { email: 'admin@example.com' })
+      .getOneOrFail();
     const changedInput = {
       ...input,
       email: 'other-admin@example.com',
@@ -145,9 +155,11 @@ describeDatabase('production admin bootstrap PostgreSQL integration', () => {
       (await runProductionAdminBootstrap(db, changedInput, { apply: true }))
         .status,
     ).toBe('already_bootstrapped');
-    const after = await userRepo.findOneByOrFail({
-      email: 'admin@example.com',
-    });
+    const after = await userRepo
+      .createQueryBuilder('user')
+      .addSelect('user.passwordHash')
+      .where('user.email = :email', { email: 'admin@example.com' })
+      .getOneOrFail();
     expect(after.passwordHash).toBe(before.passwordHash);
     expect(await userRepo.count()).toBe(1);
   });
