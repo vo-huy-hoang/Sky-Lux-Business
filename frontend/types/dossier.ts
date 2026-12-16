@@ -106,6 +106,8 @@ export interface DossierItem {
     id: string;
     code: string;
     displayName: string;
+    phone?: string | null;
+    email?: string | null;
     taxCode?: string;
   };
   salesUser?: {

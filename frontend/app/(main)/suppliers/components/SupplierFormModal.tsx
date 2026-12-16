@@ -14,6 +14,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { suppliersService } from '@/services/suppliers.service';
 import { queryKeys } from '@/lib/query-keys';
 import { SupplierItem, CreateSupplierInput } from '@/types/supplier';
+import { useAssignableUsers } from '@/hooks/use-kpis';
+import { useAuthStore } from '@/lib/stores/auth-store';
 
 const { Option } = Select;
 const { TextArea } = Input;
@@ -35,6 +37,24 @@ export const SupplierFormModal: React.FC<SupplierFormModalProps> = ({
   const [form] = Form.useForm();
   const queryClient = useQueryClient();
   const isEdit = Boolean(initialData);
+  const authUser = useAuthStore((state) => state.user);
+  const canAssignSales = useAuthStore((state) =>
+    Boolean(
+      state.isExecutiveAdmin?.() ||
+        (state.hasPermission?.('kpi.manage') &&
+          (state.hasPermission?.('kpi.view.team') ||
+            state.hasPermission?.('kpi.view.all'))),
+    ),
+  );
+  const { data: assigneesResp, isLoading: isLoadingAssignees } = useAssignableUsers(
+    visible && canAssignSales,
+  );
+  const salesOptions = (assigneesResp?.data || []).map((user) => ({
+    value: user.id,
+    label: user.employeeCode
+      ? `${user.fullName} (${user.employeeCode})`
+      : user.fullName,
+  }));
 
   useEffect(() => {
     if (visible) {
@@ -50,6 +70,7 @@ export const SupplierFormModal: React.FC<SupplierFormModalProps> = ({
           address: initialData.address,
           paymentTerms: initialData.paymentTerms,
           status: initialData.status || 'ACTIVE',
+          assignedSalesId: initialData.assignedSalesId ?? undefined,
         });
       } else {
         form.resetFields();
@@ -66,6 +87,7 @@ export const SupplierFormModal: React.FC<SupplierFormModalProps> = ({
     onSuccess: () => {
       message.success('Tạo nhà cung cấp thành công');
       queryClient.invalidateQueries({ queryKey: queryKeys.suppliers.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.kpis.all });
       form.resetFields();
       onCancel();
       onSuccess?.();
@@ -85,11 +107,7 @@ export const SupplierFormModal: React.FC<SupplierFormModalProps> = ({
     onSuccess: () => {
       message.success('Cập nhật nhà cung cấp thành công');
       queryClient.invalidateQueries({ queryKey: queryKeys.suppliers.all });
-      if (initialData?.id) {
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.suppliers.detail(initialData.id),
-        });
-      }
+      queryClient.invalidateQueries({ queryKey: queryKeys.kpis.all });
       form.resetFields();
       onCancel();
       onSuccess?.();
@@ -104,10 +122,19 @@ export const SupplierFormModal: React.FC<SupplierFormModalProps> = ({
   });
 
   const handleFinish = (values: any) => {
+    const payload: CreateSupplierInput = {
+      ...values,
+      ...(canAssignSales
+        ? {
+            assignedSalesId:
+              values.assignedSalesId ?? (isEdit ? null : undefined),
+          }
+        : {}),
+    };
     if (isEdit) {
-      updateMutation.mutate(values);
+      updateMutation.mutate(payload);
     } else {
-      createMutation.mutate(values);
+      createMutation.mutate(payload);
     }
   };
 
@@ -228,12 +255,45 @@ export const SupplierFormModal: React.FC<SupplierFormModalProps> = ({
           </Col>
         </Row>
 
-        <Form.Item
-          name="address"
-          label="Địa chỉ"
-        >
-          <Input placeholder="VD: Số 123 Đường Trần Hưng Đạo, Quận 1, TP. HCM" />
-        </Form.Item>
+        <Row gutter={16}>
+          <Col span={12}>
+            <Form.Item
+              name="address"
+              label="Địa chỉ"
+            >
+              <Input placeholder="VD: Số 123 Đường Trần Hưng Đạo, Quận 1, TP. HCM" />
+            </Form.Item>
+          </Col>
+          <Col span={12}>
+            {canAssignSales ? (
+              <Form.Item
+                name="assignedSalesId"
+                label="Nhân sự Sales phụ trách"
+              >
+                <Select
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  loading={isLoadingAssignees}
+                  placeholder="Chọn Sales mang về đối tác (tùy chọn)"
+                  options={salesOptions}
+                />
+              </Form.Item>
+            ) : (
+              <Form.Item label="Nhân sự Sales phụ trách">
+                <Input
+                  disabled
+                  value={
+                    initialData?.assignedSales?.fullName ||
+                    (!isEdit
+                      ? `${authUser?.fullName || 'Tài khoản hiện tại'} (tự động gắn)`
+                      : 'Chưa phân công')
+                  }
+                />
+              </Form.Item>
+            )}
+          </Col>
+        </Row>
 
         <Form.Item
           name="paymentTerms"

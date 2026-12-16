@@ -32,6 +32,7 @@ import {
   normalizeCalendarDate,
 } from '../schedule-date-extractor';
 import { resolveStagingMappingKeys } from '../staging-row-validator';
+import { evaluateCustomerContact } from '../customer-contact-policy';
 import {
   CustomerIdentity,
   CustomerIdentityIndex,
@@ -251,9 +252,6 @@ export class ImportProcessor extends WorkerHost {
     } = resolveStagingMappingKeys(mapping);
     const priorityKey = mapping.priorityColumn || 'Mức độ ưu tiên';
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    const phoneRegex = /^[0-9+\s().-]{8,20}$/;
-
     for (const row of rows) {
       const errors: string[] = [];
       const data = row.rawData;
@@ -299,14 +297,25 @@ export class ImportProcessor extends WorkerHost {
         errors.push(`${customerNameKey} không được để trống`);
       }
 
-      // Customer fields validation
-      if (email && !emailRegex.test(email)) {
-        errors.push(`${emailKey} không đúng định dạng email`);
+      // Customer fields validation & canonical normalization via shared policy seam
+      const preContactEvaluation = evaluateCustomerContact({
+        customerName,
+        phone,
+        email,
+        phoneLabel: phoneKey,
+        emailLabel: emailKey,
+      });
+      for (const contactErr of preContactEvaluation.errors) {
+        errors.push(contactErr.message);
       }
-
-      if (phone && !phoneRegex.test(phone)) {
-        errors.push(`${phoneKey} không đúng định dạng số điện thoại`);
-      }
+      const {
+        hasEmailError: hasEmailSyntaxError,
+        hasPhoneError: hasPhoneSyntaxError,
+        normalizedPhone,
+        normalizedEmail,
+        resolvedPhone,
+        resolvedEmail,
+      } = preContactEvaluation;
 
       const normalizedDob = dob ? normalizeCalendarDate(dob) : undefined;
       if (dob) {
@@ -331,11 +340,11 @@ export class ImportProcessor extends WorkerHost {
         } else {
           customerStatus = 'NEW_TO_BE_CREATED';
         }
-      } else if (isCustomerBudget && (phone || email)) {
+      } else if (isCustomerBudget && (normalizedPhone || normalizedEmail)) {
         const matched = identityIndex.findReturningCustomer({
           name: customerName,
-          phone,
-          email,
+          phone: normalizedPhone,
+          email: normalizedEmail,
         });
         if (matched && !matched.id.startsWith('import-')) {
           customer = matched as any;
@@ -470,8 +479,20 @@ export class ImportProcessor extends WorkerHost {
         ...(effectiveCustomerName
           ? { customerName: sanitizeCellValue(effectiveCustomerName) }
           : {}),
-        ...(phone ? { phone: sanitizeCellValue(phone) } : {}),
-        ...(email ? { email: sanitizeCellValue(email) } : {}),
+        ...(resolvedPhone
+          ? {
+              phone: hasPhoneSyntaxError
+                ? sanitizeCellValue(resolvedPhone)
+                : resolvedPhone,
+            }
+          : {}),
+        ...(resolvedEmail
+          ? {
+              email: hasEmailSyntaxError
+                ? sanitizeCellValue(resolvedEmail)
+                : resolvedEmail,
+            }
+          : {}),
         ...(normalizedDob ? { dateOfBirth: normalizedDob } : {}),
         ...(budgetData
           ? {
@@ -513,16 +534,26 @@ export class ImportProcessor extends WorkerHost {
         );
         await this.errorRepository.save(errorEntities);
       } else {
+        // Evaluate contact conflicts against existing customers & prior rows BEFORE inserting this row
+        const contactPolicyEval = evaluateCustomerContact({
+          customerName: effectiveCustomerName,
+          phone: resolvedPhone || customer?.phone || '',
+          email: resolvedEmail || customer?.email || '',
+          phoneLabel: phoneKey,
+          emailLabel: emailKey,
+          identityIndex: customerCode ? undefined : identityIndex,
+        });
+
         if (
           isCustomerBudget &&
-          (phone || email) &&
-          !identityIndex.hasExactIdentity(phone, email)
+          (resolvedPhone || resolvedEmail) &&
+          !identityIndex.hasExactIdentity(resolvedPhone, resolvedEmail)
         ) {
           identityIndex.addCandidate({
             id: `import-${row.id}`,
-            displayName: customerName,
-            phone,
-            email,
+            displayName: effectiveCustomerName || customerName,
+            phone: resolvedPhone,
+            email: resolvedEmail,
           });
         }
 
@@ -600,7 +631,10 @@ export class ImportProcessor extends WorkerHost {
           }
         }
 
-        const rowWarnings: ImportStagingWarning[] = [...baseWarnings];
+        const rowWarnings: ImportStagingWarning[] = [
+          ...baseWarnings,
+          ...(isCustomerBudget ? contactPolicyEval.warnings : []),
+        ];
         if (duplicateWarning) {
           rowWarnings.push(duplicateWarning);
         }

@@ -119,6 +119,7 @@ export function SupplierManagementContent() {
     onSuccess: () => {
       message.success('Đã xóa nhà cung cấp');
       queryClient.invalidateQueries({ queryKey: queryKeys.suppliers.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.kpis.all });
     },
     onError: (err: any) => {
       const msg =
@@ -187,6 +188,7 @@ export function SupplierManagementContent() {
       const importedCount = res.imported ?? payload.length;
 
       await queryClient.invalidateQueries({ queryKey: queryKeys.suppliers.all });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.kpis.all });
       setIsImporting(false);
       setImportResultErrors([]);
       message.success(
@@ -304,6 +306,19 @@ export function SupplierManagementContent() {
           {formatCurrency(amount || 0)}
         </Text>
       ),
+    },
+    {
+      title: 'Sales phụ trách',
+      key: 'assignedSales',
+      width: 140,
+      responsive: ['xl'],
+      ellipsis: true,
+      render: (_: any, record: SupplierItem) =>
+        record.assignedSales?.fullName ? (
+          <Text>{record.assignedSales.fullName}</Text>
+        ) : (
+          <Text type="secondary">-</Text>
+        ),
     },
     {
       title: 'Trạng thái',

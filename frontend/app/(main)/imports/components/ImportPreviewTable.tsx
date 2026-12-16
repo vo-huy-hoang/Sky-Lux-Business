@@ -135,6 +135,18 @@ export function ImportPreviewTable({
     [previewData?.data],
   );
 
+  const contactConflictWarnings = useMemo(
+    () =>
+      collectImportRowWarnings(previewData?.data, "CUSTOMER_IDENTITY_CONFLICT"),
+    [previewData?.data],
+  );
+
+  const missingContactWarnings = useMemo(
+    () =>
+      collectImportRowWarnings(previewData?.data, "MISSING_CUSTOMER_CONTACT"),
+    [previewData?.data],
+  );
+
   const lookupWarnings = useMemo(
     () => collectLookupWarnings(previewData?.data),
     [previewData?.data],
@@ -409,9 +421,12 @@ export function ImportPreviewTable({
         totalPax={totalPax}
         costCount={allCosts.length}
         rawRow={rawRow}
+        allRows={previewData?.data}
         duplicateWarningCount={duplicateWarningCount}
         duplicateWarnings={duplicateWarnings}
         missingScheduleWarnings={missingScheduleWarnings}
+        contactConflictWarnings={contactConflictWarnings}
+        missingContactWarnings={missingContactWarnings}
         primaryDuplicateWarning={primaryDuplicateWarning}
         onEditMetadata={onEditMetadata}
       />

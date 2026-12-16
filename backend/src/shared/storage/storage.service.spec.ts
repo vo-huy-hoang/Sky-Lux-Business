@@ -119,6 +119,131 @@ describe('StorageService & StorageController (Ticket 03)', () => {
       ).not.toThrow();
     });
 
+    it('accepts .doc, .ppt, and .pptx under document and chat policies and rejects spoofed headers or imports', () => {
+      const ole2Buffer = Buffer.from([
+        0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00, 0x00,
+      ]);
+      const zipBuffer = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
+
+      expect(
+        storageService.validateUpload(
+          {
+            buffer: ole2Buffer,
+            originalname: 'proposal.doc',
+            mimetype: 'application/msword',
+          },
+          'document',
+        ),
+      ).toEqual({
+        extension: '.doc',
+        mimeType: 'application/msword',
+        isRasterImage: false,
+      });
+
+      expect(
+        storageService.validateUpload(
+          {
+            buffer: ole2Buffer,
+            originalname: 'slides.ppt',
+            mimetype: 'application/vnd.ms-powerpoint',
+          },
+          'chat',
+        ),
+      ).toEqual({
+        extension: '.ppt',
+        mimeType: 'application/vnd.ms-powerpoint',
+        isRasterImage: false,
+      });
+
+      expect(
+        storageService.validateUpload(
+          {
+            buffer: zipBuffer,
+            originalname: 'deck.pptx',
+            mimetype:
+              'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+          },
+          'document',
+        ),
+      ).toEqual({
+        extension: '.pptx',
+        mimeType:
+          'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        isRasterImage: false,
+      });
+
+      // Spoofed magic bytes (ZIP bytes disguised as .doc, PE/EXE bytes as .pptx, XML markup)
+      expect(() =>
+        storageService.validateUpload(
+          {
+            buffer: zipBuffer,
+            originalname: 'not-ole2.doc',
+            mimetype: 'application/msword',
+          },
+          'document',
+        ),
+      ).toThrow(BadRequestException);
+
+      expect(() =>
+        storageService.validateUpload(
+          {
+            buffer: Buffer.from('MZ\x90\x00fake-exe'),
+            originalname: 'malware.pptx',
+            mimetype:
+              'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+          },
+          'document',
+        ),
+      ).toThrow(BadRequestException);
+
+      expect(() =>
+        storageService.validateUpload(
+          {
+            buffer: ole2Buffer,
+            originalname: 'legacy.doc',
+            mimetype: 'application/msword',
+          },
+          'import',
+        ),
+      ).toThrow(BadRequestException);
+
+      // Zero-byte files and spoofed .exe / .svg masquerading as .docx
+      expect(() =>
+        storageService.validateUpload(
+          {
+            buffer: Buffer.alloc(0),
+            originalname: 'empty.pdf',
+            mimetype: 'application/pdf',
+          },
+          'document',
+        ),
+      ).toThrow(BadRequestException);
+
+      expect(() =>
+        storageService.validateUpload(
+          {
+            buffer: Buffer.from('MZ\x90\x00spoofed-pe'),
+            originalname: 'trojan.docx',
+            mimetype:
+              'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          },
+          'document',
+        ),
+      ).toThrow(BadRequestException);
+
+      expect(() =>
+        storageService.validateUpload(
+          {
+            buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+            originalname: 'xss.docx',
+            mimetype:
+              'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          },
+          'document',
+        ),
+      ).toThrow(BadRequestException);
+    });
+
     it('rejects .svg, .html, .xml, and disguised PNG/XLSX payloads across policies', async () => {
       await expect(
         storageService.uploadFile(

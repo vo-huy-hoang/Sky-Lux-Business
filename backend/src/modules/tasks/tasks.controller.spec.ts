@@ -29,6 +29,9 @@ describe('TasksController', () => {
     getChecklist: jest.fn(),
     addChecklistItem: jest.fn(),
     updateChecklistItem: jest.fn(),
+    addAttachments: jest.fn(),
+    deleteAttachment: jest.fn(),
+    getAttachmentDownloadUrl: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -204,6 +207,53 @@ describe('TasksController', () => {
         dto,
       );
       expect(result).toEqual(mockTask);
+    });
+  });
+
+  describe('attachments routes', () => {
+    it('forwards addAttachments, deleteAttachment, getAttachmentDownloadUrl, and completeTask multipart files', async () => {
+      const files = [{ originalname: 'report.docx' }] as any;
+      await controller.addAttachments(mockUserPayload, 'task-uuid', files);
+      expect(service.addAttachments).toHaveBeenCalledWith(
+        mockUserPayload,
+        'task-uuid',
+        files,
+      );
+
+      await controller.deleteAttachment(
+        mockUserPayload,
+        'task-uuid',
+        'att-uuid',
+      );
+      expect(service.deleteAttachment).toHaveBeenCalledWith(
+        mockUserPayload,
+        'task-uuid',
+        'att-uuid',
+      );
+
+      await controller.getAttachmentDownloadUrl(
+        mockUserPayload,
+        'task-uuid',
+        'att-uuid',
+      );
+      expect(service.getAttachmentDownloadUrl).toHaveBeenCalledWith(
+        mockUserPayload,
+        'task-uuid',
+        'att-uuid',
+      );
+
+      await controller.completeTask(
+        mockUserPayload,
+        'task-uuid',
+        { comment: 'Done' },
+        files,
+      );
+      expect(service.completeTask).toHaveBeenCalledWith(
+        mockUserPayload,
+        'task-uuid',
+        { comment: 'Done' },
+        files,
+      );
     });
   });
 });

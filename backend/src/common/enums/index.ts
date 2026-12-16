@@ -135,6 +135,33 @@ export enum KpiMetric {
   CLOSE_RATE = 'CLOSE_RATE',
 }
 
+export enum KpiCrmFormula {
+  REVENUE = 'REVENUE',
+  PROFIT = 'PROFIT',
+  DOSSIER_COUNT = 'DOSSIER_COUNT',
+  CLOSE_RATE = 'CLOSE_RATE',
+  CUSTOMER_COUNT = 'CUSTOMER_COUNT',
+  SUPPLIER_COUNT = 'SUPPLIER_COUNT',
+}
+
+export enum KpiMetricCategory {
+  FINANCIAL = 'FINANCIAL',
+  PARTNER_CUSTOMER = 'PARTNER_CUSTOMER',
+  ACTIVITY = 'ACTIVITY',
+}
+
+export enum KpiValueFormat {
+  CURRENCY = 'CURRENCY',
+  PERCENT = 'PERCENT',
+  COUNT = 'COUNT',
+}
+
+export enum KpiCalculationMode {
+  AUTO_CRM = 'AUTO_CRM',
+  TASK_DRIVEN = 'TASK_DRIVEN',
+  MANUAL = 'MANUAL',
+}
+
 export enum KpiPeriodType {
   MONTHLY = 'MONTHLY',
   QUARTERLY = 'QUARTERLY',

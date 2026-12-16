@@ -1,6 +1,11 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { NotFoundException, ConflictException } from '@nestjs/common';
+import {
+  NotFoundException,
+  ConflictException,
+  BadRequestException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { SuppliersService } from './suppliers.service';
 import { Supplier } from './entities/supplier.entity';
@@ -9,6 +14,7 @@ import { EstimateCostLine } from '../estimates/entities/estimate-cost-line.entit
 import { Estimate } from '../estimates/entities/estimate.entity';
 import { EstimateRevenueLine } from '../estimates/entities/estimate-revenue-line.entity';
 import { Dossier } from '../dossiers/entities/dossier.entity';
+import { User } from '../users/entities/user.entity';
 import { FinancialReadModelService } from '../financials/financial-read-model.service';
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { QuerySupplierDto } from './dto/query-supplier.dto';
@@ -107,6 +113,11 @@ describe('SuppliersService', () => {
     createQueryBuilder: jest.fn().mockReturnValue(mockCostLineQB),
   };
 
+  const mockUserRepository = {
+    findOne: jest.fn(),
+    find: jest.fn(),
+  };
+
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -135,6 +146,10 @@ describe('SuppliersService', () => {
         {
           provide: getRepositoryToken(EstimateCostLine),
           useValue: mockEstimateCostLineRepository,
+        },
+        {
+          provide: getRepositoryToken(User),
+          useValue: mockUserRepository,
         },
       ],
     }).compile();
@@ -212,14 +227,19 @@ describe('SuppliersService', () => {
         { supplierId: 'sup-uuid', totalAmount: '15000000.00' },
       ]);
 
-      mockQueryBuilder.getManyAndCount.mockResolvedValue([[{ ...mockSupplier }], 1]);
+      mockQueryBuilder.getManyAndCount.mockResolvedValue([
+        [{ ...mockSupplier }],
+        1,
+      ]);
 
       const result = await service.findAll(
         mockUserPayload,
         new QuerySupplierDto(),
       );
 
-      expect(mockEstimateCostLineRepository.createQueryBuilder).toHaveBeenCalledWith('line');
+      expect(
+        mockEstimateCostLineRepository.createQueryBuilder,
+      ).toHaveBeenCalledWith('line');
       expect(mockCostLineQB.setParameters).toHaveBeenCalledWith(
         expect.objectContaining({
           countableStatuses: [DossierStatus.COMPLETED, DossierStatus.LOCKED],
@@ -237,7 +257,7 @@ describe('SuppliersService', () => {
 
       expect(supplierRepository.findOne).toHaveBeenCalledWith({
         where: { id: 'sup-uuid', organizationId: 'org-uuid' },
-        relations: { supplierType: true },
+        relations: { supplierType: true, assignedSales: true },
       });
       expect(result).toEqual(mockSupplier);
     });
@@ -385,10 +405,9 @@ describe('SuppliersService', () => {
       expect(result.total).toBe(1);
       expect(result.imported).toBe(1);
       expect(result.items).toHaveLength(1);
-      expect(supplierRepository.save).toHaveBeenCalledWith(
-        expect.any(Array),
-        { chunk: 100 },
-      );
+      expect(supplierRepository.save).toHaveBeenCalledWith(expect.any(Array), {
+        chunk: 100,
+      });
     });
   });
 
@@ -469,7 +488,11 @@ describe('SuppliersService', () => {
       supplierRepository.findOne.mockResolvedValue(null);
 
       await expect(
-        service.getSupplierDossierHistory(mockUserPayload, 'non-existent-id', {}),
+        service.getSupplierDossierHistory(
+          mockUserPayload,
+          'non-existent-id',
+          {},
+        ),
       ).rejects.toThrow(NotFoundException);
     });
 
@@ -553,6 +576,135 @@ describe('SuppliersService', () => {
 
       expect(result.data).toEqual([]);
       expect(result.meta.total).toBe(0);
+    });
+  });
+
+  describe('Per-Sales Supplier Attribution (Way 2)', () => {
+    const salesUser = {
+      id: 'sales-user-1',
+      organizationId: 'org-uuid',
+      permissions: ['supplier.manage'],
+      roles: ['SALES'],
+    } as unknown as CurrentUserPayload;
+
+    const ceoUser = {
+      id: 'ceo-user-1',
+      organizationId: 'org-uuid',
+      permissions: ['*'],
+      roles: ['CEO_ADMIN'],
+    } as unknown as CurrentUserPayload;
+
+    it('defaults assignedSalesId to creator when SALES creates a supplier without specifying one', async () => {
+      supplierRepository.findOne
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          id: 'sup-ta-1',
+          code: 'TA-001',
+          name: 'Đối tác TA ABC',
+          organizationId: 'org-uuid',
+          assignedSalesId: 'sales-user-1',
+          assignedSales: {
+            id: 'sales-user-1',
+            fullName: 'Phan Thị Thu',
+            passwordHash: 'secret-should-strip',
+          },
+        } as unknown as Supplier);
+      supplierRepository.save.mockImplementationOnce((entity) =>
+        Promise.resolve({ id: 'sup-ta-1', ...entity } as Supplier),
+      );
+
+      const created = await service.create(salesUser, {
+        code: 'TA-001',
+        name: 'Đối tác TA ABC',
+      });
+
+      expect(supplierRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          assignedSalesId: 'sales-user-1',
+        }),
+      );
+      expect(created.assignedSalesId).toBe('sales-user-1');
+      expect((created.assignedSales as any)?.passwordHash).toBeUndefined();
+    });
+
+    it('rejects assignedSalesId belonging to another organization and allows CEO clearing on update', async () => {
+      mockUserRepository.findOne.mockReset();
+      mockUserRepository.findOne.mockResolvedValueOnce(null);
+
+      await expect(
+        service.create(ceoUser, {
+          code: 'TA-002',
+          name: 'Đối tác TA XYZ',
+          assignedSalesId: 'foreign-user-uuid',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      const existing = {
+        ...mockSupplier,
+        id: 'sup-ta-2',
+        assignedSalesId: 'sales-user-1',
+      } as Supplier;
+      supplierRepository.findOne
+        .mockResolvedValueOnce(existing)
+        .mockResolvedValueOnce({
+          ...existing,
+          assignedSalesId: null,
+        });
+      supplierRepository.save.mockImplementationOnce((entity) =>
+        Promise.resolve(entity as Supplier),
+      );
+
+      const updated = await service.update(ceoUser, 'sup-ta-2', {
+        assignedSalesId: null,
+      });
+      expect(updated.assignedSalesId).toBeNull();
+    });
+
+    it('forbids SALES from stealing or reassigning another Sales user on create or update', async () => {
+      await expect(
+        service.create(salesUser, {
+          code: 'TA-STEAL',
+          name: 'Đối tác của người khác',
+          assignedSalesId: 'other-sales-uuid',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+
+      const otherSupplier = {
+        ...mockSupplier,
+        id: 'sup-other',
+        assignedSalesId: 'other-sales-uuid',
+      } as Supplier;
+      supplierRepository.findOne.mockResolvedValueOnce(otherSupplier);
+
+      await expect(
+        service.update(salesUser, 'sup-other', {
+          assignedSalesId: 'sales-user-1',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('filters findAll by assignedSalesId and defaults assignedSalesId for SALES during batchCreate', async () => {
+      mockQueryBuilder.getManyAndCount.mockResolvedValueOnce([[], 0]);
+      await service.findAll(ceoUser, {
+        assignedSalesId: 'sales-user-1',
+      } as QuerySupplierDto);
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+        'supplier.assignedSalesId = :assignedSalesId',
+        { assignedSalesId: 'sales-user-1' },
+      );
+
+      supplierRepository.find.mockResolvedValueOnce([]);
+      (supplierRepository.save as unknown as jest.Mock).mockImplementationOnce(
+        (entities: Supplier[]) =>
+          Promise.resolve(
+            entities.map((e, idx) => ({ ...e, id: `sup-b-${idx}` })),
+          ),
+      );
+
+      const batch = await service.batchCreate(salesUser, {
+        suppliers: [{ code: 'TA-B1', name: 'Batch TA' }],
+      });
+      expect(batch.items[0].assignedSalesId).toBe('sales-user-1');
     });
   });
 });

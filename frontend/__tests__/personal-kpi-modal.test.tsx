@@ -1,4 +1,5 @@
 import React from 'react';
+import { App } from 'antd';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -29,6 +30,14 @@ jest.mock('@/hooks/use-kpis', () => ({
   useKpiMe: (...args: any[]) => mockUseKpiMe(...args),
   useAllKpis: (...args: any[]) => mockUseAllKpis(...args),
   useSalesKpis: (...args: any[]) => mockUseSalesKpis(...args),
+  useKpiMetrics: () => ({ data: undefined, isLoading: false }),
+  useCreateKpiMetric: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useUpdateKpiMetric: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useTargetEvidence: () => ({ data: undefined, isLoading: false }),
+  useRecordManualKpiActual: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useToggleKpiResultLock: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useCompleteKpiTarget: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useDownloadKpiAttachment: () => ({ mutateAsync: jest.fn(), isPending: false }),
 }));
 
 jest.mock('@/hooks/use-tasks', () => ({
@@ -43,6 +52,9 @@ jest.mock('@/hooks/use-tasks', () => ({
   useCreateTask: () => ({ mutateAsync: jest.fn(), isPending: false }),
   useUpdateChecklistItem: () => ({ mutate: jest.fn(), isPending: false }),
   useDeleteTask: () => ({ mutate: jest.fn(), isPending: false }),
+  useUploadTaskAttachments: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useDeleteTaskAttachment: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useDownloadTaskAttachment: () => ({ mutateAsync: jest.fn(), isPending: false }),
 }));
 
 jest.mock('@/services/dossiers.service', () => ({
@@ -147,7 +159,11 @@ function setCeoAuth() {
 
 function renderWithQuery(ui: React.ReactElement) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
+  return render(
+    <QueryClientProvider client={qc}>
+      <App>{ui}</App>
+    </QueryClientProvider>,
+  );
 }
 
 import { resolveKpiPeriodBounds } from '@/lib/kpi-period';

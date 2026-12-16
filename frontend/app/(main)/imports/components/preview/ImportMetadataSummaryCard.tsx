@@ -23,9 +23,12 @@ export interface ImportMetadataSummaryCardProps {
   totalPax: number;
   costCount: number;
   rawRow?: ImportRow;
+  allRows?: ImportRow[];
   duplicateWarningCount: number;
   duplicateWarnings: ImportRowWarningEntry[];
   missingScheduleWarnings: ImportRowWarningEntry[];
+  contactConflictWarnings?: ImportRowWarningEntry[];
+  missingContactWarnings?: ImportRowWarningEntry[];
   primaryDuplicateWarning?: any;
   onEditMetadata?: (row: ImportRow) => void;
 }
@@ -37,13 +40,22 @@ export const ImportMetadataSummaryCard: React.FC<
   totalPax,
   costCount,
   rawRow,
+  allRows,
   duplicateWarningCount,
   duplicateWarnings,
   missingScheduleWarnings,
+  contactConflictWarnings = [],
+  missingContactWarnings = [],
   primaryDuplicateWarning,
   onEditMetadata,
 }) => {
   const hasMissingScheduleWarning = missingScheduleWarnings.length > 0;
+  const resolveWarningTargetRow = (entries: ImportRowWarningEntry[]) => {
+    const firstRowId = entries[0]?.rowId;
+    return (firstRowId && allRows?.find((r) => r.id === firstRowId)) || rawRow;
+  };
+  const conflictTargetRow = resolveWarningTargetRow(contactConflictWarnings);
+  const missingContactTargetRow = resolveWarningTargetRow(missingContactWarnings);
 
   return (
     <>
@@ -80,6 +92,71 @@ export const ImportMetadataSummaryCard: React.FC<
                     </Tag>
                   ))}
                 </div>
+              )}
+            </div>
+          }
+        />
+      )}
+
+      {contactConflictWarnings.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          icon={<WarningOutlined className="text-amber-600 text-lg" />}
+          className="rounded-xl border border-amber-300 bg-amber-50/90 shadow-xs"
+          title={
+            <span className="font-bold text-amber-950 text-xs uppercase tracking-wide">
+              Cảnh báo xung đột định danh khách hàng
+            </span>
+          }
+          description={
+            <div className="text-xs text-amber-900 mt-0.5 space-y-1.5">
+              {contactConflictWarnings.map((item, idx) => (
+                <div key={idx}>{item.warning?.message}</div>
+              ))}
+              {onEditMetadata && conflictTargetRow && (
+                <div>
+                  <Button
+                    size="small"
+                    icon={<EditOutlined />}
+                    onClick={() => onEditMetadata(conflictTargetRow)}
+                    className="text-xs font-semibold rounded-lg"
+                  >
+                    Sửa thông tin khách
+                  </Button>
+                </div>
+              )}
+            </div>
+          }
+        />
+      )}
+
+      {missingContactWarnings.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          icon={<WarningOutlined className="text-[var(--color-warning)] text-base" />}
+          className="rounded-xl border border-[var(--color-warning-border)] bg-[var(--color-warning-soft)] shadow-xs"
+          title={
+            <span className="font-bold text-[var(--color-text)] text-xs uppercase tracking-wide">
+              Thiếu thông tin liên hệ khách hàng
+            </span>
+          }
+          description={
+            <div className="text-xs text-[var(--color-text-muted)] mt-0.5 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {missingContactWarnings[0]?.warning?.message ||
+                  "Khách hàng chưa có số điện thoại và email. Bạn vẫn có thể xác nhận hoặc bổ sung trước khi tạo hồ sơ."}
+              </span>
+              {onEditMetadata && missingContactTargetRow && (
+                <Button
+                  size="small"
+                  icon={<EditOutlined />}
+                  onClick={() => onEditMetadata(missingContactTargetRow)}
+                  className="text-xs font-semibold rounded-lg"
+                >
+                  Bổ sung liên hệ
+                </Button>
               )}
             </div>
           }
@@ -175,15 +252,32 @@ export const ImportMetadataSummaryCard: React.FC<
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 pt-3.5 text-xs divide-y sm:divide-y-0 sm:divide-x divide-[var(--color-divider)]">
-          <div className="pt-2 sm:pt-0 sm:px-3 first:pl-0">
+          <div
+            data-testid="import-customer-summary-column"
+            className="pt-2 sm:pt-0 sm:px-3 first:pl-0 min-w-0"
+          >
             <div className="text-[var(--color-text-muted)] font-medium text-[11px] mb-1 uppercase tracking-wider">
               Khách hàng
             </div>
-            <div className="font-bold text-slate-800 text-sm">
+            <div className="font-bold text-slate-800 text-sm truncate">
               {metadata.customerName || "-"}
             </div>
             <div className="text-[var(--color-text-soft)] mt-0.5">
-              {metadata.phone ? `SĐT: ${metadata.phone}` : "Chưa có SĐT"}
+              {metadata.phone && metadata.phone !== "-"
+                ? `SĐT: ${metadata.phone}`
+                : "Chưa có SĐT"}
+            </div>
+            <div
+              className="text-[var(--color-text-soft)] mt-0.5 truncate"
+              title={
+                metadata.email && metadata.email !== "-"
+                  ? metadata.email
+                  : undefined
+              }
+            >
+              {metadata.email && metadata.email !== "-"
+                ? `Email: ${metadata.email}`
+                : "Chưa có Email"}
             </div>
             {metadata.customerStatus === "EXISTING" ? (
               <Tag
@@ -214,16 +308,16 @@ export const ImportMetadataSummaryCard: React.FC<
             </div>
           </div>
 
-          <div className="pt-2 sm:pt-0 sm:px-3">
+          <div
+            data-testid="import-departure-summary-column"
+            className="pt-2 sm:pt-0 sm:px-3"
+          >
             <div className="text-[var(--color-text-muted)] font-medium text-[11px] mb-1 uppercase tracking-wider">
               Thời gian khởi hành
             </div>
             <div className="font-bold text-[var(--color-text)]">
               {formatScheduleDateDisplay(metadata.startDate)} &rarr;{" "}
               {formatScheduleDateDisplay(metadata.endDate)}
-            </div>
-            <div className="text-[var(--color-text-soft)] mt-0.5 truncate">
-              Email: {metadata.email || "-"}
             </div>
           </div>
 

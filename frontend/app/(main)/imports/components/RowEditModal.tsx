@@ -22,6 +22,12 @@ import {
   parseScheduleDateInput,
   SCHEDULE_RANGE_ORDER_ERROR,
 } from '@/lib/schedule-date-utils';
+import {
+  isValidImportEmailInput,
+  isValidImportPhoneInput,
+  normalizeImportEmailInput,
+  normalizeImportPhoneInput,
+} from '@/lib/customer-contact-validation';
 
 const { Text } = Typography;
 const { Option } = Select;
@@ -89,14 +95,20 @@ export const RowEditModal: React.FC<RowEditModalProps> = ({
         row?.rawData?.dateOfBirth ??
         '';
 
+      const normalizedPhone = normalizeImportPhoneInput(values.phone);
+      const normalizedEmail = normalizeImportEmailInput(values.email);
+
       const rawData = {
         ...(row?.rawData || {}),
         'Mã hồ sơ': values.code || '',
         'Tên hồ sơ': values.name,
         'Mã khách hàng': values.customerCode || '',
         'Tên khách hàng': values.customerName,
-        'Số điện thoại': values.phone,
-        'Email': values.email,
+        'Số điện thoại': normalizedPhone,
+        'Số ĐT': normalizedPhone,
+        phone: normalizedPhone,
+        'Email': normalizedEmail,
+        email: normalizedEmail,
         'Ngày sinh nhật': preservedDob,
         'Ngày bắt đầu': startDateIso,
         'Ngày kết thúc': endDateIso,
@@ -192,13 +204,45 @@ export const RowEditModal: React.FC<RowEditModalProps> = ({
             <Input placeholder="Ví dụ: Nguyễn Văn A" />
           </Form.Item>
 
-          <Form.Item name="phone" label="Số điện thoại">
+          <Form.Item
+            name="phone"
+            label="Số điện thoại"
+            rules={[
+              {
+                validator(_, value) {
+                  if (!isValidImportPhoneInput(value)) {
+                    return Promise.reject(
+                      new Error(
+                        'Số điện thoại không đúng định dạng (ví dụ: 0912345678 hoặc +84...)',
+                      ),
+                    );
+                  }
+                  return Promise.resolve();
+                },
+              },
+            ]}
+          >
             <Input placeholder="Ví dụ: 0912345678" />
           </Form.Item>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-          <Form.Item name="email" label="Email">
+          <Form.Item
+            name="email"
+            label="Email"
+            rules={[
+              {
+                validator(_, value) {
+                  if (!isValidImportEmailInput(value)) {
+                    return Promise.reject(
+                      new Error('Email không đúng định dạng (ví dụ: name@company.com)'),
+                    );
+                  }
+                  return Promise.resolve();
+                },
+              },
+            ]}
+          >
             <Input placeholder="Ví dụ: customer@example.com" />
           </Form.Item>
 

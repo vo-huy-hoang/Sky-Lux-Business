@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -9,6 +10,14 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Task } from './entities/task.entity';
 import { TaskChecklistItem } from './entities/task-checklist-item.entity';
+import { KpiTarget } from '../kpis/entities/kpi-target.entity';
+import { KpisService } from '../kpis/kpis.service';
+import { AttachmentsService } from '../attachments/attachments.service';
+import {
+  ATTACHMENT_ENTITY_TYPES,
+  AttachmentSummary,
+} from '../attachments/attachments.constants';
+import { UploadFileOptions } from '../../shared/storage/storage.service';
 import { QueryTaskDto } from './dto/query-task.dto';
 import { CreateTaskDto } from './dto/create-task.dto';
 import { UpdateTaskDto } from './dto/update-task.dto';
@@ -24,10 +33,14 @@ import { UpdateChecklistItemDto } from './dto/update-checklist-item.dto';
 import { RedisService } from '../../common/redis/redis.service';
 import { User } from '../users/entities/user.entity';
 import * as crypto from 'crypto';
-import { createTenantScopedRepository, TenantScopedRepositoryType } from '../../common/tenant';
+import {
+  createTenantScopedRepository,
+  TenantScopedRepositoryType,
+} from '../../common/tenant';
 
 @Injectable()
 export class TasksService {
+  private readonly logger = new Logger(TasksService.name);
   private readonly taskRepository: TenantScopedRepositoryType<Task>;
   private readonly checklistItemRepository: TenantScopedRepositoryType<TaskChecklistItem>;
 
@@ -44,9 +57,18 @@ export class TasksService {
     private readonly redisService: RedisService,
     @Optional()
     private readonly notificationsService?: NotificationsService,
+    @Optional()
+    @InjectRepository(KpiTarget)
+    private readonly kpiTargetRepository?: Repository<KpiTarget>,
+    @Optional()
+    private readonly kpisService?: KpisService,
+    @Optional()
+    private readonly attachmentsService?: AttachmentsService,
   ) {
     this.taskRepository = createTenantScopedRepository(taskRepository);
-    this.checklistItemRepository = createTenantScopedRepository(checklistItemRepository);
+    this.checklistItemRepository = createTenantScopedRepository(
+      checklistItemRepository,
+    );
   }
 
   async findAll(
@@ -58,6 +80,7 @@ export class TasksService {
       limit,
       search,
       dossierId,
+      kpiTargetId,
       assignedTo,
       status,
       priority,
@@ -82,6 +105,7 @@ export class TasksService {
       .createQueryBuilder('task')
       .leftJoinAndSelect('task.dossier', 'dossier')
       .leftJoinAndSelect('task.assignee', 'assignee')
+      .leftJoinAndSelect('task.kpiTarget', 'kpiTarget')
       .where('task.organizationId = :organizationId', { organizationId });
 
     if (dossierId) {
@@ -89,6 +113,10 @@ export class TasksService {
         await this.dossierAccessPolicy.assertCanView(user, dossierId);
       }
       queryBuilder.andWhere('task.dossierId = :dossierId', { dossierId });
+    }
+
+    if (kpiTargetId) {
+      queryBuilder.andWhere('task.kpiTargetId = :kpiTargetId', { kpiTargetId });
     }
 
     if (assignedTo) {
@@ -135,9 +163,14 @@ export class TasksService {
 
     const [items, total] = await queryBuilder.getManyAndCount();
     const totalPages = Math.ceil(total / limit);
+    const kpiLabelMap = items.some((item) => item.kpiTarget)
+      ? await this.resolveKpiLabelMap(organizationId)
+      : undefined;
 
     const response = {
-      data: items.map((task) => this.toTaskResponseDto(task, user)),
+      data: items.map((task) =>
+        this.toTaskResponseDto(task, user, kpiLabelMap),
+      ),
       meta: {
         page,
         limit,
@@ -166,6 +199,7 @@ export class TasksService {
         dossier: true,
         assignee: true,
         checklistItems: true,
+        kpiTarget: true,
       },
       order: {
         checklistItems: { sortOrder: 'ASC' },
@@ -176,8 +210,13 @@ export class TasksService {
       throw new NotFoundException(`Không tìm thấy công việc với ID "${id}"`);
     }
 
+    const kpiLabelMap = task.kpiTarget
+      ? await this.resolveKpiLabelMap(organizationId)
+      : undefined;
+    const attachments = await this.loadTaskAttachments(organizationId, task.id);
+
     const response = {
-      data: this.toTaskResponseDto(task, user),
+      data: this.toTaskResponseDto(task, user, kpiLabelMap, attachments),
       meta: {},
     };
 
@@ -190,16 +229,36 @@ export class TasksService {
     user: CurrentUserPayload,
     createTaskDto: CreateTaskDto,
   ): Promise<any> {
-    const { dossierId, checklistItems = [], ...dtoData } = createTaskDto;
+    const {
+      dossierId,
+      kpiTargetId,
+      checklistItems = [],
+      ...dtoData
+    } = createTaskDto;
     const organizationId = user.organizationId;
 
     if (dossierId) {
       await this.dossiersService.findOne(user, dossierId, false);
     }
+    const isExecutiveActor =
+      Boolean(
+        user.roles?.some((role) => ['SUPER_ADMIN', 'CEO_ADMIN'].includes(role)),
+      ) || Boolean(user.permissions?.includes('*'));
+    const resolvedAssignedTo =
+      dtoData.assignedTo ??
+      (!isExecutiveActor || kpiTargetId ? user.id : undefined);
+
     await this.assertAssignedUserInOrganization(
       organizationId,
-      dtoData.assignedTo,
+      resolvedAssignedTo,
     );
+    if (kpiTargetId) {
+      await this.assertKpiTargetAssignable(
+        organizationId,
+        kpiTargetId,
+        resolvedAssignedTo ?? user.id,
+      );
+    }
 
     const processedChecklistItems = checklistItems.map((item) => {
       return this.checklistItemRepository.create({
@@ -211,7 +270,9 @@ export class TasksService {
 
     const task = this.taskRepository.create({
       ...dtoData,
+      assignedTo: resolvedAssignedTo,
       dossierId,
+      kpiTargetId: kpiTargetId ?? null,
       organizationId,
       status: TaskStatus.TODO,
       createdBy: user.id,
@@ -221,6 +282,7 @@ export class TasksService {
     this.recalculateTaskProgress(task);
 
     const savedTask = await this.taskRepository.save(task);
+    await this.syncKpiOnTaskCompleted(user, TaskStatus.TODO, null, savedTask);
     // Clear cached lists before emitting the assignment notification so the
     // recipient's realtime refetch cannot read stale task data.
     await this.redisService.delByPattern(
@@ -262,12 +324,15 @@ export class TasksService {
         dossier: true,
         assignee: true,
         checklistItems: true,
+        kpiTarget: true,
       },
     });
     if (!task) {
       throw new NotFoundException(`Không tìm thấy công việc với ID "${id}"`);
     }
     const previousAssignee = task.assignedTo;
+    const previousStatus = task.status;
+    const previousKpiTargetId = task.kpiTargetId ?? null;
 
     const {
       status,
@@ -275,6 +340,7 @@ export class TasksService {
       startAt,
       dueAt,
       completedAt,
+      kpiTargetId,
       ...updateData
     } = updateTaskDto;
 
@@ -285,12 +351,34 @@ export class TasksService {
       user.organizationId,
       updateData.assignedTo,
     );
+    const effectiveAssignee =
+      updateData.assignedTo !== undefined
+        ? updateData.assignedTo
+        : (task.assignedTo ?? user.id);
+    const effectiveKpiTargetId =
+      kpiTargetId !== undefined ? kpiTargetId : task.kpiTargetId;
+    if (
+      effectiveKpiTargetId &&
+      (kpiTargetId !== undefined || updateData.assignedTo !== undefined)
+    ) {
+      await this.assertKpiTargetAssignable(
+        user.organizationId,
+        effectiveKpiTargetId,
+        effectiveAssignee,
+      );
+    }
 
     if (startAt !== undefined)
       task.startAt = startAt ? new Date(startAt) : undefined;
     if (dueAt !== undefined) task.dueAt = dueAt ? new Date(dueAt) : undefined;
     if (completedAt !== undefined)
       task.completedAt = completedAt ? new Date(completedAt) : undefined;
+    if (kpiTargetId !== undefined) {
+      task.kpiTargetId = kpiTargetId;
+      if (kpiTargetId === null || (task.kpiTarget && task.kpiTarget.id !== kpiTargetId)) {
+        task.kpiTarget = undefined;
+      }
+    }
     if (status !== undefined) task.status = status;
 
     Object.assign(task, updateData);
@@ -329,9 +417,22 @@ export class TasksService {
       });
     }
 
-    this.recalculateTaskProgress(task);
+    if (status === TaskStatus.COMPLETED && !checklistItems) {
+      task.progressPercent = 100;
+      if (!task.completedAt) {
+        task.completedAt = new Date();
+      }
+    } else {
+      this.recalculateTaskProgress(task);
+    }
 
     const savedTask = await this.taskRepository.save(task);
+    await this.syncKpiOnTaskCompleted(
+      user,
+      previousStatus,
+      previousKpiTargetId,
+      savedTask,
+    );
     // Invalidate both list and detail caches before sending transfer events.
     await this.redisService.delByPattern(
       `skylux:tasks:v2::api:tasks:org:${user.organizationId}:*`,
@@ -383,21 +484,24 @@ export class TasksService {
   }
 
   async remove(user: CurrentUserPayload, id: string): Promise<any> {
-    const taskData = await this.findOne(user, id);
-    const task = await this.taskRepository.findOne({
-      where: { id, organizationId: user.organizationId },
-    });
+    const task = await this.findTaskEntityOrThrow(user.organizationId, id);
 
-    if (task) {
-      await this.taskRepository.softRemove(task);
-
-      await this.redisService.delByPattern(
-        `skylux:tasks:v2::api:tasks:org:${user.organizationId}:*`,
-      );
-      await this.redisService.delByPattern(
-        `skylux:tasks:v2::api:tasks:id:${id}:org:${user.organizationId}:*`,
-      );
+    await this.taskRepository.softRemove(task);
+    if (this.attachmentsService) {
+      await this.attachmentsService
+        .softDeleteByEntity(
+          user.organizationId,
+          ATTACHMENT_ENTITY_TYPES.TASK,
+          task.id,
+        )
+        .catch((err) => {
+          this.logger.warn(
+            `Failed to soft-delete attachments for task=${task.id}: ${(err as Error).message}`,
+          );
+        });
     }
+
+    await this.invalidateTaskCaches(user.organizationId, id);
 
     return {
       data: { deleted: true },
@@ -445,35 +549,189 @@ export class TasksService {
     user: CurrentUserPayload,
     id: string,
     dto: TaskActionDto,
+    files?: UploadFileOptions[],
   ): Promise<any> {
     const task = await this.taskRepository.findOne({
       where: { id, organizationId: user.organizationId },
-      relations: { dossier: true, assignee: true, checklistItems: true },
+      relations: {
+        dossier: true,
+        assignee: true,
+        checklistItems: true,
+        kpiTarget: true,
+      },
     });
 
     if (!task) {
       throw new NotFoundException(`Không tìm thấy công việc với ID "${id}"`);
     }
 
+    let uploadedBatch: AttachmentSummary[] = [];
+    if (files && files.length > 0) {
+      if (!this.attachmentsService) {
+        throw new BadRequestException(
+          'Dịch vụ lưu trữ tệp đính kèm chưa sẵn sàng',
+        );
+      }
+      uploadedBatch = await this.attachmentsService.attachFiles(
+        user.organizationId,
+        user.id,
+        ATTACHMENT_ENTITY_TYPES.TASK,
+        task.id,
+        files,
+      );
+    }
+
+    const previousStatus = task.status;
     task.status = TaskStatus.COMPLETED;
     task.completedAt = new Date();
     task.progressPercent = 100;
+    if (dto?.comment?.trim()) {
+      task.completionNote = dto.comment.trim();
+    }
 
-    // Optional: add auditing with dto.comment / dto.reasonCode
+    let savedTask: Task;
+    try {
+      savedTask = await this.taskRepository.save(task);
+    } catch (error) {
+      if (uploadedBatch.length > 0) {
+        await this.attachmentsService
+          ?.rollbackAttachmentsByIds(
+            user.organizationId,
+            uploadedBatch.map((item) => item.id),
+          )
+          .catch((rollbackErr) => {
+            this.logger.warn(
+              `Failed to roll back task completion attachments for task=${task.id}: ${(rollbackErr as Error).message}`,
+            );
+          });
+      }
+      throw error;
+    }
 
-    const savedTask = await this.taskRepository.save(task);
-
-    await this.redisService.delByPattern(
-      `skylux:tasks:v2::api:tasks:org:${user.organizationId}:*`,
+    await this.syncKpiOnTaskCompleted(
+      user,
+      previousStatus,
+      task.kpiTargetId ?? null,
+      savedTask,
+      dto?.comment,
     );
-    await this.redisService.delByPattern(
-      `skylux:tasks:v2::api:tasks:id:${id}:org:${user.organizationId}:*`,
+
+    await this.invalidateTaskCaches(user.organizationId, id);
+
+    const kpiLabelMap = savedTask.kpiTarget
+      ? await this.resolveKpiLabelMap(user.organizationId)
+      : undefined;
+    const attachments = await this.loadTaskAttachments(
+      user.organizationId,
+      savedTask.id,
     );
 
     return {
-      data: this.toTaskResponseDto(savedTask, user),
+      data: this.toTaskResponseDto(savedTask, user, kpiLabelMap, attachments),
       meta: {},
     };
+  }
+
+  async addAttachments(
+    user: CurrentUserPayload,
+    id: string,
+    files: UploadFileOptions[],
+  ): Promise<{ data: AttachmentSummary[]; meta: Record<string, unknown> }> {
+    const task = await this.findTaskEntityOrThrow(user.organizationId, id);
+    if (!files || files.length === 0) {
+      throw new BadRequestException('Vui lòng chọn ít nhất một tệp đính kèm');
+    }
+    if (!this.attachmentsService) {
+      throw new BadRequestException(
+        'Dịch vụ lưu trữ tệp đính kèm chưa sẵn sàng',
+      );
+    }
+
+    const created = await this.attachmentsService.attachFiles(
+      user.organizationId,
+      user.id,
+      ATTACHMENT_ENTITY_TYPES.TASK,
+      task.id,
+      files,
+    );
+    await this.invalidateTaskCaches(user.organizationId, id);
+    return { data: created, meta: {} };
+  }
+
+  async deleteAttachment(
+    user: CurrentUserPayload,
+    id: string,
+    attachmentId: string,
+  ): Promise<{ data: { deleted: boolean }; meta: Record<string, unknown> }> {
+    const task = await this.findTaskEntityOrThrow(user.organizationId, id);
+    if (!this.attachmentsService) {
+      throw new NotFoundException('Không tìm thấy tệp đính kèm');
+    }
+
+    await this.attachmentsService.softDeleteAttachment(
+      user.organizationId,
+      attachmentId,
+      { entityType: ATTACHMENT_ENTITY_TYPES.TASK, entityId: task.id },
+    );
+    await this.invalidateTaskCaches(user.organizationId, id);
+    return { data: { deleted: true }, meta: {} };
+  }
+
+  async getAttachmentDownloadUrl(
+    user: CurrentUserPayload,
+    id: string,
+    attachmentId: string,
+  ) {
+    const task = await this.findTaskEntityOrThrow(user.organizationId, id);
+    if (!this.attachmentsService) {
+      throw new NotFoundException('Không tìm thấy tệp đính kèm');
+    }
+
+    return this.attachmentsService.mintSignedDownloadUrl(
+      user.organizationId,
+      attachmentId,
+      [{ entityType: ATTACHMENT_ENTITY_TYPES.TASK, entityId: task.id }],
+    );
+  }
+
+  private async findTaskEntityOrThrow(
+    organizationId: string,
+    id: string,
+  ): Promise<Task> {
+    const task = await this.taskRepository.findOne({
+      where: { id, organizationId },
+    });
+    if (!task) {
+      throw new NotFoundException(`Không tìm thấy công việc với ID "${id}"`);
+    }
+    return task;
+  }
+
+  private async loadTaskAttachments(
+    organizationId: string,
+    taskId: string,
+  ): Promise<AttachmentSummary[]> {
+    if (!this.attachmentsService) {
+      return [];
+    }
+    const grouped = await this.attachmentsService.findByEntities(
+      organizationId,
+      ATTACHMENT_ENTITY_TYPES.TASK,
+      [taskId],
+    );
+    return grouped.get(taskId) ?? [];
+  }
+
+  private async invalidateTaskCaches(
+    organizationId: string,
+    taskId: string,
+  ): Promise<void> {
+    await this.redisService.delByPattern(
+      `skylux:tasks:v2::api:tasks:org:${organizationId}:*`,
+    );
+    await this.redisService.delByPattern(
+      `skylux:tasks:v2::api:tasks:id:${taskId}:org:${organizationId}:*`,
+    );
   }
 
   async requestExtension(
@@ -613,9 +871,16 @@ export class TasksService {
       item.completedAt = dto.isCompleted ? new Date() : undefined;
     }
 
+    const previousStatus = task.status;
     this.recalculateTaskProgress(task);
 
     const savedTask = await this.taskRepository.save(task);
+    await this.syncKpiOnTaskCompleted(
+      user,
+      previousStatus,
+      task.kpiTargetId ?? null,
+      savedTask,
+    );
 
     await this.redisService.delByPattern(
       `skylux:tasks:v2::api:tasks:org:${organizationId}:*`,
@@ -630,7 +895,12 @@ export class TasksService {
     };
   }
 
-  private toTaskResponseDto(task: Task, user?: CurrentUserPayload): any {
+  private toTaskResponseDto(
+    task: Task,
+    user?: CurrentUserPayload,
+    kpiLabelMap?: Map<string, string>,
+    attachments?: AttachmentSummary[],
+  ): any {
     const canViewTaskDossier =
       Boolean(task.dossier) &&
       task.dossier!.organizationId === task.organizationId &&
@@ -642,9 +912,7 @@ export class TasksService {
       id: task.id,
       organizationId: task.organizationId,
       dossierId:
-        task.dossier && !canViewTaskDossier
-          ? undefined
-          : task.dossierId,
+        task.dossier && !canViewTaskDossier ? undefined : task.dossierId,
       title: task.title,
       description: task.description,
       priority: task.priority,
@@ -653,9 +921,9 @@ export class TasksService {
       startAt: task.startAt,
       dueAt: task.dueAt,
       completedAt: task.completedAt,
+      completionNote: task.completionNote ?? null,
       assignedTo:
-        task.assignee &&
-        task.assignee.organizationId !== task.organizationId
+        task.assignee && task.assignee.organizationId !== task.organizationId
           ? undefined
           : task.assignedTo,
       createdBy: task.createdBy,
@@ -685,7 +953,120 @@ export class TasksService {
         sortOrder: item.sortOrder,
         completedAt: item.completedAt,
       })),
+      kpiTargetId: task.kpiTargetId ?? null,
+      kpiTarget:
+        task.kpiTarget?.organizationId === task.organizationId
+          ? {
+              id: task.kpiTarget.id,
+              metricCode: task.kpiTarget.metricCode,
+              metricName:
+                kpiLabelMap?.get(task.kpiTarget.metricCode) ??
+                task.kpiTarget.metricCode,
+              periodType: task.kpiTarget.periodType,
+              periodStart: task.kpiTarget.periodStart,
+              periodEnd: task.kpiTarget.periodEnd,
+              targetValue: Number(task.kpiTarget.targetValue),
+            }
+          : undefined,
+      ...(attachments !== undefined ? { attachments } : {}),
     };
+  }
+
+  private async resolveKpiLabelMap(
+    organizationId: string,
+  ): Promise<Map<string, string> | undefined> {
+    if (
+      !this.kpisService ||
+      typeof this.kpisService.getMetricLabelMap !== 'function'
+    ) {
+      return undefined;
+    }
+    try {
+      return await this.kpisService.getMetricLabelMap(organizationId);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async assertKpiTargetAssignable(
+    organizationId: string,
+    kpiTargetId: string,
+    expectedAssigneeId?: string | null,
+  ): Promise<void> {
+    if (
+      this.kpisService &&
+      typeof this.kpisService.assertTargetAssignableToUser === 'function'
+    ) {
+      await this.kpisService.assertTargetAssignableToUser(
+        organizationId,
+        kpiTargetId,
+        expectedAssigneeId,
+      );
+      return;
+    }
+    if (!this.kpiTargetRepository) {
+      return;
+    }
+    const target = await this.kpiTargetRepository.findOne({
+      where: { id: kpiTargetId, organizationId },
+      select: { id: true, userId: true },
+    });
+    if (!target) {
+      throw new BadRequestException(
+        'Chỉ tiêu KPI liên kết không tồn tại hoặc không thuộc tổ chức',
+      );
+    }
+    if (!expectedAssigneeId || target.userId !== expectedAssigneeId) {
+      throw new BadRequestException(
+        'Chỉ tiêu KPI liên kết phải thuộc về nhân sự phụ trách công việc',
+      );
+    }
+  }
+
+  private async syncKpiOnTaskCompleted(
+    actor: CurrentUserPayload,
+    previousStatus: TaskStatus,
+    previousKpiTargetId: string | null,
+    savedTask: Task,
+    note?: string,
+  ): Promise<void> {
+    if (
+      !this.kpisService ||
+      !savedTask.kpiTargetId ||
+      savedTask.status !== TaskStatus.COMPLETED
+    ) {
+      return;
+    }
+    const transitionedToCompleted = previousStatus !== TaskStatus.COMPLETED;
+    const newlyLinkedToCompletedTask =
+      previousStatus === TaskStatus.COMPLETED &&
+      previousKpiTargetId !== savedTask.kpiTargetId;
+    if (!transitionedToCompleted && !newlyLinkedToCompletedTask) {
+      return;
+    }
+
+    try {
+      await this.kpisService.recordTaskLinkedCompletion(
+        actor.organizationId,
+        savedTask.kpiTargetId,
+        {
+          userId: actor.id,
+          fullName: actor.fullName,
+          roles: actor.roles,
+          permissions: actor.permissions,
+        },
+        {
+          taskId: savedTask.id,
+          taskTitle: savedTask.title,
+          note: note?.trim() || undefined,
+        },
+      );
+    } catch (error: unknown) {
+      const reason = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `Không thể đồng bộ KPI ${savedTask.kpiTargetId} từ công việc ${savedTask.id}: ${reason}`,
+      );
+    }
   }
 
   private recalculateTaskProgress(task: Task) {

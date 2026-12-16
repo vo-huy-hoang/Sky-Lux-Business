@@ -189,6 +189,18 @@ export function canManageRoles(subject?: AuthorizationSubject | null): boolean {
 }
 
 /**
+ * Khả năng quản trị danh mục loại KPI cấp toàn công ty.
+ */
+export function canManageKpiCatalog(subject?: AuthorizationSubject | null): boolean {
+  if (!subject) return false;
+  if (isExecutiveAdmin(subject)) return true;
+  return (
+    hasPermission(subject.permissions, 'kpi.manage') &&
+    hasPermission(subject.permissions, 'kpi.view.all')
+  );
+}
+
+/**
  * Khả năng xuất và tải các báo cáo tài chính/quản trị.
  */
 export function canExportReports(subject?: AuthorizationSubject | null): boolean {

@@ -2,11 +2,8 @@ import { Entity, Column, ManyToOne, JoinColumn } from 'typeorm';
 import { BaseEntity } from '../../../common/entities/base.entity';
 import { Organization } from '../../organizations/entities/organization.entity';
 import { User } from '../../users/entities/user.entity';
-import {
-  KpiMetric,
-  KpiPeriodType,
-  KpiTargetSource,
-} from '../../../common/enums';
+import { KpiPeriodType, KpiTargetSource } from '../../../common/enums';
+import { type KpiScopeFilters } from '../types/kpi-scope-filters';
 
 @Entity('kpi_targets')
 export class KpiTarget extends BaseEntity {
@@ -18,10 +15,10 @@ export class KpiTarget extends BaseEntity {
 
   @Column({
     name: 'metric_code',
-    type: 'enum',
-    enum: KpiMetric,
+    type: 'varchar',
+    length: 64,
   })
-  metricCode: KpiMetric;
+  metricCode: string;
 
   @Column({
     name: 'period_type',
@@ -50,6 +47,12 @@ export class KpiTarget extends BaseEntity {
 
   @Column({ name: 'created_by', type: 'uuid', nullable: true })
   createdBy?: string;
+
+  @Column({ name: 'scope_filters', type: 'jsonb', nullable: true })
+  scopeFilters?: KpiScopeFilters | null;
+
+  @Column({ name: 'scope_key', type: 'varchar', length: 64, default: '' })
+  scopeKey: string;
 
   @ManyToOne(() => Organization, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'organization_id' })

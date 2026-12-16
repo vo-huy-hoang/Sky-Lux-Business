@@ -7,19 +7,27 @@ import {
   IsNumber,
   Min,
   IsOptional,
+  IsString,
+  MaxLength,
+  Matches,
+  ValidateNested,
 } from 'class-validator';
-import {
-  KpiMetric,
-  KpiPeriodType,
-  KpiTargetSource,
-} from '../../../common/enums';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
+import { KpiPeriodType, KpiTargetSource } from '../../../common/enums';
+import { KpiScopeFiltersDto } from './kpi-scope-filters.dto';
 
 export class CreateKpiTargetDto {
-  @ApiProperty({ enum: KpiMetric })
+  @ApiProperty({ example: 'REVENUE' })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
   @IsNotEmpty()
-  @IsEnum(KpiMetric)
-  metricCode: KpiMetric;
+  @IsString()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]+$/, {
+    message: 'Mã KPI chỉ gồm chữ không dấu, số, dấu gạch dưới hoặc gạch ngang',
+  })
+  metricCode: string;
 
   @ApiProperty({ enum: KpiPeriodType })
   @IsNotEmpty()
@@ -45,6 +53,12 @@ export class CreateKpiTargetDto {
   @IsOptional()
   @IsEnum(KpiTargetSource)
   source?: KpiTargetSource;
+
+  @ApiPropertyOptional({ type: KpiScopeFiltersDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => KpiScopeFiltersDto)
+  scopeFilters?: KpiScopeFiltersDto | null;
 
   @ApiProperty()
   @IsNotEmpty()

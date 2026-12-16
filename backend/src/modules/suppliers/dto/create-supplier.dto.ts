@@ -6,6 +6,7 @@ import {
   MaxLength,
   IsEmail,
   IsIn,
+  ValidateIf,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -108,4 +109,16 @@ export class CreateSupplierDto {
   @IsIn(['ACTIVE', 'INACTIVE', 'LOCKED'])
   @IsOptional()
   status?: string;
+
+  @ApiPropertyOptional({
+    description: 'ID nhân sự Sales phụ trách đối tác',
+    example: 'a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d',
+    nullable: true,
+  })
+  @ValidateIf(
+    (_, value) => value !== null && value !== undefined && value !== '',
+  )
+  @IsUUID('all', { message: 'assignedSalesId phải là UUID hợp lệ' })
+  @IsOptional()
+  assignedSalesId?: string | null;
 }

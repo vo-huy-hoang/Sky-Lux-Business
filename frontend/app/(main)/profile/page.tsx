@@ -36,7 +36,7 @@ import {
 } from '@/services/auth.service';
 import { kpisService } from '@/services/kpis.service';
 import { dashboardsService } from '@/services/dashboards.service';
-import { KpiPeriodType, KpiResultData } from '@/types/kpi';
+import { KpiPeriodType, KpiResultData, KpiValueFormat } from '@/types/kpi';
 import { dossiersService } from '@/services/dossiers.service';
 import { normalizeProfile, teardownSession } from '@/lib/session-manager';
 import { DossierItem } from '@/types/dossier';
@@ -46,6 +46,7 @@ import { queryKeys } from '@/lib/query-keys';
 import { formatCurrency } from '@/lib/financial-calculations';
 import { getStrongPasswordFormRules } from '@/lib/password-policy';
 import { resolveKpiPeriodBounds } from '@/lib/kpi-period';
+import { formatKpiMetricValue } from '@/lib/kpi-display';
 import { projectProfileKpiSummary } from '@/lib/profile-kpi-projection';
 
 const { Text } = Typography;
@@ -413,9 +414,11 @@ export default function ProfilePage() {
                   {!canViewMyKpi && !canViewSalesDashboard
                     ? 'Chỉ tiêu áp dụng cho Sales'
                     : kpiSummary.revenue
-                    ? `Chỉ tiêu: ${formatCurrency(kpiSummary.revenue.target.targetValue)}`
-                    : kpiSummary.profit
-                    ? `Lợi nhuận mục tiêu: ${formatCurrency(kpiSummary.profit.target.targetValue)}`
+                    ? `Chỉ tiêu: ${formatKpiMetricValue(
+                        kpiSummary.revenue.target.metricCode,
+                        kpiSummary.revenue.target.targetValue,
+                        kpiSummary.revenue.target.metricMeta,
+                      )}`
                     : salesDashboardData !== undefined
                     ? 'Doanh thu đã duyệt tháng này'
                     : 'Chưa có dữ liệu doanh thu'}
@@ -448,7 +451,14 @@ export default function ProfilePage() {
                   {!canViewMyKpi && !canViewSalesDashboard
                     ? 'Tổng hồ sơ phụ trách'
                     : kpiSummary.dossierCount
-                    ? `Chỉ tiêu: ${kpiSummary.dossierCount.target.targetValue} hồ sơ`
+                    ? `Chỉ tiêu: ${formatKpiMetricValue(
+                        kpiSummary.dossierCount.target.metricCode,
+                        kpiSummary.dossierCount.target.targetValue,
+                        kpiSummary.dossierCount.target.metricMeta || {
+                          unitLabel: 'hồ sơ',
+                          valueFormat: KpiValueFormat.COUNT,
+                        },
+                      )}`
                     : canViewSalesDashboard
                     ? 'Hồ sơ đã duyệt trong tháng'
                     : 'Chưa thiết lập KPI'}

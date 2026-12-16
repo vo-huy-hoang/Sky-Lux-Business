@@ -130,6 +130,8 @@ export default function DossierDetailView({
         isLoading={isEstimatesLoading}
         currentEstimate={currentEstimate}
         estimate={estimate}
+        dossier={dossier}
+        workflowHistory={workflowHistory}
         meta={meta}
         dossierStatus={dossierStatus}
       />
