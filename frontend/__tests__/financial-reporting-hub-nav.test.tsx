@@ -1,6 +1,11 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { FinancialReportingHubNav, REPORTING_TABS } from '@/components/reports/FinancialReportingHubNav';
+import { FinancialReportingHubNav } from '@/components/reports/FinancialReportingHubNav';
+import {
+  FinancialReportingHubProvider,
+  FinancialReportingShell,
+  isFinancialReportingHubPath,
+} from '@/components/reports/FinancialReportingShell';
 import { useAuthStore } from '@/lib/stores/auth-store';
 
 const mockPush = jest.fn();
@@ -105,5 +110,39 @@ describe('FinancialReportingHubNav Component', () => {
 
     fireEvent.click(screen.getByTestId('tab-reports'));
     expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('matches financial reporting hub paths consistently', () => {
+    expect(isFinancialReportingHubPath('/reports')).toBe(true);
+    expect(isFinancialReportingHubPath('/revenue')).toBe(true);
+    expect(isFinancialReportingHubPath('/kpi')).toBe(true);
+    expect(isFinancialReportingHubPath('/kpi/detail')).toBe(true);
+    expect(isFinancialReportingHubPath('/dossiers')).toBe(false);
+    expect(isFinancialReportingHubPath(null)).toBe(false);
+  });
+
+  it('renders FinancialReportingHubNav once via MainLayout provider without duplicating inside FinancialReportingShell', () => {
+    render(
+      <FinancialReportingHubProvider>
+        <FinancialReportingHubNav />
+        <FinancialReportingShell>
+          <div>Nội dung tab</div>
+        </FinancialReportingShell>
+      </FinancialReportingHubProvider>,
+    );
+
+    expect(screen.getAllByTestId('financial-reporting-hub-nav')).toHaveLength(1);
+    expect(screen.getByText('Nội dung tab')).toBeInTheDocument();
+  });
+
+  it('renders FinancialReportingHubNav automatically in standalone FinancialReportingShell when showNav is true', () => {
+    render(
+      <FinancialReportingShell showNav>
+        <div>Nội dung standalone</div>
+      </FinancialReportingShell>,
+    );
+
+    expect(screen.getAllByTestId('financial-reporting-hub-nav')).toHaveLength(1);
+    expect(screen.getByText('Nội dung standalone')).toBeInTheDocument();
   });
 });

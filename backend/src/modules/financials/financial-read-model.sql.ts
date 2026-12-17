@@ -20,16 +20,27 @@ export const COUNTABLE_POST_APPROVAL_DOSSIER_STATUSES = [
 
 export function applyCountablePostApprovalDossierFilter<
   T extends ObjectLiteral,
->(
-  qb: SelectQueryBuilder<T>,
-  dossierAlias = 'dossier',
-): SelectQueryBuilder<T> {
+>(qb: SelectQueryBuilder<T>, dossierAlias = 'dossier'): SelectQueryBuilder<T> {
   return qb.andWhere(
     `${dossierAlias}.status IN (:...countableDossierStatuses)`,
     {
       countableDossierStatuses: [...COUNTABLE_POST_APPROVAL_DOSSIER_STATUSES],
     },
   );
+}
+
+export function applyApprovedAtPeriodFilter<T extends ObjectLiteral>(
+  qb: SelectQueryBuilder<T>,
+  startUtc: Date,
+  endUtc: Date,
+  estimateAlias = 'estimate',
+): SelectQueryBuilder<T> {
+  return qb
+    .andWhere(`${estimateAlias}.approvedAt IS NOT NULL`)
+    .andWhere(
+      `${estimateAlias}.approvedAt >= :periodStart AND ${estimateAlias}.approvedAt <= :periodEnd`,
+      { periodStart: startUtc, periodEnd: endUtc },
+    );
 }
 
 export const LATEST_APPROVED_ESTIMATE_SUBQUERY = `(

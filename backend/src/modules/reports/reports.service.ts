@@ -13,25 +13,28 @@ import { Repository, SelectQueryBuilder } from 'typeorm';
 import { RedisService } from '../../common/redis/redis.service';
 import { Dossier } from '../dossiers/entities/dossier.entity';
 import { EstimateCostLine } from '../estimates/entities/estimate-cost-line.entity';
+import { User } from '../users/entities/user.entity';
 import { CreateReportDto } from './dto/create-report.dto';
 import { ReportExportDto } from './dto/report-export.dto';
 import { ReportDateBasis, ReportQueryDto } from './dto/report-query.dto';
 import { resolveCalendarBounds } from '../../common/utils/period-range.util';
 import {
+  COUNTABLE_POST_APPROVAL_DOSSIER_STATUSES,
   LATEST_APPROVED_ESTIMATE_SUBQUERY,
   VALUED_COST_NET_SQL,
   VALUED_REVENUE_NET_SQL,
   WORKBOOK_GROSS_SQL,
+  applyApprovedAtPeriodFilter,
   applyCountablePostApprovalDossierFilter,
   latestApprovedEstimateJoinCondition,
 } from '../financials/financial-read-model.sql';
 import { UpdateReportDto } from './dto/update-report.dto';
 import { SavedReport } from './entities/report.entity';
 import {
-  DossierStatus,
   EstimateStatus,
   PaymentDirection,
   PaymentStatus,
+  UserStatus,
 } from '../../common/enums';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import {
@@ -81,6 +84,9 @@ export class ReportsService {
     private readonly auditLogsService: AuditLogsService,
     @Optional()
     private readonly redisService?: RedisService,
+    @Optional()
+    @InjectRepository(User)
+    private readonly userRepository?: Repository<User>,
   ) {}
 
   async getRevenueReport(
@@ -202,7 +208,9 @@ export class ReportsService {
       buffer = this.createPdfBuffer(reportType, rows);
       contentType = 'application/pdf';
     } else {
-      const sanitizedRows = rows.map((row) => sanitizeSpreadsheetRowValues(row));
+      const sanitizedRows = rows.map((row) =>
+        sanitizeSpreadsheetRowValues(row),
+      );
       const worksheet = XLSX.utils.json_to_sheet(sanitizedRows);
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, 'Report');
@@ -340,6 +348,7 @@ export class ReportsService {
       .addSelect('dossier.salesUserId', 'salesUserId')
       .addSelect('salesUser.fullName', 'salesUserName')
       .addSelect('dossier.lockedAt', 'lockedAt')
+      .addSelect('estimate.approvedAt', 'approvedAt')
       .addSelect('dossier.status', 'dossierStatus')
       .addSelect('estimate.currency', 'currency')
       .addSelect(revenueGross, 'revenueGross')
@@ -347,7 +356,8 @@ export class ReportsService {
       .addSelect(costGross, 'costGross')
       .addSelect(costNet, 'costNet')
       .addSelect(customerPaid, 'customerPaid')
-      .orderBy('dossier.lockedAt', 'DESC', 'NULLS LAST')
+      .orderBy('estimate.approvedAt', 'DESC', 'NULLS LAST')
+      .addOrderBy('dossier.lockedAt', 'DESC', 'NULLS LAST')
       .addOrderBy('dossier.createdAt', 'DESC');
 
     if (paginate) this.applyPagination(rowsQuery, query);
@@ -388,7 +398,7 @@ export class ReportsService {
 
     const rowsQuery = base
       .clone()
-      .select('salesUser.id', 'salesUserId')
+      .select('dossier.salesUserId', 'salesUserId')
       .addSelect('salesUser.employeeCode', 'employeeCode')
       .addSelect('salesUser.fullName', 'salesUserName')
       .addSelect('salesUser.email', 'salesUserEmail')
@@ -403,20 +413,18 @@ export class ReportsService {
       .addSelect(`SUM(${costGross})`, 'costGross')
       .addSelect(`SUM(${costNet})`, 'costNet')
       .setParameter('successfulStatuses', [
-        DossierStatus.APPROVED,
-        DossierStatus.COMPLETED,
+        ...COUNTABLE_POST_APPROVAL_DOSSIER_STATUSES,
       ])
-      .groupBy('salesUser.id')
+      .groupBy('dossier.salesUserId')
       .addGroupBy('salesUser.employeeCode')
       .addGroupBy('salesUser.fullName')
       .addGroupBy('salesUser.email')
       .addGroupBy('salesUser.departmentId')
       .orderBy('revenueNet', 'DESC');
 
-    if (paginate) this.applyPagination(rowsQuery, query);
-    const [rawRows, total, summaryRaw] = await Promise.all([
+    const [rawRows, rosterRows, summaryRaw] = await Promise.all([
       rowsQuery.getRawMany(),
-      this.countDistinct(base, 'salesUser.id'),
+      this.fetchActiveSalesRoster(organizationId, query, access),
       this.getFinancialSummary(
         base,
         revenueGross,
@@ -426,29 +434,71 @@ export class ReportsService {
       ),
     ]);
 
-    const data = rawRows.map((row) => {
-      const dossierCount = Number(row.dossierCount || 0);
-      const successfulDossierCount = Number(row.successfulDossierCount || 0);
-      return {
-        salesUserId: row.salesUserId,
-        employeeCode: row.employeeCode,
-        salesUserName: row.salesUserName,
-        salesUserEmail: row.salesUserEmail,
-        departmentId: row.departmentId,
-        dossierCount,
-        successfulDossierCount,
-        closeRate:
-          dossierCount > 0
-            ? Number(((successfulDossierCount / dossierCount) * 100).toFixed(2))
-            : 0,
-        ...this.mapSummary({
-          revenueGross: row.revenueGross,
-          revenueNet: row.revenueNet,
-          costGross: row.costGross,
-          costNet: row.costNet,
-        }),
-      };
-    });
+    const mergedBySalesId = new Map<string, Record<string, any>>();
+    for (const roster of rosterRows) {
+      if (!roster.salesUserId) continue;
+      mergedBySalesId.set(roster.salesUserId, {
+        salesUserId: roster.salesUserId,
+        employeeCode: roster.employeeCode,
+        salesUserName: roster.salesUserName,
+        salesUserEmail: roster.salesUserEmail,
+        departmentId: roster.departmentId,
+        dossierCount: 0,
+        successfulDossierCount: 0,
+        revenueGross: 0,
+        revenueNet: 0,
+        costGross: 0,
+        costNet: 0,
+      });
+    }
+    for (const row of rawRows) {
+      if (!row.salesUserId) continue;
+      mergedBySalesId.set(row.salesUserId, row);
+    }
+
+    const mapped = Array.from(mergedBySalesId.values())
+      .map((row) => {
+        const dossierCount = Number(row.dossierCount || 0);
+        const successfulDossierCount = Number(row.successfulDossierCount || 0);
+        return {
+          salesUserId: row.salesUserId,
+          employeeCode: row.employeeCode,
+          salesUserName: row.salesUserName || 'Nhân viên đã xóa',
+          salesUserEmail: row.salesUserEmail,
+          departmentId: row.departmentId,
+          dossierCount,
+          successfulDossierCount,
+          closeRate:
+            dossierCount > 0
+              ? Number(
+                  ((successfulDossierCount / dossierCount) * 100).toFixed(2),
+                )
+              : 0,
+          ...this.mapSummary({
+            revenueGross: row.revenueGross,
+            revenueNet: row.revenueNet,
+            costGross: row.costGross,
+            costNet: row.costNet,
+          }),
+        };
+      })
+      .sort((a, b) => {
+        const revDiff = b.revenueNet - a.revenueNet;
+        if (revDiff !== 0) return revDiff;
+        const profitDiff = b.profit - a.profit;
+        if (profitDiff !== 0) return profitDiff;
+        return String(a.salesUserName || '').localeCompare(
+          String(b.salesUserName || ''),
+          'vi',
+        );
+      });
+
+    const total = mapped.length;
+    const page = query.page || 1;
+    const pageSize = Math.min(query.pageSize || 20, 100);
+    const data = paginate
+      ? mapped.slice((page - 1) * pageSize, page * pageSize)
+      : mapped;
 
     return {
       data,
@@ -596,7 +646,7 @@ export class ReportsService {
     this.applyAccessFilter(qb, query, access);
     if (query.search?.trim()) {
       qb.andWhere(
-        '(dossier.code ILIKE :reportSearch OR dossier.name ILIKE :reportSearch OR customer.displayName ILIKE :reportSearch OR salesUser.fullName ILIKE :reportSearch)',
+        '(dossier.code ILIKE :reportSearch OR dossier.name ILIKE :reportSearch OR customer.displayName ILIKE :reportSearch OR salesUser.fullName ILIKE :reportSearch OR salesUser.employeeCode ILIKE :reportSearch OR salesUser.email ILIKE :reportSearch)',
         { reportSearch: `%${query.search.trim()}%` },
       );
     }
@@ -643,24 +693,78 @@ export class ReportsService {
         query.periodEnd,
       );
 
-      if (query.dateBasis === ReportDateBasis.APPROVED_AT) {
-        qb.andWhere('estimate.approvedAt IS NOT NULL').andWhere(
-          'estimate.approvedAt >= :periodStart AND estimate.approvedAt <= :periodEnd',
-          { periodStart: startUtc, periodEnd: endUtc },
-        );
-      } else {
+      if (query.dateBasis === ReportDateBasis.LOCKED_AT) {
         qb.andWhere('dossier.lockedAt IS NOT NULL').andWhere(
           'dossier.lockedAt >= :periodStart AND dossier.lockedAt <= :periodEnd',
           { periodStart: startUtc, periodEnd: endUtc },
         );
+      } else {
+        applyApprovedAtPeriodFilter(qb, startUtc, endUtc, 'estimate');
       }
     }
+  }
+
+  private async fetchActiveSalesRoster(
+    organizationId: string,
+    query: ReportQueryDto,
+    access?: ReportAccessContext,
+  ): Promise<
+    Array<{
+      salesUserId: string;
+      employeeCode: string;
+      salesUserName: string;
+      salesUserEmail: string;
+      departmentId: string | null;
+    }>
+  > {
+    if (
+      !this.userRepository ||
+      typeof this.userRepository.createQueryBuilder !== 'function'
+    ) {
+      return [];
+    }
+
+    const qb = this.userRepository
+      .createQueryBuilder('salesUser')
+      .select('salesUser.id', 'salesUserId')
+      .addSelect('salesUser.employeeCode', 'employeeCode')
+      .addSelect('salesUser.fullName', 'salesUserName')
+      .addSelect('salesUser.email', 'salesUserEmail')
+      .addSelect('salesUser.departmentId', 'departmentId')
+      .where('salesUser.organizationId = :organizationId', { organizationId })
+      .andWhere('salesUser.status = :activeUserStatus', {
+        activeUserStatus: UserStatus.ACTIVE,
+      })
+      .andWhere(
+        `EXISTS (
+          SELECT 1
+          FROM user_roles ur
+          INNER JOIN roles r ON r.id = ur.role_id
+          WHERE ur.user_id = "salesUser"."id"
+            AND r.organization_id = :organizationId
+            AND r.code = :salesRoleCode
+            AND r.deleted_at IS NULL
+        )`,
+        { salesRoleCode: 'SALES' },
+      );
+
+    this.applyAccessFilter(qb, query, access, 'salesUser.id');
+
+    if (query.search?.trim()) {
+      qb.andWhere(
+        '(salesUser.fullName ILIKE :reportSearch OR salesUser.employeeCode ILIKE :reportSearch OR salesUser.email ILIKE :reportSearch)',
+        { reportSearch: `%${query.search.trim()}%` },
+      );
+    }
+
+    return qb.getRawMany();
   }
 
   private applyAccessFilter(
     qb: SelectQueryBuilder<any>,
     query: ReportQueryDto,
     access?: ReportAccessContext,
+    ownUserColumn = 'dossier.salesUserId',
   ) {
     const scope = this.resolveScope(access);
     if (scope === 'ALL') {
@@ -695,7 +799,7 @@ export class ReportsService {
     }
 
     if (access?.userId) {
-      qb.andWhere('dossier.salesUserId = :accessUserId', {
+      qb.andWhere(`${ownUserColumn} = :accessUserId`, {
         accessUserId: access.userId,
       });
     } else {
@@ -799,7 +903,10 @@ export class ReportsService {
   private getSupplierCostSummary(qb: SelectQueryBuilder<any>) {
     return qb
       .clone()
-      .select(`COALESCE(SUM(${WORKBOOK_GROSS_SQL('costLine')}), 0)`, 'costGross')
+      .select(
+        `COALESCE(SUM(${WORKBOOK_GROSS_SQL('costLine')}), 0)`,
+        'costGross',
+      )
       .addSelect(
         `COALESCE(SUM(${VALUED_COST_NET_SQL('costLine')}), 0)`,
         'costNet',
@@ -859,6 +966,7 @@ export class ReportsService {
       customerName: row.customerName,
       salesUserId: row.salesUserId,
       salesUserName: row.salesUserName,
+      approvedAt: row.approvedAt,
       lockedAt: row.lockedAt,
       dossierStatus: row.dossierStatus,
       currency: row.currency,
@@ -923,10 +1031,10 @@ export class ReportsService {
     factory: () => Promise<T>,
   ): Promise<T> {
     const scope = this.resolveScope(access);
-    const dateBasis = query.dateBasis || ReportDateBasis.LOCKED_AT;
+    const dateBasis = query.dateBasis || ReportDateBasis.APPROVED_AT;
     const cacheKey = [
       'skylux:reports',
-      `${dateBasis}-v3`,
+      `${dateBasis}-v4`,
       reportType,
       organizationId,
       access?.userId || 'system',

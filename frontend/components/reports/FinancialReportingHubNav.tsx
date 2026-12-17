@@ -91,9 +91,9 @@ export function FinancialReportingHubNav({ className = '' }: FinancialReportingH
                 type="button"
                 onClick={() => handleTabClick(tab.path)}
                 data-testid={`tab-${tab.key}`}
-                className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition-all duration-150 cursor-pointer ${
+                className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors duration-150 cursor-pointer ${
                   isActive
-                    ? 'bg-[var(--color-primary-950)] text-white shadow-xs font-semibold'
+                    ? 'bg-[var(--color-primary-950)] text-white shadow-xs'
                     : 'text-[var(--color-text-muted)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]'
                 }`}
                 aria-current={isActive ? 'page' : undefined}
