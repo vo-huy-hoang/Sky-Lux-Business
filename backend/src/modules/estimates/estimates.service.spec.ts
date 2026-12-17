@@ -4,6 +4,7 @@ import {
   NotFoundException,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
 } from '@nestjs/common';
 import {
   DataSource,
@@ -27,10 +28,12 @@ import { UpdateEstimateDto } from './dto/update-estimate.dto';
 import { EstimateStatus, DossierStatus } from '../../common/enums';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { DossierWorkflowService } from '../approvals/dossier-workflow.service';
+import { KpisService } from '../kpis/kpis.service';
 
 describe('EstimatesService', () => {
   let service: EstimatesService;
   let mockWorkflowService: any;
+  let mockKpisService: { syncLiveKpisForSalesUser: jest.Mock };
   let estimateRepository: jest.Mocked<Repository<Estimate>>;
   let revenueLineRepository: jest.Mocked<Repository<EstimateRevenueLine>>;
   let costLineRepository: jest.Mocked<Repository<EstimateCostLine>>;
@@ -108,7 +111,9 @@ describe('EstimatesService', () => {
 
   beforeEach(async () => {
     mockSupplierRepository.count.mockResolvedValue(1);
+    mockQueryBuilder.getOne.mockReset();
     mockQueryBuilder.getOne.mockResolvedValue({ ...mockEstimate });
+    mockQueryBuilder.getRawOne.mockReset();
     mockQueryBuilder.getRawOne.mockResolvedValue({ maxVersionNo: '0' });
     mockTransactionalEntityManager = {
       getRepository: jest.fn((entity: any) => {
@@ -119,6 +124,10 @@ describe('EstimatesService', () => {
       }),
       delete: jest.fn(),
       save: jest.fn((entity: any) => estimateRepository.save(entity)),
+    };
+
+    mockKpisService = {
+      syncLiveKpisForSalesUser: jest.fn().mockResolvedValue(undefined),
     };
 
     const mockDataSource = {
@@ -213,6 +222,10 @@ describe('EstimatesService', () => {
               }),
             ),
           },
+        },
+        {
+          provide: KpisService,
+          useValue: mockKpisService,
         },
       ],
     }).compile();
@@ -458,6 +471,105 @@ describe('EstimatesService', () => {
         expect.objectContaining({ netAmount: 0, grossAmount: 0 }),
       );
     });
+
+    it('rejects create when caller fails DossierAccessPolicy.assertCanMutate under lock', async () => {
+      const readOnlyColleague = {
+        ...mockUserPayload,
+        id: 'colleague-uuid',
+        permissions: ['dossier.view.all', 'estimate.create'],
+        roles: [],
+      } as unknown as CurrentUserPayload;
+      dossiersService.findOne.mockResolvedValue({
+        id: 'dossier-uuid',
+        organizationId: 'org-uuid',
+        salesUserId: 'other-sales-uuid',
+        createdBy: 'other-sales-uuid',
+        status: DossierStatus.DRAFT,
+      } as any);
+      mockDossierRepository.createQueryBuilder.mockReturnValueOnce({
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue({
+          id: 'dossier-uuid',
+          organizationId: 'org-uuid',
+          salesUserId: 'other-sales-uuid',
+          createdBy: 'other-sales-uuid',
+          status: DossierStatus.DRAFT,
+        }),
+      });
+
+      await expect(
+        service.create(readOnlyColleague, { dossierId: 'dossier-uuid' }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(estimateRepository.save).not.toHaveBeenCalled();
+    });
+
+    it.each([DossierStatus.COMPLETED, DossierStatus.LOCKED, DossierStatus.CANCELLED])(
+      'rejects creating an estimate when parent dossier is %s',
+      async (blockedStatus) => {
+        dossiersService.findOne.mockResolvedValue({
+          id: 'dossier-uuid',
+          organizationId: 'org-uuid',
+          salesUserId: 'user-uuid',
+          status: blockedStatus,
+        } as any);
+        mockDossierRepository.createQueryBuilder.mockReturnValueOnce({
+          setLock: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          getOne: jest.fn().mockResolvedValue({
+            id: 'dossier-uuid',
+            organizationId: 'org-uuid',
+            salesUserId: 'user-uuid',
+            status: blockedStatus,
+          }),
+        });
+
+        await expect(
+          service.create(mockUserPayload, { dossierId: 'dossier-uuid' }),
+        ).rejects.toThrow(BadRequestException);
+        expect(estimateRepository.save).not.toHaveBeenCalled();
+      },
+    );
+
+    it('strips client-supplied child line IDs on create', async () => {
+      dossiersService.findOne.mockResolvedValue({
+        id: 'dossier-uuid',
+        salesUserId: 'user-uuid',
+        status: DossierStatus.DRAFT,
+      } as any);
+      estimateRepository.save.mockImplementation((entity) =>
+        Promise.resolve(entity as any),
+      );
+
+      await service.create(mockUserPayload, {
+        dossierId: 'dossier-uuid',
+        revenueLines: [
+          {
+            id: 'foreign-rev-id',
+            description: 'Ticket line',
+            quantity: 1,
+            unitPrice: 100,
+          },
+        ],
+        costLines: [
+          {
+            id: 'foreign-cost-id',
+            description: 'Cost line',
+            quantity: 1,
+            unitPrice: 50,
+          },
+        ],
+      });
+
+      expect(revenueLineRepository.create).toHaveBeenCalledWith(
+        expect.not.objectContaining({ id: 'foreign-rev-id' }),
+      );
+      expect(costLineRepository.create).toHaveBeenCalledWith(
+        expect.not.objectContaining({ id: 'foreign-cost-id' }),
+      );
+    });
   });
 
   describe('update', () => {
@@ -479,7 +591,12 @@ describe('EstimatesService', () => {
       const lockedEstimate = {
         ...mockEstimate,
         status: EstimateStatus.APPROVED,
-        dossier: { id: 'dossier-uuid', status: DossierStatus.LOCKED },
+        dossier: {
+          id: 'dossier-uuid',
+          organizationId: 'org-uuid',
+          salesUserId: 'user-uuid',
+          status: DossierStatus.LOCKED,
+        },
       };
       estimateRepository.findOne.mockResolvedValue(lockedEstimate as any);
 
@@ -490,11 +607,16 @@ describe('EstimatesService', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('should allow modifying estimate when dossier status is COMPLETED', async () => {
+    it('moves APPROVED estimate on COMPLETED dossier to EDITING (requiring re-approval) rather than leaving financial edits active as APPROVED', async () => {
       const completedEstimate = {
         ...mockEstimate,
         status: EstimateStatus.APPROVED,
-        dossier: { id: 'dossier-uuid', status: DossierStatus.COMPLETED },
+        dossier: {
+          id: 'dossier-uuid',
+          organizationId: 'org-uuid',
+          salesUserId: 'user-uuid',
+          status: DossierStatus.COMPLETED,
+        },
         revenueLines: [],
         costLines: [],
       } as unknown as Estimate;
@@ -510,6 +632,7 @@ describe('EstimatesService', () => {
         getOne: jest.fn().mockResolvedValue({
           id: 'dossier-uuid',
           organizationId: 'org-uuid',
+          salesUserId: 'user-uuid',
           status: DossierStatus.COMPLETED,
         }),
       });
@@ -526,7 +649,140 @@ describe('EstimatesService', () => {
       );
 
       expect(result.note).toEqual('Updated note on completed dossier');
-      expect(result.status).toEqual(EstimateStatus.APPROVED);
+      expect(result.status).toEqual(EstimateStatus.EDITING);
+      expect(mockWorkflowService.reviseApprovedEstimateInTx).toHaveBeenCalledWith(
+        mockTransactionalEntityManager,
+        expect.objectContaining({
+          wasApproved: true,
+          targetEstimateStatus: EstimateStatus.EDITING,
+        }),
+      );
+    });
+
+    it.each([
+      EstimateStatus.IN_REVIEW,
+      EstimateStatus.APPROVED,
+      EstimateStatus.REJECTED,
+      EstimateStatus.NEED_CHANGES,
+      EstimateStatus.SUPERSEDED,
+    ])(
+      'forbids generic PATCH update from transitioning an estimate into workflow state %s',
+      async (forbiddenStatus) => {
+        const submittedEstimate = {
+          ...mockEstimate,
+          status: EstimateStatus.SUBMITTED,
+          dossier: {
+            id: 'dossier-uuid',
+            organizationId: 'org-uuid',
+            salesUserId: 'user-uuid',
+            status: DossierStatus.SUBMITTED,
+          },
+        } as unknown as Estimate;
+        estimateRepository.findOne.mockResolvedValue(submittedEstimate);
+
+        await expect(
+          service.update(mockUserPayload, 'est-uuid', {
+            status: forbiddenStatus,
+          }),
+        ).rejects.toThrow(BadRequestException);
+        expect(estimateRepository.save).not.toHaveBeenCalled();
+      },
+    );
+
+    it('rejects unknown or cross-estimate child line IDs in revenueLines and costLines instead of cascading foreign overwrites', async () => {
+      const draftEstimate = {
+        ...mockEstimate,
+        status: EstimateStatus.DRAFT,
+        dossier: {
+          id: 'dossier-uuid',
+          organizationId: 'org-uuid',
+          salesUserId: 'user-uuid',
+          status: DossierStatus.DRAFT,
+        },
+        revenueLines: [{ id: 'own-rev-1', quantity: 1 } as any],
+        costLines: [{ id: 'own-cost-1', quantity: 1 } as any],
+      } as unknown as Estimate;
+
+      estimateRepository.findOne.mockResolvedValue(draftEstimate);
+      mockQueryBuilder.getOne.mockResolvedValueOnce({ ...draftEstimate });
+
+      await expect(
+        service.update(mockUserPayload, 'est-uuid', {
+          revenueLines: [
+            { id: 'foreign-rev-999', description: 'Hijack', quantity: 1, unitPrice: 10 },
+          ],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(revenueLineRepository.delete).not.toHaveBeenCalled();
+
+      estimateRepository.findOne.mockResolvedValue(draftEstimate);
+      mockQueryBuilder.getOne.mockResolvedValueOnce({ ...draftEstimate });
+
+      await expect(
+        service.update(mockUserPayload, 'est-uuid', {
+          costLines: [
+            { id: 'foreign-cost-999', description: 'Hijack', quantity: 1, unitPrice: 10 },
+          ],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(costLineRepository.delete).not.toHaveBeenCalled();
+    });
+
+    it('rejects generic PATCH on IN_REVIEW estimate and non-APPROVED estimate on COMPLETED dossier', async () => {
+      const inReviewEstimate = {
+        ...mockEstimate,
+        status: EstimateStatus.IN_REVIEW,
+        dossier: {
+          id: 'dossier-uuid',
+          organizationId: 'org-uuid',
+          salesUserId: 'user-uuid',
+          status: DossierStatus.IN_REVIEW,
+        },
+      } as unknown as Estimate;
+      estimateRepository.findOne.mockResolvedValueOnce(inReviewEstimate);
+      await expect(
+        service.update(mockUserPayload, 'est-uuid', { note: 'Silent tweak' }),
+      ).rejects.toThrow(BadRequestException);
+
+      const staleDraftOnCompleted = {
+        ...mockEstimate,
+        status: EstimateStatus.DRAFT,
+        dossier: {
+          id: 'dossier-uuid',
+          organizationId: 'org-uuid',
+          salesUserId: 'user-uuid',
+          status: DossierStatus.COMPLETED,
+        },
+      } as unknown as Estimate;
+      estimateRepository.findOne.mockResolvedValueOnce(staleDraftOnCompleted);
+      await expect(
+        service.update(mockUserPayload, 'est-uuid', { note: 'Tweak on completed' }),
+      ).rejects.toThrow(BadRequestException);
+      expect(estimateRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('strips empty client line IDs when adding lines during update', async () => {
+      const draftEstimate = {
+        ...mockEstimate,
+        status: EstimateStatus.DRAFT,
+        revenueLines: [],
+        costLines: [],
+      } as unknown as Estimate;
+      estimateRepository.findOne.mockResolvedValueOnce(draftEstimate);
+      mockQueryBuilder.getOne.mockResolvedValueOnce({ ...draftEstimate });
+      estimateRepository.save.mockImplementation((entity) =>
+        Promise.resolve(entity as any),
+      );
+
+      await service.update(mockUserPayload, 'est-uuid', {
+        revenueLines: [
+          { id: '', description: 'New line', quantity: 2, unitPrice: 50 } as any,
+        ],
+      });
+
+      const createdArg = revenueLineRepository.create.mock.calls.at(-1)?.[0];
+      expect(createdArg).toBeDefined();
+      expect(createdArg).not.toHaveProperty('id');
     });
 
     it('should validate status machine transitions and sync nested lines', async () => {
@@ -689,15 +945,94 @@ describe('EstimatesService', () => {
   });
 
   describe('remove', () => {
-    it('should find and softRemove estimate', async () => {
-      estimateRepository.findOne.mockResolvedValue(mockEstimate);
-      estimateRepository.softRemove.mockResolvedValue(mockEstimate);
+    it('should acquire locks, enforce assertCanMutate, and softRemove DRAFT estimate', async () => {
+      const draftEstimate = {
+        ...mockEstimate,
+        status: EstimateStatus.DRAFT,
+        dossier: {
+          id: 'dossier-uuid',
+          organizationId: 'org-uuid',
+          salesUserId: 'user-uuid',
+          status: DossierStatus.DRAFT,
+        },
+      } as unknown as Estimate;
+      estimateRepository.findOne.mockResolvedValue(draftEstimate);
+      mockQueryBuilder.getOne.mockResolvedValueOnce({ ...draftEstimate });
+      estimateRepository.softRemove.mockResolvedValue(draftEstimate);
 
       await service.remove(mockUserPayload, 'est-uuid');
 
-      expect(estimateRepository.findOne).toHaveBeenCalled();
-      expect(estimateRepository.softRemove).toHaveBeenCalledWith(mockEstimate);
+      expect(dataSource.transaction).toHaveBeenCalled();
+      expect(estimateRepository.softRemove).toHaveBeenCalled();
     });
+
+    it.each([EstimateStatus.APPROVED, EstimateStatus.SUPERSEDED])(
+      'rejects deleting an estimate with protected status %s',
+      async (protectedEstStatus) => {
+        const protectedEst = {
+          ...mockEstimate,
+          status: protectedEstStatus,
+          dossier: {
+            id: 'dossier-uuid',
+            organizationId: 'org-uuid',
+            salesUserId: 'user-uuid',
+            status: DossierStatus.APPROVED,
+          },
+        } as unknown as Estimate;
+        estimateRepository.findOne.mockResolvedValue(protectedEst);
+        mockQueryBuilder.getOne.mockResolvedValueOnce({ ...protectedEst });
+        mockDossierRepository.createQueryBuilder.mockReturnValueOnce({
+          setLock: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          getOne: jest.fn().mockResolvedValue({
+            id: 'dossier-uuid',
+            organizationId: 'org-uuid',
+            salesUserId: 'user-uuid',
+            status: DossierStatus.APPROVED,
+          }),
+        });
+
+        await expect(
+          service.remove(mockUserPayload, 'est-uuid'),
+        ).rejects.toThrow(BadRequestException);
+        expect(estimateRepository.softRemove).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([DossierStatus.COMPLETED, DossierStatus.LOCKED])(
+      'rejects deleting any estimate when parent dossier is %s',
+      async (blockedDossierStatus) => {
+        const draftOnLockedDossier = {
+          ...mockEstimate,
+          status: EstimateStatus.DRAFT,
+          dossier: {
+            id: 'dossier-uuid',
+            organizationId: 'org-uuid',
+            salesUserId: 'user-uuid',
+            status: blockedDossierStatus,
+          },
+        } as unknown as Estimate;
+        estimateRepository.findOne.mockResolvedValue(draftOnLockedDossier);
+        mockQueryBuilder.getOne.mockResolvedValueOnce({ ...draftOnLockedDossier });
+        mockDossierRepository.createQueryBuilder.mockReturnValueOnce({
+          setLock: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          getOne: jest.fn().mockResolvedValue({
+            id: 'dossier-uuid',
+            organizationId: 'org-uuid',
+            salesUserId: 'user-uuid',
+            status: blockedDossierStatus,
+          }),
+        });
+
+        await expect(
+          service.remove(mockUserPayload, 'est-uuid'),
+        ).rejects.toThrow(BadRequestException);
+        expect(estimateRepository.softRemove).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('Concurrency & Optimistic Locking (Ticket 06)', () => {
@@ -713,6 +1048,8 @@ describe('EstimatesService', () => {
       dossiersService.findOne.mockResolvedValue({
         id: 'dossier-uuid',
         organizationId: 'org-uuid',
+        salesUserId: 'user-uuid',
+        status: DossierStatus.DRAFT,
       } as any);
 
       const persistedEstimates: Array<{ versionNo: number; id: string }> = [];
@@ -738,7 +1075,12 @@ describe('EstimatesService', () => {
             andWhere: jest.fn().mockReturnThis(),
             getOne: jest.fn(async () => {
               release = await acquireLock();
-              return { id: 'dossier-uuid', organizationId: 'org-uuid' };
+              return {
+                id: 'dossier-uuid',
+                organizationId: 'org-uuid',
+                salesUserId: 'user-uuid',
+                status: DossierStatus.DRAFT,
+              };
             }),
           })),
         };
@@ -838,6 +1180,8 @@ describe('EstimatesService', () => {
         version: 1,
         dossier: {
           id: 'dossier-uuid',
+          organizationId: 'org-uuid',
+          salesUserId: 'user-uuid',
           status: DossierStatus.APPROVED,
         },
         revenueLines: [],
@@ -855,6 +1199,7 @@ describe('EstimatesService', () => {
         getOne: jest.fn().mockResolvedValue({
           id: 'dossier-uuid',
           organizationId: 'org-uuid',
+          salesUserId: 'user-uuid',
           status: DossierStatus.COMPLETED,
           version: 4,
         }),
@@ -868,7 +1213,7 @@ describe('EstimatesService', () => {
         version: 1,
       } as UpdateEstimateDto);
 
-      expect(result.status).toBe(EstimateStatus.APPROVED);
+      expect(result.status).toBe(EstimateStatus.EDITING);
     });
 
     it('executes atomic reviseApprovedEstimateInTx inside transaction when updating approved estimate (Ticket 05)', async () => {
@@ -878,6 +1223,8 @@ describe('EstimatesService', () => {
         version: 1,
         dossier: {
           id: 'dossier-uuid',
+          organizationId: 'org-uuid',
+          salesUserId: 'user-uuid',
           status: DossierStatus.APPROVED,
         },
         revenueLines: [],
@@ -897,6 +1244,7 @@ describe('EstimatesService', () => {
         getOne: jest.fn().mockResolvedValue({
           id: 'dossier-uuid',
           organizationId: 'org-uuid',
+          salesUserId: 'user-uuid',
           status: DossierStatus.APPROVED,
           version: 1,
         }),
@@ -929,6 +1277,8 @@ describe('EstimatesService', () => {
         version: 1,
         dossier: {
           id: 'dossier-uuid',
+          organizationId: 'org-uuid',
+          salesUserId: 'user-uuid',
           status: DossierStatus.APPROVED,
         },
         revenueLines: [],
@@ -948,6 +1298,7 @@ describe('EstimatesService', () => {
         getOne: jest.fn().mockResolvedValue({
           id: 'dossier-uuid',
           organizationId: 'org-uuid',
+          salesUserId: 'user-uuid',
           status: DossierStatus.APPROVED,
           version: 1,
         }),
@@ -967,6 +1318,61 @@ describe('EstimatesService', () => {
           version: 1,
         } as UpdateEstimateDto),
       ).rejects.toThrow('Transaction rolled back: workflow history failure');
+    });
+
+    it('syncs live KPIs for both update date and prior dossier.createdAt when updating an approved estimate (Bug Spec #3)', async () => {
+      const priorCreatedAt = new Date('2026-11-20T09:00:00Z');
+      estimateRepository.findOne.mockResolvedValue({
+        ...mockEstimate,
+        status: EstimateStatus.APPROVED,
+        version: 1,
+        dossier: {
+          id: 'dossier-uuid',
+          organizationId: 'org-uuid',
+          status: DossierStatus.APPROVED,
+          salesUserId: 'sales-uuid',
+          createdBy: 'user-uuid',
+          createdAt: priorCreatedAt,
+        },
+        revenueLines: [],
+        costLines: [],
+      } as unknown as Estimate);
+
+      mockQueryBuilder.getOne.mockResolvedValueOnce({
+        ...mockEstimate,
+        status: EstimateStatus.APPROVED,
+        version: 1,
+      });
+
+      mockDossierRepository.createQueryBuilder.mockReturnValueOnce({
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue({
+          id: 'dossier-uuid',
+          organizationId: 'org-uuid',
+          salesUserId: 'sales-uuid',
+          createdBy: 'user-uuid',
+          createdAt: priorCreatedAt,
+          status: DossierStatus.APPROVED,
+          version: 1,
+        }),
+      });
+
+      estimateRepository.save.mockImplementation((entity: any) =>
+        Promise.resolve({ ...entity, status: EstimateStatus.SUBMITTED } as any),
+      );
+
+      await service.update(mockUserPayload, 'est-uuid', {
+        status: EstimateStatus.SUBMITTED,
+        version: 1,
+      } as UpdateEstimateDto);
+
+      expect(mockKpisService.syncLiveKpisForSalesUser).toHaveBeenCalledWith(
+        'org-uuid',
+        'sales-uuid',
+        [expect.any(Date), priorCreatedAt],
+      );
     });
   });
 });

@@ -26,6 +26,8 @@ function SummaryCard({
   label,
   value,
   sub,
+  details,
+  testId,
   icon,
   tone = 'green',
   action,
@@ -33,6 +35,8 @@ function SummaryCard({
   label: string;
   value: React.ReactNode;
   sub?: React.ReactNode;
+  details?: React.ReactNode;
+  testId?: string;
   icon: React.ReactNode;
   tone?: 'green' | 'gold' | 'blue';
   action?: React.ReactNode;
@@ -44,7 +48,7 @@ function SummaryCard({
       ? 'bg-[var(--color-info-soft)] text-[var(--color-info)]'
       : 'bg-[var(--color-primary-soft)] text-[var(--color-primary-600)]';
   return (
-    <Card className="ceo-card h-full">
+    <Card className="ceo-card h-full" data-testid={testId}>
       <div className="flex items-start gap-3">
         <span className={`ceo-metric-icon h-10 w-10 shrink-0 ${color}`}>{icon}</span>
         <div className="min-w-0 flex-1">
@@ -53,6 +57,11 @@ function SummaryCard({
           {sub && (
             <div className="mt-1 truncate text-xs text-[var(--color-text-muted)]">
               {sub}
+            </div>
+          )}
+          {details && (
+            <div className="mt-1 space-y-0.5 text-xs text-[var(--color-text-muted)]">
+              {details}
             </div>
           )}
           {action && <div className="mt-2">{action}</div>}
@@ -219,12 +228,60 @@ export function DossierSummaryCards({
   return (
     <Row gutter={[12, 12]}>
       <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
-        <SummaryCard
-          label="Khách hàng"
-          value={dossier?.customerName || dossier?.customer?.displayName || dossier?.name || '-'}
-          sub={dossier?.customer?.code}
-          icon={<TeamOutlined />}
-        />
+        {(() => {
+          const customerPhone =
+            typeof dossier?.customer?.phone === 'string' ||
+            typeof dossier?.customer?.phone === 'number'
+              ? String(dossier.customer.phone).trim()
+              : '';
+          const customerEmail =
+            typeof dossier?.customer?.email === 'string'
+              ? dossier.customer.email.trim()
+              : '';
+
+          return (
+            <SummaryCard
+              testId="dossier-customer-summary-card"
+              label="Khách hàng"
+              value={
+                dossier?.customerName ||
+                dossier?.customer?.displayName ||
+                dossier?.name ||
+                '-'
+              }
+              sub={dossier?.customer?.code}
+              details={
+                <>
+                  <div className="truncate">
+                    SĐT:{' '}
+                    <span
+                      className={
+                        customerPhone
+                          ? 'text-[var(--color-text)]'
+                          : 'text-[var(--color-text-soft)]'
+                      }
+                    >
+                      {customerPhone || 'Chưa có'}
+                    </span>
+                  </div>
+                  <div className="truncate" title={customerEmail || undefined}>
+                    Email:{' '}
+                    <span
+                      className={
+                        customerEmail
+                          ? 'text-[var(--color-text)]'
+                          : 'text-[var(--color-text-soft)]'
+                      }
+                    >
+                      {customerEmail || 'Chưa có'}
+                    </span>
+                  </div>
+                </>
+              }
+              icon={<TeamOutlined />}
+            />
+          );
+        })()}
       </Col>
       <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
         <SummaryCard

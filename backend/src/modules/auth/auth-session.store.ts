@@ -119,12 +119,14 @@ export class AuthSessionStore {
   }
 
   /**
-   * Tăng auth_version và xóa cache cho toàn bộ người dùng mang vai trò cụ thể.
+   * Tăng auth_version và thu hồi refresh token cho toàn bộ người dùng mang vai trò cụ thể.
+   * Khi chạy trong transaction (`manager`), trả về danh sách `userIds` để caller xóa Redis cache
+   * SAU KHI transaction commit (tránh race repopulate giá trị cũ).
    */
   async bumpAuthVersionForRole(
     roleId: string,
     manager?: EntityManager,
-  ): Promise<void> {
+  ): Promise<string[]> {
     const runner = manager ?? this.dataSource;
     await runner.query(
       `UPDATE "users" SET "auth_version" = "auth_version" + 1
@@ -132,14 +134,22 @@ export class AuthSessionStore {
       [roleId],
     );
 
-    const userRows: { user_id: string }[] = await this.dataSource.query(
+    const userRows: { user_id: string }[] = await runner.query(
       `SELECT "user_id" FROM "user_roles" WHERE "role_id" = $1`,
       [roleId],
     );
     const userIds = (userRows || []).map((r) => r.user_id).filter(Boolean);
     if (userIds.length > 0) {
-      await this.invalidateCache(userIds);
+      await runner.query(
+        `UPDATE "refresh_tokens" SET "is_revoked" = true, "status" = 'REVOKED', "revoked_reason" = 'ROLE_PERMISSIONS_CHANGED'
+         WHERE "user_id" = ANY($1::uuid[]) AND "is_revoked" = false`,
+        [userIds],
+      );
+      if (!manager) {
+        await this.invalidateCache(userIds);
+      }
     }
+    return userIds;
   }
 
   /**

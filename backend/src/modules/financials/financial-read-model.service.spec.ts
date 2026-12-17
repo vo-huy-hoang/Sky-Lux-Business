@@ -98,6 +98,17 @@ describe('FinancialReadModelService', () => {
       const allAndWheres = estQb.andWhere.mock.calls.map((c) => c[0]).join('\n');
       expect(allAndWheres).toContain('latest.version_no DESC');
       expect(allAndWheres).toContain('dossier.salesUserId = :salesUserId');
+      expect(allAndWheres).toContain('dossier.status IN (:...countableDossierStatuses)');
+      expect(estQb.andWhere).toHaveBeenCalledWith(
+        'dossier.status IN (:...countableDossierStatuses)',
+        {
+          countableDossierStatuses: [
+            DossierStatus.APPROVED,
+            DossierStatus.COMPLETED,
+            DossierStatus.LOCKED,
+          ],
+        },
+      );
       expect(allAndWheres).toContain('estimate.approvedAt BETWEEN :startUtc AND :endUtc');
       expect(estQb.andWhere).toHaveBeenCalledWith(
         expect.stringContaining('estimate.approvedAt BETWEEN :startUtc AND :endUtc'),
@@ -182,6 +193,9 @@ describe('FinancialReadModelService', () => {
       );
       const revAndWheres = revQb.andWhere.mock.calls.map((c) => c[0]).join('\n');
       expect(revAndWheres).toContain('latest.version_no DESC');
+      expect(revAndWheres).toContain('dossier.status IN (:...countableDossierStatuses)');
+      const costAndWheres = costQb.andWhere.mock.calls.map((c) => c[0]).join('\n');
+      expect(costAndWheres).toContain('dossier.status IN (:...countableDossierStatuses)');
     });
   });
 
@@ -337,6 +351,16 @@ describe('FinancialReadModelService', () => {
       costLineRepository.createQueryBuilder.mockReturnValueOnce(costQb);
 
       const salesMap = await service.getSalesFinancialPerformance('org-1');
+      expect(revQb.andWhere).toHaveBeenCalledWith(
+        'dossier.status IN (:...countableDossierStatuses)',
+        {
+          countableDossierStatuses: [
+            DossierStatus.APPROVED,
+            DossierStatus.COMPLETED,
+            DossierStatus.LOCKED,
+          ],
+        },
+      );
       expect(salesMap.get('s1')).toEqual({
         totalRevenue: 100_000_000,
         totalCost: 85_000_000,
@@ -355,6 +379,16 @@ describe('FinancialReadModelService', () => {
         allTime: true,
         limit: 5,
       });
+      expect(custQb.andWhere).toHaveBeenCalledWith(
+        'dossier.status IN (:...countableDossierStatuses)',
+        {
+          countableDossierStatuses: [
+            DossierStatus.APPROVED,
+            DossierStatus.COMPLETED,
+            DossierStatus.LOCKED,
+          ],
+        },
+      );
       expect(customers).toEqual([
         { customerId: 'c1', customerName: 'VIP Corp', spend: 100_000_000 },
       ]);

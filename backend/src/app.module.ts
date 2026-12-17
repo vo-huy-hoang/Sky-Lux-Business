@@ -42,6 +42,7 @@ import { ImportsModule } from './modules/imports/imports.module';
 import { DashboardsModule } from './modules/dashboards/dashboards.module';
 import { HealthModule } from './modules/health/health.module';
 import { ChatModule } from './modules/chat/chat.module';
+import { AttachmentsModule } from './modules/attachments/attachments.module';
 import { RedisModule } from './common/redis/redis.module';
 import { RedisService } from './common/redis/redis.service';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -114,6 +115,7 @@ import { TenantMiddleware } from './common/tenant/tenant.middleware';
     DashboardsModule,
     HealthModule,
     ChatModule,
+    AttachmentsModule,
   ],
   controllers: [AppController],
   providers: [

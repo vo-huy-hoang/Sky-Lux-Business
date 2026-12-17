@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -46,6 +47,11 @@ import {
   CustomerBudgetLine,
 } from './customer-budget.parser';
 import {
+  normalizeCustomerEmail,
+  normalizeCustomerPhone,
+} from './customer-contact-policy';
+import { CustomerIdentityIndex } from './queue/customer-identity-index';
+import {
   ImportedBudgetPayload,
   ImportedNormalizedDossierPayload,
   ImportedRevenueLine,
@@ -65,24 +71,17 @@ import { DossierWorkflowService } from '../approvals/dossier-workflow.service';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { ImportAccessPolicyService } from './import-access-policy.service';
 import {
-  calculateWorkbookGrossAmount,
-  parseVatRate,
+  computeLineAmounts,
   toFiniteNumber,
 } from '../../common/utils/estimate-valuation.util';
-
-function formatVnd(amount?: number): string {
-  if (amount === undefined || amount === null) return '0 đ';
-  return `${new Intl.NumberFormat('vi-VN').format(Math.round(amount))} đ`;
-}
+import { formatVnd, toIsoDateOnly } from '../../common/utils/formatters.util';
 
 function calculateLinesGrossTotal(
   lines?: Array<ImportedRevenueLine | CustomerBudgetLine>,
 ): number {
   if (!lines || lines.length === 0) return 0;
   return lines.reduce(
-    (sum: number, line) =>
-      sum +
-      calculateWorkbookGrossAmount(line) * (1 + parseVatRate(line.vatRate) / 100),
+    (sum: number, line) => sum + computeLineAmounts(line).grossAmount,
     0,
   );
 }
@@ -101,23 +100,6 @@ function resolveDossierSummaryTotal(
     return toFiniteNumber(fallbackDossierTotal, 0);
   }
   return 0;
-}
-
-function computeEstimateLineAmounts(line: {
-  quantity?: string | number | null;
-  multiplier?: string | number | null;
-  unitPrice?: string | number | null;
-  vatRate?: string | number | null;
-}) {
-  const multiplier = toFiniteNumber(line.multiplier, 1);
-  const vatRate = parseVatRate(line.vatRate);
-  const netAmount = calculateWorkbookGrossAmount({
-    quantity: line.quantity,
-    multiplier,
-    unitPrice: line.unitPrice,
-  });
-  const grossAmount = netAmount * (1 + vatRate / 100);
-  return { multiplier, vatRate, netAmount, grossAmount };
 }
 
 function normalizeCatalogName(value: string): string {
@@ -384,6 +366,12 @@ export class ImportsService {
     // Verify session ownership and load template mappingConfig
     const session = await this.findOne(organizationIdOrUser, id);
 
+    if (session.status === ImportSessionStatus.CONFIRMED) {
+      throw new ConflictException(
+        'Phiên nhập dữ liệu đã được xác nhận, không thể chỉnh sửa dữ liệu tạm',
+      );
+    }
+
     const row = await this.rowRepository.findOne({
       where: { id: rowId, sessionId: id },
     });
@@ -394,11 +382,30 @@ export class ImportsService {
       );
     }
 
+    let identityIndex: CustomerIdentityIndex | undefined;
+    const isBudgetRow =
+      updateRowDto.rawData?.__importFormat === CUSTOMER_BUDGET_FORMAT ||
+      row.rawData?.__importFormat === CUSTOMER_BUDGET_FORMAT ||
+      (row.normalizedData as Record<string, any>)?.importFormat ===
+        CUSTOMER_BUDGET_FORMAT;
+    if (isBudgetRow && typeof this.dataSource?.getRepository === 'function') {
+      const candidates = await this.dataSource.getRepository(Customer).find({
+        where: { organizationId: session.organizationId },
+        select: { id: true, displayName: true, phone: true, email: true },
+        order: { createdAt: 'ASC' },
+      });
+      identityIndex = new CustomerIdentityIndex(candidates);
+    }
+
     const prevStatus = row.status;
+    const prevHasWarning = Boolean(
+      (row.normalizedData as Record<string, any> | null)?.hasWarning,
+    );
     const syncResult = normalizeAndValidateStagingRowSync({
       incomingRawData: updateRowDto.rawData,
       existingNormalizedData: row.normalizedData,
       mappingConfig: session.template?.mappingConfig,
+      identityIndex,
     });
 
     row.rawData = syncResult.rawData;
@@ -408,6 +415,19 @@ export class ImportsService {
     row.status = syncResult.status;
 
     const savedRow = await this.rowRepository.save(row);
+
+    const nextHasWarning = Boolean(
+      (syncResult.normalizedData as Record<string, any> | null)?.hasWarning,
+    );
+    if (prevHasWarning !== nextHasWarning) {
+      const currentWarningRows = Number(session.summary?.warningRows || 0);
+      session.summary = {
+        ...(session.summary || {}),
+        warningRows: nextHasWarning
+          ? currentWarningRows + 1
+          : Math.max(0, currentWarningRows - 1),
+      };
+    }
 
     // Keep session row counters immediately consistent before background re-validation completes
     if (
@@ -440,6 +460,12 @@ export class ImportsService {
     // Verify session ownership
     const session = await this.findOne(organizationIdOrUser, id);
 
+    if (session.status === ImportSessionStatus.CONFIRMED) {
+      throw new ConflictException(
+        'Phiên nhập dữ liệu đã được xác nhận, không thể chạy lại kiểm duyệt',
+      );
+    }
+
     // Update status to PROCESSING in DB
     session.status = ImportSessionStatus.PROCESSING;
     await this.sessionRepository.save(session);
@@ -462,17 +488,16 @@ export class ImportsService {
     dateOfBirth?: string,
     assignedSalesId?: string,
   ): Promise<Customer> {
+    const normalizedPhone = normalizeCustomerPhone(phone) || undefined;
+    const normalizedEmail = normalizeCustomerEmail(email) || undefined;
     const customer = manager.create(Customer, {
       organizationId,
       code,
       displayName,
       customerType: CustomerType.INDIVIDUAL,
-      phone: phone || undefined,
-      email: email || undefined,
-      dateOfBirth:
-        dateOfBirth && !isNaN(Date.parse(dateOfBirth))
-          ? new Date(dateOfBirth).toISOString().slice(0, 10)
-          : undefined,
+      phone: normalizedPhone,
+      email: normalizedEmail,
+      dateOfBirth: toIsoDateOnly(dateOfBirth) ?? undefined,
       ...(assignedSalesId ? { assignedSalesId } : {}),
       status: 'ACTIVE',
     });
@@ -556,24 +581,8 @@ export class ImportsService {
     const assignedSalesId = validUploadedBy ?? validActorId;
     const importingUserId = validUploadedBy ?? validActorId;
 
-    // Reject if session contains error rows
-    if (session.errorRows > 0) {
-      throw new BadRequestException(
-        'Không thể import phiên nhập dữ liệu có chứa lỗi. Vui lòng chỉnh sửa các dòng lỗi trước.',
-      );
-    }
-
-    // Get all valid rows
-    const validRows = await this.rowRepository.find({
-      where: { sessionId: id, status: 'VALID' },
-      order: { rowNumber: 'ASC' },
-    });
-
-    if (validRows.length === 0) {
-      throw new BadRequestException(
-        'Không có dòng dữ liệu hợp lệ nào để import.',
-      );
-    }
+    // Reject if session is not in READY_FOR_REVIEW state or has error rows
+    this.assertSessionConfirmable(session);
 
     const createdDossiers: Array<{
       dossierId: string;
@@ -583,9 +592,43 @@ export class ImportsService {
       totalCost: number;
       hasDuplicateWarning: boolean;
     }> = [];
+    let importedRowsCount = 0;
 
-    // Execute bulk migration in a database transaction
+    // Execute bulk migration in a database transaction with pessimistic_write lock on ImportSession
     await this.dataSource.transaction(async (transactionalEntityManager) => {
+      let lockedSession = session;
+      if (typeof transactionalEntityManager.createQueryBuilder === 'function') {
+        const qbSession = await transactionalEntityManager
+          .createQueryBuilder(ImportSession, 'session')
+          .setLock('pessimistic_write')
+          .where('session.id = :id', { id })
+          .andWhere('session.organizationId = :organizationId', {
+            organizationId,
+          })
+          .getOne();
+        if (!qbSession) {
+          throw new NotFoundException(
+            `Không tìm thấy phiên nhập dữ liệu với ID: ${id}`,
+          );
+        }
+        lockedSession = qbSession;
+      }
+
+      this.assertSessionConfirmable(lockedSession);
+
+      // Re-fetch valid rows AFTER acquiring pessimistic_write session lock
+      const validRows = await this.rowRepository.find({
+        where: { sessionId: id, status: 'VALID' },
+        order: { rowNumber: 'ASC' },
+      });
+
+      if (validRows.length === 0) {
+        throw new BadRequestException(
+          'Không có dòng dữ liệu hợp lệ nào để import.',
+        );
+      }
+      importedRowsCount = validRows.length;
+
       for (const row of validRows) {
         if (!row.normalizedData) continue;
 
@@ -648,8 +691,8 @@ export class ImportsService {
         if (!resolvedCustomerId && importFormat === CUSTOMER_BUDGET_FORMAT) {
           const identityQuery = {
             name: customerName,
-            phone,
-            email,
+            phone: normalizeCustomerPhone(phone) || phone,
+            email: normalizeCustomerEmail(email) || email,
           };
           const existingCustomers = hasReturningCustomerLookupKey(identityQuery)
             ? await transactionalEntityManager.find(Customer, {
@@ -946,7 +989,7 @@ export class ImportsService {
 
           for (const line of revenueLines) {
             const { multiplier, vatRate, netAmount, grossAmount } =
-              computeEstimateLineAmounts(line);
+              computeLineAmounts(line);
             await transactionalEntityManager.save(
               EstimateRevenueLine,
               transactionalEntityManager.create(EstimateRevenueLine, {
@@ -970,7 +1013,7 @@ export class ImportsService {
 
           for (const line of resolvedCostLines) {
             const { multiplier, vatRate, netAmount, grossAmount } =
-              computeEstimateLineAmounts(line);
+              computeLineAmounts(line);
             await transactionalEntityManager.save(
               EstimateCostLine,
               transactionalEntityManager.create(EstimateCostLine, {
@@ -1047,9 +1090,9 @@ export class ImportsService {
         await transactionalEntityManager.save(ImportRow, row);
       }
 
-      // Update session status to CONFIRMED
-      session.status = ImportSessionStatus.CONFIRMED;
-      await transactionalEntityManager.save(ImportSession, session);
+      // Update locked session status to CONFIRMED
+      lockedSession.status = ImportSessionStatus.CONFIRMED;
+      await transactionalEntityManager.save(ImportSession, lockedSession);
     });
 
     await this.auditLogsService.record({
@@ -1060,14 +1103,14 @@ export class ImportsService {
       entityId: id,
       afterData: {
         status: ImportSessionStatus.CONFIRMED,
-        importedRowsCount: validRows.length,
+        importedRowsCount,
         createdDossierCodes: createdDossiers.map((d) => d.code),
       },
     });
 
     return {
       message: 'Nhập dữ liệu thành công',
-      importedRowsCount: validRows.length,
+      importedRowsCount,
       createdDossiers,
       ...(activeImportStatus === DossierStatus.SUBMITTED
         ? { sentToOperations: true }
@@ -1076,5 +1119,23 @@ export class ImportsService {
         ? { underReview: true }
         : {}),
     };
+  }
+
+  private assertSessionConfirmable(session: ImportSession): void {
+    if (session.status === ImportSessionStatus.CONFIRMED) {
+      throw new ConflictException(
+        'Phiên nhập dữ liệu này đã được xác nhận trước đó',
+      );
+    }
+    if (session.status !== ImportSessionStatus.READY_FOR_REVIEW) {
+      throw new BadRequestException(
+        'Chỉ có thể xác nhận phiên nhập dữ liệu ở trạng thái sẵn sàng duyệt (READY_FOR_REVIEW)',
+      );
+    }
+    if (session.errorRows > 0) {
+      throw new BadRequestException(
+        'Không thể import phiên nhập dữ liệu có chứa lỗi. Vui lòng chỉnh sửa các dòng lỗi trước.',
+      );
+    }
   }
 }

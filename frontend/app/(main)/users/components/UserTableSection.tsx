@@ -30,9 +30,13 @@ import { useRbacStore } from '../store';
 import { useShallow } from 'zustand/react/shallow';
 import { useUserMutations } from '@/hooks/use-users';
 import { themeTokens } from '@/lib/theme/tokens.config';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, useMutation } from '@tanstack/react-query';
 import { usersService } from '@/services/users.service';
 import { queryKeys } from '@/lib/query-keys';
+import {
+  getUserRoleTagColor,
+  shouldDisplayUserRoleTag,
+} from '@/lib/authorization-policy';
 
 export interface UserTableSectionProps {
   users: UserItem[];
@@ -157,25 +161,17 @@ export default function UserTableSection({
       render: (_: any, record: UserItem) => (
         <Space size={4} wrap>
           {record.roles && record.roles.length > 0 ? (
-            record.roles.filter((r) => !isSuperAdmin || r.code === 'CEO_ADMIN').map((r) => (
-              <Tag
-                key={r.id}
-                color={
-                  r.code === 'SUPER_ADMIN'
-                    ? 'magenta'
-                    : r.code === 'CEO_ADMIN'
-                    ? 'purple'
-                    : r.code === 'SALES'
-                    ? 'blue'
-                    : r.code === 'OPERATOR'
-                    ? 'cyan'
-                    : 'green'
-                }
-                className="font-medium"
-              >
-                {r.name || r.code}
-              </Tag>
-            ))
+            record.roles
+              .filter((r) => shouldDisplayUserRoleTag({ isSuperAdmin }, r.code))
+              .map((r) => (
+                <Tag
+                  key={r.id}
+                  color={getUserRoleTagColor(r.code)}
+                  className="font-medium"
+                >
+                  {r.name || r.code}
+                </Tag>
+              ))
           ) : (
             <Tag color="default">Chưa gán vai trò</Tag>
           )}

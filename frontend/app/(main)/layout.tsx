@@ -33,6 +33,11 @@ import { NotificationDrawer } from '@/components/layout/NotificationDrawer';
 import { RealtimeConnectionIndicator } from '@/components/common/RealtimeConnectionIndicator';
 import { SuperAdminWorkspace } from '@/components/super-admin/SuperAdminWorkspace';
 import { ForceChangePasswordGate } from '@/components/auth/ForceChangePasswordGate';
+import { FinancialReportingHubNav } from '@/components/reports/FinancialReportingHubNav';
+import {
+  FinancialReportingHubProvider,
+  isFinancialReportingHubPath,
+} from '@/components/reports/FinancialReportingShell';
 
 const { Content } = Layout;
 
@@ -273,6 +278,9 @@ export default function MainLayout({
     );
   }
 
+  const showFinancialHubNav =
+    isAccessible && isCeoAdmin && isFinancialReportingHubPath(pathname);
+
   return (
     <Layout
       hasSider
@@ -282,7 +290,16 @@ export default function MainLayout({
       <Layout>
         <MainHeader routeMeta={routeMeta} userCtx={userCtx} />
         <Content className="skylux-content-shell overflow-y-auto bg-[var(--color-bg)]">
-          <div className="mx-auto max-w-[1540px]">{pageContent}</div>
+          <div className="mx-auto max-w-[1540px]">
+            {showFinancialHubNav ? (
+              <FinancialReportingHubProvider>
+                <FinancialReportingHubNav />
+                {pageContent}
+              </FinancialReportingHubProvider>
+            ) : (
+              pageContent
+            )}
+          </div>
         </Content>
       </Layout>
       <NotificationDrawer />

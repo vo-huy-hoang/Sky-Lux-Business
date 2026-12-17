@@ -11,6 +11,7 @@ export interface CurrentUserPayload {
   email: string;
   roles: string[];
   permissions: string[];
+  isSystem?: boolean;
 }
 
 export const CurrentUser = createParamDecorator(

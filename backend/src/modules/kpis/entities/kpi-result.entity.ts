@@ -2,22 +2,39 @@ import { Entity, Column, ManyToOne, JoinColumn } from 'typeorm';
 import { BaseEntity } from '../../../common/entities/base.entity';
 import { Organization } from '../../organizations/entities/organization.entity';
 import { User } from '../../users/entities/user.entity';
-import { KpiMetric, KpiPeriodType } from '../../../common/enums';
+import { KpiPeriodType } from '../../../common/enums';
+import { KpiTarget } from './kpi-target.entity';
+
+export interface KpiCompletionLogEntry {
+  id: string;
+  completedAt: string;
+  incrementBy: number;
+  note?: string | null;
+  source: 'ONE_CLICK' | 'TASK';
+  actorId?: string | null;
+  actorName?: string | null;
+  taskId?: string | null;
+  taskTitle?: string | null;
+  attachmentIds?: string[];
+}
 
 @Entity('kpi_results')
 export class KpiResult extends BaseEntity {
   @Column({ name: 'organization_id', type: 'uuid' })
   organizationId: string;
 
+  @Column({ name: 'target_id', type: 'uuid', nullable: true })
+  targetId?: string | null;
+
   @Column({ name: 'user_id', type: 'uuid' })
   userId: string;
 
   @Column({
     name: 'metric_code',
-    type: 'enum',
-    enum: KpiMetric,
+    type: 'varchar',
+    length: 64,
   })
-  metricCode: KpiMetric;
+  metricCode: string;
 
   @Column({
     name: 'period_type',
@@ -45,7 +62,7 @@ export class KpiResult extends BaseEntity {
   @Column({
     name: 'achievement_rate',
     type: 'numeric',
-    precision: 5,
+    precision: 10,
     scale: 2,
     default: 0,
   })
@@ -54,6 +71,9 @@ export class KpiResult extends BaseEntity {
   @Column({ name: 'is_locked', type: 'boolean', default: false })
   isLocked: boolean;
 
+  @Column({ name: 'completion_logs', type: 'jsonb', nullable: true })
+  completionLogs?: KpiCompletionLogEntry[] | null;
+
   @ManyToOne(() => Organization, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'organization_id' })
   organization: Organization;
@@ -61,4 +81,8 @@ export class KpiResult extends BaseEntity {
   @ManyToOne(() => User, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'user_id' })
   user: User;
+
+  @ManyToOne(() => KpiTarget, { onDelete: 'CASCADE', nullable: true })
+  @JoinColumn({ name: 'target_id' })
+  target?: KpiTarget;
 }

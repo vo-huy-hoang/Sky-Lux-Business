@@ -11,12 +11,21 @@ export interface SupplierType {
   sortOrder: number;
 }
 
+export interface SupplierAssignedSales {
+  id: string;
+  fullName: string;
+  email?: string;
+  employeeCode?: string;
+}
+
 export interface SupplierItem {
   id: string;
   organizationId: string;
   supplierTypeId?: string | null;
   supplierTypeName?: string;
   supplierType?: SupplierType;
+  assignedSalesId?: string | null;
+  assignedSales?: SupplierAssignedSales | null;
   code: string;
   name: string;
   taxCode?: string;
@@ -43,6 +52,7 @@ export interface CreateSupplierInput {
   address?: string;
   paymentTerms?: string;
   status?: SupplierStatus;
+  assignedSalesId?: string | null;
 }
 
 export type UpdateSupplierInput = Partial<CreateSupplierInput>;
@@ -64,6 +74,7 @@ export interface QuerySupplierParams {
   search?: string;
   status?: SupplierStatus | string;
   supplierTypeId?: string;
+  assignedSalesId?: string;
 }
 
 export type PaginatedSuppliersResponse = PaginatedResponse<SupplierItem>;

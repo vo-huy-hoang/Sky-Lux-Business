@@ -17,6 +17,7 @@ import {
 } from '@ant-design/icons';
 import { ChatAttachment } from '@/types/chat';
 import { chatService } from '@/services/chat.service';
+import { UPLOAD_POLICY_CONFIG, isFileWithinPolicySize } from '@/lib/upload-policy';
 import { formatFileSize } from '../types';
 
 const SafeSendOutlined = SendOutlined || (() => <span data-testid="send-icon" />);
@@ -102,8 +103,10 @@ export function MessageInputBar({
     e.target.value = ''; // Reset input to allow selecting same file again
 
     for (const file of fileList) {
-      if (file.size > 15 * 1024 * 1024) {
-        antdMessage.error(`Tệp "${file.name}" vượt quá giới hạn 15MB`);
+      if (!isFileWithinPolicySize(file, 'chat')) {
+        antdMessage.error(
+          `Tệp "${file.name}" vượt quá giới hạn ${UPLOAD_POLICY_CONFIG.chat.maxFileSizeMb}MB`,
+        );
         continue;
       }
 
@@ -219,7 +222,7 @@ export function MessageInputBar({
         className="hidden"
         multiple
         onChange={handleFileSelect}
-        accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.docx,.xls,.xlsx,.csv"
+        accept={UPLOAD_POLICY_CONFIG.chat.accept}
         data-testid="chat-file-input"
       />
 
@@ -294,7 +297,9 @@ export function MessageInputBar({
 
       <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 focus-within:border-[var(--color-primary-700)] focus-within:bg-white transition-colors">
         {/* Nút đính kèm tệp */}
-        <Tooltip title="Đính kèm tài liệu (PDF, Word, Excel, ZIP... tối đa 15MB)">
+        <Tooltip
+          title={`Đính kèm tài liệu (PDF, Word, Excel, PowerPoint, ảnh... tối đa ${UPLOAD_POLICY_CONFIG.chat.maxFileSizeMb}MB)`}
+        >
           <Button
             type="text"
             shape="circle"

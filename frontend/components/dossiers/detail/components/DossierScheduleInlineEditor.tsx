@@ -1,13 +1,12 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { App, Button, DatePicker } from 'antd';
 import { EditOutlined, LockOutlined } from '@ant-design/icons';
 import type { Dayjs } from 'dayjs';
 import { useUpdateDossierMetadata } from '@/hooks/dossiers';
-import { hasPermission, isExecutiveAdmin } from '@/lib/authorization-policy';
+import { canEditDossierSchedule } from '@/lib/authorization-policy';
 import { useAuthStore } from '@/lib/stores/auth-store';
-import type { UserProfile } from '@/types/auth';
 import type { DossierItem } from '@/types/dossier';
 import {
   formatScheduleDateIso,
@@ -28,32 +27,7 @@ type ScheduleDossierShape = Pick<
   | 'createdBy'
 >;
 
-export function canEditDossierSchedule(
-  user: UserProfile | null | undefined,
-  dossier?: Partial<ScheduleDossierShape> | null,
-): boolean {
-  if (!user || !dossier) return false;
-  if (dossier.status === 'LOCKED') return false;
-
-  if (
-    isExecutiveAdmin(user) ||
-    hasPermission(user.permissions, 'dossier.manage.all') ||
-    hasPermission(user.permissions, '*')
-  ) {
-    return true;
-  }
-
-  const hasUpdatePerm =
-    hasPermission(user.permissions, 'dossier.update') ||
-    hasPermission(user.permissions, 'dossier.manage.own');
-  if (!hasUpdatePerm) return false;
-
-  if (user.roles?.includes('OPERATOR')) return true;
-
-  return [dossier.salesUserId, dossier.operatorUserId, dossier.createdBy]
-    .filter(Boolean)
-    .includes(user.id);
-}
+export { canEditDossierSchedule };
 
 export interface DossierScheduleInlineEditorProps {
   dossier?: Partial<ScheduleDossierShape> | null;
@@ -72,15 +46,6 @@ export const DossierScheduleInlineEditor: React.FC<
     parseScheduleDateInput(dossier?.startDate),
     parseScheduleDateInput(dossier?.endDate),
   ]);
-
-  useEffect(() => {
-    if (!isEditing) {
-      setRange([
-        parseScheduleDateInput(dossier?.startDate),
-        parseScheduleDateInput(dossier?.endDate),
-      ]);
-    }
-  }, [dossier?.startDate, dossier?.endDate, isEditing]);
 
   if (!dossier?.id) return null;
 

@@ -457,7 +457,7 @@ describe('ImportProcessor', () => {
             'Mã hồ sơ': 'TOUR-SAFE',
             'Tên hồ sơ': '=cmd|/c calc!A1',
             'Mã khách hàng': 'KH001',
-            'Tuyến đường': '+SUM(1,2)',
+            'Tuyến đường': '\t+SUM(1,2)',
           },
           status: 'PENDING',
         },
@@ -470,7 +470,7 @@ describe('ImportProcessor', () => {
       const savedRow = rowRepository.save.mock.calls[0][0];
       expect(savedRow.status).toBe('VALID');
       expect(savedRow.normalizedData.name).toBe("'=cmd|/c calc!A1");
-      expect(savedRow.normalizedData.route).toBe("'+SUM(1,2)");
+      expect(savedRow.normalizedData.route).toBe("'\t+SUM(1,2)");
     });
 
     it('should mark NEW_TO_BE_CREATED when phone matches an existing customer with a different name (Method A)', async () => {
@@ -1251,6 +1251,7 @@ describe('ImportProcessor', () => {
               'Mã hồ sơ': 'TOUR-SUP-ERR',
               'Tên hồ sơ': 'Tour Lỗi Tra NCC',
               'Tên khách hàng': 'Khách Hàng A',
+              'Số điện thoại': '0901234567',
               'Ngày bắt đầu': '2026-08-10',
               __importFormat: CUSTOMER_BUDGET_FORMAT,
               __reconciliationResolution: 'USE_CALCULATED_LINES',
@@ -1422,6 +1423,74 @@ describe('ImportProcessor', () => {
       } finally {
         warnSpy.mockRestore();
       }
+    });
+
+    it('emits CUSTOMER_IDENTITY_CONFLICT (non-blocking) and MISSING_CUSTOMER_CONTACT warnings cleanly while normalizing contact values', async () => {
+      sessionRepository.findOne.mockResolvedValue({
+        id: 'session-contact-warnings',
+        organizationId: 'org-id',
+        template: null,
+      });
+      customerRepository.find.mockResolvedValue([
+        {
+          id: 'cust-codluck',
+          code: 'KH-001',
+          displayName: 'Công Ty Codluck',
+          phone: '0974231560',
+          email: 'huyhoangdn2005@gmail.com',
+        },
+      ]);
+      rowRepository.find.mockResolvedValue([
+        {
+          id: 'row-conflict',
+          rowNumber: 1,
+          rawData: {
+            'Tên hồ sơ': 'Tour Conflict',
+            'Tên khách hàng': 'Võ Huy Hoàng',
+            'Số điện thoại': '+84 974 231 560',
+            Email: 'HuyHoangDN2005@Gmail.com',
+            'Ngày bắt đầu': '2026-12-10',
+            __importFormat: CUSTOMER_BUDGET_FORMAT,
+          },
+          status: 'PENDING',
+        },
+        {
+          id: 'row-missing-contact',
+          rowNumber: 2,
+          rawData: {
+            'Tên hồ sơ': 'Tour No Contact',
+            'Tên khách hàng': 'Anh Min',
+            'Số điện thoại': '',
+            Email: '',
+            'Ngày bắt đầu': '2026-12-10',
+            __importFormat: CUSTOMER_BUDGET_FORMAT,
+          },
+          status: 'PENDING',
+        },
+      ]);
+
+      await (processor as any).handleValidateRows('session-contact-warnings');
+
+      const conflictRow = rowRepository.save.mock.calls[0][0];
+      expect(conflictRow.status).toBe('VALID');
+      expect(conflictRow.normalizedData.phone).toBe('0974231560');
+      expect(conflictRow.normalizedData.email).toBe('huyhoangdn2005@gmail.com');
+      expect(conflictRow.normalizedData.warnings).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: 'CUSTOMER_IDENTITY_CONFLICT',
+            conflictingCustomerNames: ['Công Ty Codluck'],
+          }),
+        ]),
+      );
+
+      const missingContactRow = rowRepository.save.mock.calls[1][0];
+      expect(missingContactRow.status).toBe('VALID');
+      expect(missingContactRow.normalizedData.warnings).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ type: 'MISSING_CUSTOMER_CONTACT' }),
+        ]),
+      );
     });
   });
 });

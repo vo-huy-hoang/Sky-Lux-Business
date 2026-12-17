@@ -16,7 +16,7 @@ export interface ReportingTab {
   label: string;
   description: string;
   icon: React.ReactNode;
-  allowedRoles?: string[];
+  executiveOnly?: boolean;
 }
 
 export const REPORTING_TABS: ReportingTab[] = [
@@ -40,7 +40,7 @@ export const REPORTING_TABS: ReportingTab[] = [
     label: 'Chỉ số KPI Sales',
     description: 'Hiệu suất nhân viên & mục tiêu kinh doanh',
     icon: <RiseOutlined />,
-    allowedRoles: ['SUPER_ADMIN', 'CEO_ADMIN'],
+    executiveOnly: true,
   },
 ];
 
@@ -52,15 +52,12 @@ export function FinancialReportingHubNav({ className = '' }: FinancialReportingH
   const pathname = usePathname();
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
-  const userRoles = user?.roles || [];
 
   const visibleTabs = React.useMemo(() => {
-    return REPORTING_TABS.filter((tab) => {
-      if (!tab.allowedRoles) return true;
-      if (isExecutiveAdmin(user)) return true;
-      return tab.allowedRoles.some((role) => userRoles.includes(role));
-    });
-  }, [user, userRoles]);
+    return REPORTING_TABS.filter(
+      (tab) => !tab.executiveOnly || isExecutiveAdmin(user),
+    );
+  }, [user]);
 
   const activeTabKey = React.useMemo(() => {
     if (!pathname) return 'reports';
@@ -94,9 +91,9 @@ export function FinancialReportingHubNav({ className = '' }: FinancialReportingH
                 type="button"
                 onClick={() => handleTabClick(tab.path)}
                 data-testid={`tab-${tab.key}`}
-                className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition-all duration-150 cursor-pointer ${
+                className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors duration-150 cursor-pointer ${
                   isActive
-                    ? 'bg-[var(--color-primary-950)] text-white shadow-xs font-semibold'
+                    ? 'bg-[var(--color-primary-950)] text-white shadow-xs'
                     : 'text-[var(--color-text-muted)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)]'
                 }`}
                 aria-current={isActive ? 'page' : undefined}

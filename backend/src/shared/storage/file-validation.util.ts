@@ -1,7 +1,21 @@
 import { BadRequestException } from '@nestjs/common';
 import * as path from 'path';
+import {
+  CHAT_AND_DOCUMENT_EXTENSIONS,
+  IMPORT_EXTENSIONS,
+  UPLOAD_POLICY_CONFIG,
+} from './upload-policy.constants';
+import type {
+  UploadPolicy,
+  UploadPolicyConfigEntry,
+} from './upload-policy.constants';
 
-export type UploadPolicy = 'chat' | 'document' | 'import';
+export {
+  CHAT_AND_DOCUMENT_EXTENSIONS,
+  IMPORT_EXTENSIONS,
+  UPLOAD_POLICY_CONFIG,
+};
+export type { UploadPolicy, UploadPolicyConfigEntry };
 
 export interface UploadValidationInput {
   buffer: Buffer;
@@ -77,32 +91,23 @@ const BLOCKED_MIME_TYPES = new Set([
   'application/x-sh',
 ]);
 
+export function createUploadMulterOptions(
+  policy: UploadPolicy,
+  extraLimits: { files?: number } = {},
+) {
+  return {
+    limits: {
+      fileSize: UPLOAD_POLICY_CONFIG[policy].maxFileSizeBytes,
+      ...extraLimits,
+    },
+  };
+}
+
 const POLICY_ALLOWED_EXTENSIONS: Record<UploadPolicy, Set<string>> = {
-  import: new Set(['.xlsx', '.xls', '.csv']),
-  chat: new Set([
-    '.png',
-    '.jpg',
-    '.jpeg',
-    '.webp',
-    '.gif',
-    '.pdf',
-    '.xlsx',
-    '.xls',
-    '.csv',
-    '.docx',
-  ]),
-  document: new Set([
-    '.png',
-    '.jpg',
-    '.jpeg',
-    '.webp',
-    '.gif',
-    '.pdf',
-    '.xlsx',
-    '.xls',
-    '.csv',
-    '.docx',
-  ]),
+  import: new Set(UPLOAD_POLICY_CONFIG.import.allowedExtensions),
+  chat: new Set(UPLOAD_POLICY_CONFIG.chat.allowedExtensions),
+  document: new Set(UPLOAD_POLICY_CONFIG.document.allowedExtensions),
+  attachment: new Set(UPLOAD_POLICY_CONFIG.attachment.allowedExtensions),
 };
 
 const CANONICAL_MIME_BY_EXT: Record<string, string> = {
@@ -115,8 +120,12 @@ const CANONICAL_MIME_BY_EXT: Record<string, string> = {
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   '.xls': 'application/vnd.ms-excel',
   '.csv': 'text/csv',
+  '.doc': 'application/msword',
   '.docx':
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.ppt': 'application/vnd.ms-powerpoint',
+  '.pptx':
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 };
 
 const ALLOWED_MIMES_BY_EXT: Record<string, Set<string>> = {
@@ -143,8 +152,26 @@ const ALLOWED_MIMES_BY_EXT: Record<string, Set<string>> = {
     'application/vnd.ms-excel',
     'text/plain',
   ]),
+  '.doc': new Set([
+    'application/msword',
+    'application/vnd.ms-word',
+    'application/x-msword',
+    'application/octet-stream',
+  ]),
   '.docx': new Set([
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/octet-stream',
+    'application/zip',
+  ]),
+  '.ppt': new Set([
+    'application/vnd.ms-powerpoint',
+    'application/mspowerpoint',
+    'application/powerpoint',
+    'application/x-mspowerpoint',
+    'application/octet-stream',
+  ]),
+  '.pptx': new Set([
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     'application/octet-stream',
     'application/zip',
   ]),
@@ -217,6 +244,7 @@ function hasMagicSignature(extension: string, buffer: Buffer): boolean {
       );
     case '.xlsx':
     case '.docx':
+    case '.pptx':
       return (
         buffer.length >= 4 &&
         buffer[0] === 0x50 &&
@@ -226,6 +254,8 @@ function hasMagicSignature(extension: string, buffer: Buffer): boolean {
           (buffer[2] === 0x07 && buffer[3] === 0x08))
       );
     case '.xls':
+    case '.doc':
+    case '.ppt':
       return (
         buffer.length >= 8 &&
         buffer[0] === 0xd0 &&
@@ -286,6 +316,14 @@ export function validateUploadFile(
 ): ValidatedUpload {
   if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.length === 0) {
     throw new BadRequestException('Vui lòng tải lên tệp hợp lệ không rỗng');
+  }
+
+  const policyConfig = UPLOAD_POLICY_CONFIG[policy];
+  const checkedSize = Math.max(Number(file.size || 0), file.buffer.length);
+  if (checkedSize > policyConfig.maxFileSizeBytes) {
+    throw new BadRequestException(
+      `Dung lượng tệp vượt quá giới hạn ${policyConfig.maxFileSizeLabel} cho phép`,
+    );
   }
 
   const normalizedName = String(file.originalname || '').trim();

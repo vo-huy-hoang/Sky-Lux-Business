@@ -189,6 +189,18 @@ export function canManageRoles(subject?: AuthorizationSubject | null): boolean {
 }
 
 /**
+ * Khả năng quản trị danh mục loại KPI cấp toàn công ty.
+ */
+export function canManageKpiCatalog(subject?: AuthorizationSubject | null): boolean {
+  if (!subject) return false;
+  if (isExecutiveAdmin(subject)) return true;
+  return (
+    hasPermission(subject.permissions, 'kpi.manage') &&
+    hasPermission(subject.permissions, 'kpi.view.all')
+  );
+}
+
+/**
  * Khả năng xuất và tải các báo cáo tài chính/quản trị.
  */
 export function canExportReports(subject?: AuthorizationSubject | null): boolean {
@@ -345,21 +357,21 @@ export const ROUTE_POLICY_DEFINITIONS: RoutePolicyDefinition[] = [
     key: '/tasks',
     path: '/tasks',
     label: (ctx) =>
-      ctx.isCeoAdmin
+      isExecutiveAdmin(ctx)
         ? 'Lịch trình điều hành'
-        : ctx.isOperator
+        : isOperator(ctx)
         ? 'Công việc điều hành'
         : 'Công việc của tôi',
     title: (ctx) =>
-      ctx.isCeoAdmin
+      isExecutiveAdmin(ctx)
         ? 'Lịch trình điều hành'
-        : ctx.isOperator
+        : isOperator(ctx)
         ? 'Công việc điều hành'
         : 'Công việc của tôi',
     subtitle: (ctx) =>
-      ctx.isCeoAdmin
+      isExecutiveAdmin(ctx)
         ? 'Theo dõi lịch trình các đoàn tour và dịch vụ toàn công ty'
-        : ctx.isOperator
+        : isOperator(ctx)
         ? 'Theo dõi và quản lý công việc xử lý hồ sơ'
         : 'Quản lý danh sách đầu việc cần thực hiện',
     requiredPermissions: ['task.manage'],
@@ -419,10 +431,25 @@ export const ROUTE_POLICY_DEFINITIONS: RoutePolicyDefinition[] = [
   {
     key: '/kpi',
     path: '/kpi',
-    label: 'KPI Sales',
-    title: 'KPI Sales',
-    subtitle: 'Theo dõi hiệu suất đội ngũ kinh doanh toàn công ty',
-    allowedRoles: ['SUPER_ADMIN', 'CEO_ADMIN'],
+    label: (ctx) =>
+      isExecutiveAdmin(ctx) || isOperator(ctx)
+        ? 'KPI Sales'
+        : hasPermission(ctx.permissions, 'kpi.view.all') ||
+          hasPermission(ctx.permissions, 'kpi.view.team')
+        ? 'Bảng điều khiển KPI'
+        : 'KPI cá nhân',
+    title: (ctx) =>
+      isExecutiveAdmin(ctx) || isOperator(ctx)
+        ? 'KPI Sales'
+        : hasPermission(ctx.permissions, 'kpi.view.all') ||
+          hasPermission(ctx.permissions, 'kpi.view.team')
+        ? 'Bảng điều khiển KPI'
+        : 'KPI cá nhân',
+    subtitle: (ctx) =>
+      isExecutiveAdmin(ctx) || isOperator(ctx)
+        ? 'Theo dõi hiệu suất đội ngũ kinh doanh toàn công ty'
+        : 'Theo dõi chỉ tiêu KPI được giao và mục tiêu cá nhân',
+    requiredPermissions: ['kpi.view'],
     hideFromNavigationRoles: ['CEO_ADMIN'],
     hubKey: '/reports',
     order: 60,
@@ -573,6 +600,23 @@ export function getAccessibleRoutesPolicy(
 /**
  * Kiểm tra xem một đường dẫn cụ thể có được phép truy cập bởi người dùng hay không (Pure).
  */
+export function findLongestMatchingRoutePolicy<
+  T extends Pick<RoutePolicyDefinition, 'path'>,
+>(
+  pathname: string,
+  routes: readonly T[],
+): T | undefined {
+  const normalized = pathname.startsWith('/main/')
+    ? pathname.replace(/^\/main/, '')
+    : pathname;
+
+  return routes
+    .filter(
+      (r) => normalized.startsWith(r.path) || pathname.startsWith(r.path),
+    )
+    .sort((a, b) => b.path.length - a.path.length)[0];
+}
+
 export function isPathAccessiblePolicy(
   pathname: string | null,
   ctx: UserContext,
@@ -604,9 +648,7 @@ export function isPathAccessiblePolicy(
   }
 
   // Khớp chính xác route dài nhất
-  const matched = routes
-    .filter((r) => normalized.startsWith(r.path) || pathname.startsWith(r.path))
-    .sort((a, b) => b.path.length - a.path.length)[0];
+  const matched = findLongestMatchingRoutePolicy(pathname, routes);
 
   if (!matched) return true;
   return canAccessRoutePolicy(matched, ctx);
@@ -647,9 +689,7 @@ export function getRouteMetaPolicy(
     };
   }
 
-  const matched = routes
-    .filter((r) => normalized.startsWith(r.path) || pathname.startsWith(r.path))
-    .sort((a, b) => b.path.length - a.path.length)[0];
+  const matched = findLongestMatchingRoutePolicy(pathname, routes);
 
   if (matched) {
     const title =
@@ -668,11 +708,25 @@ export function getRouteMetaPolicy(
 }
 
 /**
+ * Kiểm tra xem route có nên hiển thị trên thanh điều hướng hay không.
+ */
+export function isRouteVisibleInNavigation(
+  route: Pick<RoutePolicyDefinition, 'hideFromNavigationRoles'>,
+  ctx?: UserContext | null,
+): boolean {
+  if (!route.hideFromNavigationRoles?.length) return true;
+  return !route.hideFromNavigationRoles.some((role) =>
+    ctx?.roles?.includes(role),
+  );
+}
+
+/**
  * Xác định chính xác key của menu đang được chọn (highlight) (Pure).
  */
 export function getActiveMenuKeyPolicy(
   pathname: string | null,
   routes: RoutePolicyDefinition[] = ROUTE_POLICY_DEFINITIONS,
+  ctx?: UserContext,
 ): string {
   if (
     !pathname ||
@@ -687,10 +741,228 @@ export function getActiveMenuKeyPolicy(
     ? pathname.replace(/^\/main/, '')
     : pathname;
 
-  const matched = routes
-    .filter((r) => normalized.startsWith(r.path) || pathname.startsWith(r.path))
-    .sort((a, b) => b.path.length - a.path.length)[0];
+  const matched = findLongestMatchingRoutePolicy(pathname, routes);
 
   if (!matched) return normalized;
-  return matched.hubKey || matched.key;
+  if (!matched.hubKey) return matched.key;
+
+  if (ctx) {
+    const hubRoute = routes.find((r) => r.key === matched.hubKey);
+    const isHubVisibleInNav =
+      Boolean(hubRoute) &&
+      canAccessRoutePolicy(hubRoute!, ctx) &&
+      isRouteVisibleInNavigation(hubRoute!, ctx);
+    if (!isHubVisibleInNav) {
+      return matched.key;
+    }
+  }
+
+  return matched.hubKey;
+}
+
+// ============================================================================
+// UI Component Capability Helpers (Centralizing scattered JSX role checks)
+// ============================================================================
+
+export const SYSTEM_ROLE_CODES = {
+  SUPER_ADMIN: 'SUPER_ADMIN',
+  CEO_ADMIN: 'CEO_ADMIN',
+  SALES: 'SALES',
+  OPERATOR: 'OPERATOR',
+  ACCOUNTANT: 'ACCOUNTANT',
+} as const;
+
+export interface ScheduleEditableDossierSubject {
+  status?: string | null;
+  salesUserId?: string | null;
+  operatorUserId?: string | null;
+  createdBy?: string | null;
+}
+
+export function canEditDossierSchedule(
+  user?: (AuthorizationSubject & { id?: string | null }) | null,
+  dossier?: ScheduleEditableDossierSubject | null,
+): boolean {
+  if (!user || !dossier) return false;
+  if (dossier.status === 'LOCKED') return false;
+
+  // Đồng bộ 1:1 với Backend (dossiers.service.ts): sau khi hồ sơ đã phê duyệt
+  // (APPROVED / COMPLETED), chỉ CEO_ADMIN / SUPER_ADMIN mới được sửa ngày lịch trình.
+  if (isExecutiveAdmin(user)) {
+    return true;
+  }
+  if (dossier.status === 'APPROVED' || dossier.status === 'COMPLETED') {
+    return false;
+  }
+
+  if (
+    hasPermission(user.permissions, 'dossier.manage.all') ||
+    hasPermission(user.permissions, '*')
+  ) {
+    return true;
+  }
+
+  const hasUpdatePerm =
+    hasPermission(user.permissions, 'dossier.update') ||
+    hasPermission(user.permissions, 'dossier.manage.own');
+  if (!hasUpdatePerm) return false;
+
+  if (isOperator(user)) return true;
+
+  return Boolean(
+    user.id &&
+      [dossier.salesUserId, dossier.operatorUserId, dossier.createdBy]
+        .filter(Boolean)
+        .includes(user.id),
+  );
+}
+
+export interface DashboardAuthStateLike {
+  user?: AuthorizationSubject | null;
+  isOperator?: () => boolean;
+  isSales?: () => boolean;
+  isExecutiveAdmin?: () => boolean;
+  hasRole?: (role: string | string[]) => boolean;
+}
+
+export function resolveDashboardActorRoles(
+  state?: DashboardAuthStateLike | null,
+): {
+  isOperator: boolean;
+  isSales: boolean;
+  isExecutiveAdmin: boolean;
+} {
+  if (!state) {
+    return { isOperator: false, isSales: false, isExecutiveAdmin: false };
+  }
+  const user = state.user;
+  return {
+    isOperator:
+      (typeof state.isOperator === 'function' && state.isOperator()) ||
+      isOperator(user) ||
+      Boolean(
+        typeof state.hasRole === 'function' &&
+          state.hasRole(SYSTEM_ROLE_CODES.OPERATOR),
+      ),
+    isSales:
+      (typeof state.isSales === 'function' && state.isSales()) ||
+      isSales(user) ||
+      Boolean(
+        typeof state.hasRole === 'function' &&
+          state.hasRole(SYSTEM_ROLE_CODES.SALES),
+      ),
+    isExecutiveAdmin:
+      (typeof state.isExecutiveAdmin === 'function' &&
+        state.isExecutiveAdmin()) ||
+      isExecutiveAdmin(user) ||
+      Boolean(
+        typeof state.hasRole === 'function' &&
+          state.hasRole([
+            SYSTEM_ROLE_CODES.SUPER_ADMIN,
+            SYSTEM_ROLE_CODES.CEO_ADMIN,
+          ]),
+      ),
+  };
+}
+
+interface RoleCodeHolder {
+  code: string;
+}
+
+interface UserWithRoleObjects {
+  roles?: ReadonlyArray<RoleCodeHolder> | null;
+}
+
+export function isTaskAssignableRoleCode(roleCode: string): boolean {
+  return (
+    roleCode === SYSTEM_ROLE_CODES.SALES ||
+    roleCode === SYSTEM_ROLE_CODES.OPERATOR
+  );
+}
+
+export function canAssignTaskToUser(user?: UserWithRoleObjects | null): boolean {
+  return Boolean(
+    user?.roles?.some((role) => isTaskAssignableRoleCode(role.code)),
+  );
+}
+
+export function formatTaskAssigneeRolesLabel(
+  user?: UserWithRoleObjects | null,
+): string {
+  return (user?.roles || [])
+    .filter((role) => isTaskAssignableRoleCode(role.code))
+    .map((role) =>
+      role.code === SYSTEM_ROLE_CODES.SALES ? 'Sales' : 'Điều hành',
+    )
+    .join(', ');
+}
+
+export function canSelectAssignableRole(
+  actor: AuthorizationSubject | null | undefined,
+  roleCode: string,
+): boolean {
+  if (roleCode !== SYSTEM_ROLE_CODES.SUPER_ADMIN) return true;
+  return isPlatformSuperAdmin(actor);
+}
+
+export function shouldDisplayUserRoleTag(
+  actor: AuthorizationSubject | null | undefined,
+  roleCode: string,
+): boolean {
+  if (!isPlatformSuperAdmin(actor)) return true;
+  return roleCode === SYSTEM_ROLE_CODES.CEO_ADMIN;
+}
+
+export function getUserRoleTagColor(roleCode: string): string {
+  switch (roleCode) {
+    case SYSTEM_ROLE_CODES.SUPER_ADMIN:
+      return 'magenta';
+    case SYSTEM_ROLE_CODES.CEO_ADMIN:
+      return 'purple';
+    case SYSTEM_ROLE_CODES.SALES:
+      return 'blue';
+    case SYSTEM_ROLE_CODES.OPERATOR:
+      return 'cyan';
+    default:
+      return 'green';
+  }
+}
+
+export function matchesActorFlagOrRole(
+  flags: { isCeoAdmin?: boolean; isOperator?: boolean; isSales?: boolean },
+  role: string | string[],
+): boolean {
+  const list = Array.isArray(role) ? role : [role];
+  return list.some((code) => {
+    if (
+      code === SYSTEM_ROLE_CODES.CEO_ADMIN ||
+      code === SYSTEM_ROLE_CODES.SUPER_ADMIN
+    ) {
+      return Boolean(flags.isCeoAdmin);
+    }
+    if (code === SYSTEM_ROLE_CODES.OPERATOR) return Boolean(flags.isOperator);
+    if (code === SYSTEM_ROLE_CODES.SALES) return Boolean(flags.isSales);
+    return false;
+  });
+}
+
+export function countUsersByRole(
+  users: ReadonlyArray<UserWithRoleObjects>,
+  roleCode: string,
+): number {
+  return users.filter((user) =>
+    user.roles?.some((role) => role.code === roleCode),
+  ).length;
+}
+
+export function countExecutiveUsers(
+  users: ReadonlyArray<UserWithRoleObjects>,
+): number {
+  return users.filter((user) =>
+    user.roles?.some(
+      (role) =>
+        role.code === SYSTEM_ROLE_CODES.CEO_ADMIN ||
+        role.code === SYSTEM_ROLE_CODES.SUPER_ADMIN,
+    ),
+  ).length;
 }

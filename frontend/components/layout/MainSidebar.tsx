@@ -11,6 +11,7 @@ import {
   getActiveMenuKey,
   type UserContext,
 } from '@/lib/routes.config';
+import { isRouteVisibleInNavigation } from '@/lib/authorization-policy';
 import { themeTokens } from '@/lib/theme/tokens.config';
 
 const { Sider } = Layout;
@@ -44,7 +45,7 @@ export function MainSidebar({ userCtx }: MainSidebarProps) {
     const navigationRoutes = getAccessibleRoutes(userCtx).filter(
       (route) =>
         route.path !== '/messages' &&
-        !route.hideFromNavigationRoles?.some((role) => userCtx.roles?.includes(role)),
+        isRouteVisibleInNavigation(route, userCtx),
     );
     return navigationRoutes.map((r) => ({
       key: r.key,
@@ -61,8 +62,8 @@ export function MainSidebar({ userCtx }: MainSidebarProps) {
   }, [prefetchRoute, userCtx]);
 
   const selectedKey = useMemo(() => {
-    return getActiveMenuKey(pathname);
-  }, [pathname]);
+    return getActiveMenuKey(pathname, userCtx);
+  }, [pathname, userCtx]);
 
   const handleMenuClick: MenuProps['onClick'] = ({ key }) => {
     if (key && key !== pathname) {

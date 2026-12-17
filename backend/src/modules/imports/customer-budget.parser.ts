@@ -5,12 +5,17 @@ import {
   normalizeCalendarDate,
 } from './schedule-date-extractor';
 import {
+  extractEmailFromExcelCell,
+  extractPhoneFromExcelCell,
+} from './customer-contact-policy';
+import {
   EXCEL_VAT_DIVISOR,
   RECONCILIATION_MISMATCH_THRESHOLD,
   calculateWorkbookGrossAmount,
   reconcileEstimateValuation,
   ValuationLineInput,
 } from '../../common/utils/estimate-valuation.util';
+import { formatVnd } from '../../common/utils/formatters.util';
 import type { ReconciliationResolution } from './imported-budget-payload.types';
 
 export { EXCEL_VAT_DIVISOR };
@@ -609,6 +614,325 @@ export function looksLikeCustomerBudgetWorkbook(
   return false;
 }
 
+const CUSTOMER_NAME_LABELS = [
+  'HỌ TÊN NGƯỜI LIÊN HỆ',
+  'TÊN NGƯỜI LIÊN HỆ',
+  'NGƯỜI LIÊN HỆ',
+  'TÊN KHÁCH HÀNG',
+  'KHÁCH HÀNG',
+  'TÊN KH',
+];
+
+const PHONE_LABELS = [
+  'SỐ ĐIỆN THOẠI',
+  'ĐIỆN THOẠI',
+  'SỐ ĐT',
+  'SĐT',
+  'MOBILE',
+  'PHONE',
+  'TEL',
+  'HOTLINE',
+];
+
+const EMAIL_LABELS = ['ĐỊA CHỈ EMAIL', 'E-MAIL', 'EMAIL'];
+
+const FINANCIAL_OR_SUMMARY_ROW_KEYWORDS = [
+  'TỔNG DOANH THU',
+  'DOANH THU',
+  'TỔNG LỢI NHUẬN',
+  'LỢI NHUẬN',
+  'TỔNG CHI PHÍ',
+  'CHI PHÍ',
+  'ĐƠN GIÁ',
+  'SỐ LƯỢNG',
+  'THÀNH TIỀN',
+  'NGƯỜI LỚN',
+  'TRẺ EM',
+  'GIÁ BÁN',
+  'TỔNG CỘNG',
+  'TỈ LỆ',
+  'TỶ LỆ',
+];
+
+function escapeRegexLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function stripLabelDecorator(value: string): string {
+  return value.replace(/[:：]+$/, '').trim().toUpperCase();
+}
+
+function matchesLabelList(upperVal: string, labels: readonly string[]): boolean {
+  const cleaned = stripLabelDecorator(upperVal);
+  return labels.some((label) => {
+    if (
+      cleaned === label ||
+      upperVal.startsWith(`${label}:`) ||
+      upperVal.startsWith(`${label}：`)
+    ) {
+      return true;
+    }
+    const boundaryPattern = new RegExp(
+      `(?:^|[\\s(|/:：-])${escapeRegexLiteral(label)}(?:$|[\\s)|/:：-])`,
+    );
+    return boundaryPattern.test(cleaned);
+  });
+}
+
+function isHeaderMetadataLabel(value: string): boolean {
+  const upperVal = value.trim().toUpperCase();
+  if (!upperVal) return false;
+  if (
+    matchesLabelList(upperVal, CUSTOMER_NAME_LABELS) ||
+    matchesLabelList(upperVal, PHONE_LABELS) ||
+    matchesLabelList(upperVal, EMAIL_LABELS) ||
+    isBirthDateLabel(value)
+  ) {
+    return true;
+  }
+  const cleaned = stripLabelDecorator(upperVal);
+  return (
+    cleaned === 'MẢNG' ||
+    cleaned === 'LOẠI HÌNH' ||
+    cleaned.includes('TUYẾN') ||
+    cleaned.includes('HÀNH TRÌNH') ||
+    cleaned.includes('SỐ NGÀY') ||
+    cleaned.includes('THỜI GIAN') ||
+    cleaned.includes('NGÀY BẮT ĐẦU') ||
+    cleaned.includes('NGÀY KẾT THÚC') ||
+    cleaned.includes('DỰ TRÙ') ||
+    cleaned.includes('DỰ TOÁN')
+  );
+}
+
+function extractInlineAfterColon(
+  rawStr: string,
+  labels: readonly string[],
+): string {
+  const colonIdx = rawStr.search(/[:：]/);
+  if (colonIdx === -1) return '';
+  const left = rawStr.slice(0, colonIdx).trim().toUpperCase();
+  if (!matchesLabelList(left, labels)) return '';
+  return rawStr.slice(colonIdx + 1).trim();
+}
+
+function isFinancialOrSummaryHeaderRow(rowUpperText: string): boolean {
+  return FINANCIAL_OR_SUMMARY_ROW_KEYWORDS.some((kw) =>
+    rowUpperText.includes(kw),
+  );
+}
+
+function readRowUpperText(
+  sheet: xlsx.WorkSheet,
+  r: number,
+  maxCol: number,
+): string {
+  let rowUpperText = '';
+  for (let c = 0; c <= maxCol; c++) {
+    const val = text(sheet[xlsx.utils.encode_cell({ r, c })]?.v);
+    if (val) rowUpperText += ' ' + val.toUpperCase();
+  }
+  return rowUpperText;
+}
+
+function pickAdjacentHeaderRawValue(
+  sheet: xlsx.WorkSheet,
+  r: number,
+  c: number,
+  maxCol: number,
+  maxRow: number,
+  options: { allowVerticalFallback?: boolean } = {},
+): unknown {
+  if (c + 1 <= maxCol) {
+    const raw1 = sheet[xlsx.utils.encode_cell({ r, c: c + 1 })]?.v;
+    const str1 = text(raw1);
+    if (str1) {
+      return isHeaderMetadataLabel(str1) ? undefined : raw1;
+    }
+  }
+  if (c + 2 <= maxCol) {
+    const raw2 = sheet[xlsx.utils.encode_cell({ r, c: c + 2 })]?.v;
+    const str2 = text(raw2);
+    if (str2 && !isHeaderMetadataLabel(str2)) {
+      return raw2;
+    }
+  }
+  if (options.allowVerticalFallback && r + 1 < maxRow) {
+    const nextRowText = readRowUpperText(sheet, r + 1, maxCol);
+    if (!isFinancialOrSummaryHeaderRow(nextRowText)) {
+      const belowRaw = sheet[xlsx.utils.encode_cell({ r: r + 1, c })]?.v;
+      const belowStr = text(belowRaw);
+      if (
+        belowStr &&
+        !(belowRaw instanceof Date) &&
+        !isHeaderMetadataLabel(belowStr)
+      ) {
+        return belowRaw;
+      }
+    }
+  }
+  return undefined;
+}
+
+function extractLabeledFieldValue(params: {
+  sheet: xlsx.WorkSheet;
+  r: number;
+  c: number;
+  maxCol: number;
+  maxRow: number;
+  strVal: string;
+  labels: readonly string[];
+  extractor: (raw: unknown) => string;
+}): string {
+  const inlineVal = extractInlineAfterColon(params.strVal, params.labels);
+  if (inlineVal) {
+    return params.extractor(inlineVal);
+  }
+  const horizontalRaw = pickAdjacentHeaderRawValue(
+    params.sheet,
+    params.r,
+    params.c,
+    params.maxCol,
+    params.maxRow,
+  );
+  if (horizontalRaw !== undefined) {
+    const extracted = params.extractor(horizontalRaw);
+    if (extracted) return extracted;
+  }
+  // Vertical stacked header fallback (e.g., stacked SĐT / Email / Khách hàng box)
+  const verticalRaw = pickAdjacentHeaderRawValue(
+    params.sheet,
+    params.r,
+    params.c,
+    params.maxCol,
+    params.maxRow,
+    { allowVerticalFallback: true },
+  );
+  return verticalRaw !== undefined ? params.extractor(verticalRaw) : '';
+}
+
+function extractCustomerHeaderContacts(
+  sheet: xlsx.WorkSheet,
+  costHeaderRow: number,
+  maxCol: number,
+): { customerName: string; phone: string; email: string } {
+  let customerName = '';
+  let phone = '';
+  let email = '';
+  let hasExplicitNameLabel = false;
+  let hasExplicitPhoneLabel = false;
+  let hasExplicitEmailLabel = false;
+
+  const extractCleanName = (raw: unknown): string => {
+    if (raw instanceof Date || typeof raw === 'number') return '';
+    const candidate = text(raw);
+    if (!candidate || candidate.includes('|') || isHeaderMetadataLabel(candidate)) {
+      return '';
+    }
+    return candidate;
+  };
+  const extractLabeledPhone = (raw: unknown): string =>
+    extractPhoneFromExcelCell(raw, { allowNumericNineDigit: true });
+
+  // Pass 1: Explicit labeled proximity scan (ignores company banner lines with '|')
+  for (let r = 0; r < costHeaderRow; r++) {
+    for (let c = 0; c <= maxCol; c++) {
+      const addr = xlsx.utils.encode_cell({ r, c });
+      const strVal = text(sheet[addr]?.v);
+      if (!strVal || strVal.includes('|')) continue;
+      const upperVal = strVal.toUpperCase();
+
+      if (matchesLabelList(upperVal, CUSTOMER_NAME_LABELS)) {
+        hasExplicitNameLabel = true;
+        if (!customerName) {
+          customerName = extractLabeledFieldValue({
+            sheet,
+            r,
+            c,
+            maxCol,
+            maxRow: costHeaderRow,
+            strVal,
+            labels: CUSTOMER_NAME_LABELS,
+            extractor: extractCleanName,
+          });
+        }
+      }
+
+      if (matchesLabelList(upperVal, PHONE_LABELS)) {
+        hasExplicitPhoneLabel = true;
+        if (!phone) {
+          phone = extractLabeledFieldValue({
+            sheet,
+            r,
+            c,
+            maxCol,
+            maxRow: costHeaderRow,
+            strVal,
+            labels: PHONE_LABELS,
+            extractor: extractLabeledPhone,
+          });
+        }
+      }
+
+      if (matchesLabelList(upperVal, EMAIL_LABELS)) {
+        hasExplicitEmailLabel = true;
+        if (!email) {
+          email = extractLabeledFieldValue({
+            sheet,
+            r,
+            c,
+            maxCol,
+            maxRow: costHeaderRow,
+            strVal,
+            labels: EMAIL_LABELS,
+            extractor: extractEmailFromExcelCell,
+          });
+        }
+      }
+    }
+  }
+
+  // Pass 2: Guarded unlabeled scan (explicitly skips financial/summary rows
+  // and rejects bare numeric integers so revenue sums like 145,800,000 never leak as phones)
+  if ((!phone && !hasExplicitPhoneLabel) || (!email && !hasExplicitEmailLabel)) {
+    for (let r = 0; r < costHeaderRow; r++) {
+      const rowUpperText = readRowUpperText(sheet, r, maxCol);
+      if (isFinancialOrSummaryHeaderRow(rowUpperText)) {
+        continue;
+      }
+
+      for (let c = 0; c <= maxCol; c++) {
+        const rawVal = sheet[xlsx.utils.encode_cell({ r, c })]?.v;
+        if (!phone && !hasExplicitPhoneLabel) {
+          const detectedPhone = extractPhoneFromExcelCell(rawVal, {
+            allowNumericNineDigit: false,
+          });
+          if (detectedPhone) phone = detectedPhone;
+        }
+        if (!email && !hasExplicitEmailLabel) {
+          const detectedEmail = extractEmailFromExcelCell(rawVal);
+          if (detectedEmail) email = detectedEmail;
+        }
+      }
+    }
+  }
+
+  // Pass 3: Legacy fixed-cell fallback only when no explicit label claimed the field
+  if (!customerName && !hasExplicitNameLabel) {
+    customerName = extractCleanName(sheet['C10']?.v);
+  }
+  if (!phone && !hasExplicitPhoneLabel) {
+    phone = extractPhoneFromExcelCell(sheet['E10']?.v, {
+      allowNumericNineDigit: true,
+    });
+  }
+  if (!email && !hasExplicitEmailLabel) {
+    email = extractEmailFromExcelCell(sheet['G10']?.v);
+  }
+
+  return { customerName, phone, email };
+}
+
 export function isCustomerBudgetWorkbook(workbook: xlsx.WorkBook): boolean {
   const sheetName = findCustomerBudgetSheet(workbook);
   if (!sheetName) return false;
@@ -649,7 +973,7 @@ export function computeFinancialReconciliation(
 
       if (hasAmountTampering && line.sourceAmount !== undefined) {
         lineTamperingWarnings.push(
-          `Dòng chi phí "${line.description || `#${idx + 1}`}" có công thức lệch: Excel ghi ${line.sourceAmount.toLocaleString('vi-VN')} đ, tính độc lập (SL × HS × Đơn giá) là ${lineCalculated.toLocaleString('vi-VN')} đ (lệch ${sourceDelta.toLocaleString('vi-VN')} đ).`,
+          `Dòng chi phí "${line.description || `#${idx + 1}`}" có công thức lệch: Excel ghi ${formatVnd(line.sourceAmount)}, tính độc lập (SL × HS × Đơn giá) là ${formatVnd(lineCalculated)} (lệch ${formatVnd(sourceDelta)}).`,
         );
       }
 
@@ -680,7 +1004,7 @@ export function computeFinancialReconciliation(
     valuationResult.revenueDelta > RECONCILIATION_MISMATCH_THRESHOLD
   ) {
     warnings.push(
-      `Chênh lệch doanh thu: Từng dòng tính ra ${calculatedRevenue.toLocaleString('vi-VN')} đ, file Excel ghi ${sourceSummary.totalRevenue.toLocaleString('vi-VN')} đ (lệch ${valuationResult.revenueDelta.toLocaleString('vi-VN')} đ)`,
+      `Chênh lệch doanh thu: Từng dòng tính ra ${formatVnd(calculatedRevenue)}, file Excel ghi ${formatVnd(sourceSummary.totalRevenue)} (lệch ${formatVnd(valuationResult.revenueDelta)})`,
     );
   }
 
@@ -689,7 +1013,7 @@ export function computeFinancialReconciliation(
     valuationResult.costDelta > RECONCILIATION_MISMATCH_THRESHOLD
   ) {
     warnings.push(
-      `Chênh lệch chi phí: Từng dòng tính ra ${calculatedCost.toLocaleString('vi-VN')} đ, file Excel ghi ${sourceSummary.totalCost.toLocaleString('vi-VN')} đ (lệch ${valuationResult.costDelta.toLocaleString('vi-VN')} đ)`,
+      `Chênh lệch chi phí: Từng dòng tính ra ${formatVnd(calculatedCost)}, file Excel ghi ${formatVnd(sourceSummary.totalCost)} (lệch ${formatVnd(valuationResult.costDelta)})`,
     );
   }
 
@@ -700,7 +1024,7 @@ export function computeFinancialReconciliation(
     valuationResult.profitDelta > RECONCILIATION_MISMATCH_THRESHOLD
   ) {
     warnings.push(
-      `Chênh lệch lợi nhuận: Hệ thống tính ra ${calculatedGrossProfit.toLocaleString('vi-VN')} đ, file Excel ghi ${Number(sourceSummary.totalProfit).toLocaleString('vi-VN')} đ (lệch ${valuationResult.profitDelta.toLocaleString('vi-VN')} đ)`,
+      `Chênh lệch lợi nhuận: Hệ thống tính ra ${formatVnd(calculatedGrossProfit)}, file Excel ghi ${formatVnd(Number(sourceSummary.totalProfit))} (lệch ${formatVnd(valuationResult.profitDelta)})`,
     );
   }
 
@@ -855,10 +1179,13 @@ export function parseCustomerBudgetWorkbook(
   }
 
   // 2. Dynamic Metadata Scan in rows 0 to costHeaderRow
+  const headerMaxCol = Math.min(range.e.c, 15);
+  const { customerName, phone, email } = extractCustomerHeaderContacts(
+    sheet,
+    costHeaderRow,
+    headerMaxCol,
+  );
   let title = '';
-  let customerName = '';
-  let phone = '';
-  let email = '';
   let dob = '';
   let route = '';
   let startDate = '';
@@ -868,7 +1195,7 @@ export function parseCustomerBudgetWorkbook(
   let marketTypeName = '';
 
   for (let r = 0; r < costHeaderRow; r++) {
-    for (let c = 0; c <= Math.min(range.e.c, 15); c++) {
+    for (let c = 0; c <= headerMaxCol; c++) {
       const addr = xlsx.utils.encode_cell({ r, c });
       const rawVal = sheet[addr]?.v;
       const strVal = text(rawVal);
@@ -884,35 +1211,6 @@ export function parseCustomerBudgetWorkbook(
         } else if (!title) {
           title = strVal;
         }
-      }
-
-      // Customer name: Label or value before phone
-      if (
-        (upperVal.includes('KHÁCH HÀNG') || upperVal.includes('TÊN KH')) &&
-        !customerName
-      ) {
-        customerName =
-          text(sheet[xlsx.utils.encode_cell({ r, c: c + 1 })]?.v) ||
-          text(sheet[xlsx.utils.encode_cell({ r, c: c + 2 })]?.v);
-      }
-
-      // Phone
-      const digits = strVal.replace(/\D/g, '');
-      if (
-        (digits.length === 9 || digits.length === 10) &&
-        (strVal.startsWith('0') ||
-          digits.length === 9 ||
-          upperVal.includes('SĐT') ||
-          upperVal.includes('ĐIỆN THOẠI'))
-      ) {
-        if (!phone) {
-          phone = digits.length === 9 ? `0${digits}` : digits;
-        }
-      }
-
-      // Email
-      if (strVal.includes('@') && strVal.includes('.') && !email) {
-        email = strVal;
       }
 
       // Date of birth: only from explicit birth-date labels to avoid hijacking schedule Date cells
@@ -973,12 +1271,6 @@ export function parseCustomerBudgetWorkbook(
 
   // Fallback to legacy fixed positions if not detected by scanner
   title = title || text(cell('D9')) || text(cell('A9')) || 'Dự toán tour';
-  customerName = customerName || text(cell('C10'));
-  if (!phone) {
-    const phoneRaw = text(cell('E10')).replace(/\D/g, '');
-    phone = phoneRaw.length === 9 ? `0${phoneRaw}` : phoneRaw;
-  }
-  email = email || text(cell('G10'));
   route = route || text(cell('C11'));
   tourDuration = tourDuration || text(cell('H11'));
 
@@ -1288,6 +1580,18 @@ export function parseCustomerBudgetWorkbook(
         : 0);
     const calculatedAmount = safeQuantity * safeMultiplier * safeUnitPrice;
     const amount = sourceAmount ?? calculatedAmount;
+
+    // Skip unnamed, supplier-less, zero-value template placeholder rows while
+    // retaining named 0 đ complimentary lines and unnamed nonzero anomalies.
+    const hasNamedIdentity = Boolean(description || rawSupplierName);
+    const hasNonZeroFinancialValue =
+      Math.abs(amount) > 0 ||
+      Math.abs(calculatedAmount) > 0 ||
+      Math.abs(safeUnitPrice) > 0;
+    if (!hasNamedIdentity && !hasNonZeroFinancialValue) {
+      continue;
+    }
+
     const isTamperedFormula =
       sourceAmount !== undefined &&
       Math.abs(sourceAmount - calculatedAmount) >

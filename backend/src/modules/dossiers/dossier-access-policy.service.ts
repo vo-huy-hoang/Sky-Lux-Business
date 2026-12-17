@@ -9,6 +9,7 @@ import { ObjectLiteral, Repository, SelectQueryBuilder } from 'typeorm';
 import { Dossier } from './entities/dossier.entity';
 import { DossierStatus } from '../../common/enums';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
+import { hasPermission } from '../../common/utils/permission.util';
 
 export interface DossierAccessSubject {
   id: string;
@@ -169,6 +170,7 @@ export class DossierAccessPolicyService {
     user: CurrentUserPayload,
     dossier: T | null | undefined,
     dossierId: string,
+    options?: { allowedPermissions?: string[]; allowFinanceRole?: boolean },
   ): T {
     // 1. Anti-enumeration: must pass visibility check first; otherwise 404
     this.assertCanViewDossierEntity(user, dossier, dossierId);
@@ -189,14 +191,26 @@ export class DossierAccessPolicyService {
       dossier!.createdBy,
     ].includes(user.id);
 
-    const hasUpdatePerm =
-      permissions.includes('dossier.update') ||
-      permissions.includes('dossier.manage.all') ||
-      permissions.includes('dossier.manage.own');
+    const allowedPermissions = options?.allowedPermissions ?? [
+      'dossier.update',
+      'dossier.manage.all',
+      'dossier.manage.own',
+    ];
+    const hasUpdatePerm = allowedPermissions.some((perm) =>
+      hasPermission(permissions, perm),
+    );
 
     const isOperator = roles.includes('OPERATOR');
+    const isAuthorizedFinance = Boolean(
+      options?.allowFinanceRole &&
+        roles.includes('ACCOUNTANT') &&
+        hasPermission(permissions, 'finance.manage'),
+    );
 
-    if (!hasUpdatePerm || (!isOwner && !isOperator)) {
+    if (
+      !hasUpdatePerm ||
+      (!isOwner && !isOperator && !isAuthorizedFinance)
+    ) {
       throw new ForbiddenException('Bạn không có quyền chỉnh sửa hồ sơ này');
     }
 

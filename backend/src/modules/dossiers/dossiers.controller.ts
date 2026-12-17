@@ -15,6 +15,7 @@ import {
   UploadedFile,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { createUploadMulterOptions } from '../../shared/storage/file-validation.util';
 import {
   ApiTags,
   ApiOperation,
@@ -379,9 +380,7 @@ export class DossiersController {
   @Post(':id/documents')
   @RequirePermissions('dossier.update')
   @UseInterceptors(
-    FileInterceptor('file', {
-      limits: { fileSize: 50 * 1024 * 1024 }, // 50MB
-    }),
+    FileInterceptor('file', createUploadMulterOptions('document')),
   )
   @ApiConsumes('multipart/form-data')
   @ApiOperation({

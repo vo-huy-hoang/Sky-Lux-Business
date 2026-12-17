@@ -77,7 +77,7 @@ Rather than trusting claims unconditionally until token expiration:
 | | Export reports to Excel | `report.export` | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **KPIs** | View personal KPI | `kpi.view` | ✅ | ✅ | ✅ (Own) | ✅ (Own) | ✅ (Own) |
 | | View team / all KPIs | `kpi.view.all` | ✅ | ✅ | ❌ | ❌ | ❌ |
-| | Set KPI targets | `kpi.manage` | ✅ | ✅ | ❌ | ❌ | ❌ |
+| | Set KPI targets | `kpi.manage` | ✅ | ✅ | ✅ (Self) | ❌ | ❌ |
 | **Chat & Messaging** | Realtime chat & SSE | `chat.access` | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Audit Logs** | View security audit logs | `audit.view` | ✅ | ✅ | ❌ | ❌ | ❌ |
 

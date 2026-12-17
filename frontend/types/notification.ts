@@ -4,6 +4,7 @@ export type NotificationType =
   | 'DOSSIER'
   | 'ESTIMATE'
   | 'TASK'
+  | 'KPI'
   | 'SYSTEM'
   | 'CHAT'
   | string;

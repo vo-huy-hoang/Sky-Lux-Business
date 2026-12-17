@@ -6,7 +6,10 @@ import { KpisService } from './kpis.service';
 import { FinancialReadModelService } from '../financials/financial-read-model.service';
 import { KpiTarget } from './entities/kpi-target.entity';
 import { KpiResult } from './entities/kpi-result.entity';
+import { KpiMetricDefinition } from './entities/kpi-metric-definition.entity';
 import { Dossier } from '../dossiers/entities/dossier.entity';
+import { Customer } from '../customers/entities/customer.entity';
+import { Supplier } from '../suppliers/entities/supplier.entity';
 import { Estimate } from '../estimates/entities/estimate.entity';
 import { EstimateRevenueLine } from '../estimates/entities/estimate-revenue-line.entity';
 import { EstimateCostLine } from '../estimates/entities/estimate-cost-line.entity';
@@ -16,11 +19,8 @@ import { KpiMetric, KpiPeriodType } from '../../common/enums';
 describe('KPIs Module (Integration)', () => {
   let controller: KpisController;
   let targetRepository: jest.Mocked<Repository<KpiTarget>>;
-  let resultRepository: jest.Mocked<Repository<KpiResult>>;
-  let dossierRepository: jest.Mocked<Repository<Dossier>>;
 
   const orgA = 'org-A-uuid';
-  const orgB = 'org-B-uuid';
   const userA = 'user-A-uuid';
 
   const mockTargetRepository = {
@@ -69,8 +69,23 @@ describe('KPIs Module (Integration)', () => {
           useValue: mockResultRepository,
         },
         {
+          provide: getRepositoryToken(KpiMetricDefinition),
+          useValue: {
+            count: jest.fn().mockResolvedValue(4),
+            find: jest.fn().mockResolvedValue([]),
+          },
+        },
+        {
           provide: getRepositoryToken(Dossier),
           useValue: mockDossierRepository,
+        },
+        {
+          provide: getRepositoryToken(Customer),
+          useValue: { createQueryBuilder: jest.fn() },
+        },
+        {
+          provide: getRepositoryToken(Supplier),
+          useValue: { createQueryBuilder: jest.fn() },
         },
         {
           provide: getRepositoryToken(Estimate),
@@ -95,12 +110,6 @@ describe('KPIs Module (Integration)', () => {
     targetRepository = module.get<Repository<KpiTarget>>(
       getRepositoryToken(KpiTarget),
     ) as jest.Mocked<Repository<KpiTarget>>;
-    resultRepository = module.get<Repository<KpiResult>>(
-      getRepositoryToken(KpiResult),
-    ) as jest.Mocked<Repository<KpiResult>>;
-    dossierRepository = module.get<Repository<Dossier>>(
-      getRepositoryToken(Dossier),
-    ) as jest.Mocked<Repository<Dossier>>;
   });
 
   afterEach(() => {

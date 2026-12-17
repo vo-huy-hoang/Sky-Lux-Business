@@ -1,589 +1,356 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Not, Repository } from 'typeorm';
-import { QueryMyKpiDto } from './dto/query-my-kpi.dto';
-import { QueryKpisDto } from './dto/query-kpis.dto';
-import { CreateKpiTargetDto } from './dto/create-kpi-target.dto';
-import { UpdateKpiTargetDto } from './dto/update-kpi-target.dto';
-import { KpiTarget } from './entities/kpi-target.entity';
-import { KpiResult } from './entities/kpi-result.entity';
+import { DataSource, Repository } from 'typeorm';
+import { UploadFileOptions } from '../../shared/storage/storage.service';
+import { AttachmentsService } from '../attachments/attachments.service';
+import { Customer } from '../customers/entities/customer.entity';
 import { Dossier } from '../dossiers/entities/dossier.entity';
-import { Estimate } from '../estimates/entities/estimate.entity';
-import { EstimateRevenueLine } from '../estimates/entities/estimate-revenue-line.entity';
 import { EstimateCostLine } from '../estimates/entities/estimate-cost-line.entity';
-import { User } from '../users/entities/user.entity';
-import {
-  KpiMetric,
-  KpiPeriodType,
-  DossierStatus,
-} from '../../common/enums';
-import {
-  resolveCalendarBounds,
-  resolvePeriodRange,
-} from '../../common/utils/period-range.util';
+import { EstimateRevenueLine } from '../estimates/entities/estimate-revenue-line.entity';
+import { Estimate } from '../estimates/entities/estimate.entity';
 import { FinancialReadModelService } from '../financials/financial-read-model.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { Supplier } from '../suppliers/entities/supplier.entity';
+import { Task } from '../tasks/entities/task.entity';
+import { User } from '../users/entities/user.entity';
+import { CompleteKpiTargetDto } from './dto/complete-kpi-target.dto';
+import { CreateKpiTargetDto } from './dto/create-kpi-target.dto';
+import {
+  CreateKpiMetricDto,
+  UpdateKpiMetricDto,
+} from './dto/kpi-metric-definition.dto';
+import { UpdateManualKpiActualDto } from './dto/manual-kpi-result.dto';
+import { QueryKpiEvidenceDto } from './dto/query-kpi-evidence.dto';
+import { QueryKpisDto } from './dto/query-kpis.dto';
+import { QueryMyKpiDto } from './dto/query-my-kpi.dto';
+import { UpdateKpiTargetDto } from './dto/update-kpi-target.dto';
+import { KpiMetricDefinition } from './entities/kpi-metric-definition.entity';
+import { KpiResult } from './entities/kpi-result.entity';
+import { KpiTarget } from './entities/kpi-target.entity';
+import type {
+  KpiAccessContext,
+  KpiMetricMetaSummary,
+} from './kpi-policy.helper';
+import { KpiCatalogService } from './services/kpi-catalog.service';
+import { KpiEvaluationService } from './services/kpi-evaluation.service';
+import { KpiEvidenceService } from './services/kpi-evidence.service';
+import { KpiTargetService } from './services/kpi-target.service';
 
-interface KpiAccessContext {
-  userId: string;
-  departmentId?: string;
-  roles?: string[];
-  permissions?: string[];
-}
+export type { KpiAccessContext, KpiMetricMetaSummary };
 
+/**
+ * Narrow behavior-preserving Facade over the KPI Catalog, Target, Evaluation, and Evidence modules.
+ */
 @Injectable()
 export class KpisService {
+  private readonly catalogService: KpiCatalogService;
+  private readonly targetService: KpiTargetService;
+  private readonly evaluationService: KpiEvaluationService;
+  private readonly evidenceService: KpiEvidenceService;
+
   constructor(
     @InjectRepository(KpiTarget)
-    private readonly targetRepository: Repository<KpiTarget>,
+    targetRepository: Repository<KpiTarget>,
     @InjectRepository(KpiResult)
-    private readonly resultRepository: Repository<KpiResult>,
+    resultRepository: Repository<KpiResult>,
     @InjectRepository(Dossier)
-    private readonly dossierRepository: Repository<Dossier>,
+    dossierRepository: Repository<Dossier>,
     @InjectRepository(Estimate)
-    private readonly estimateRepository: Repository<Estimate>,
+    estimateRepository: Repository<Estimate>,
     @InjectRepository(EstimateRevenueLine)
-    private readonly revenueLineRepository: Repository<EstimateRevenueLine>,
+    _revenueLineRepository: Repository<EstimateRevenueLine>,
     @InjectRepository(EstimateCostLine)
-    private readonly costLineRepository: Repository<EstimateCostLine>,
+    _costLineRepository: Repository<EstimateCostLine>,
     @InjectRepository(User)
-    private readonly userRepository: Repository<User>,
-    private readonly financialReadModel: FinancialReadModelService,
-  ) {}
-
-  async findMyKpi(
-    organizationId: string,
-    userId: string,
-    queryDto: QueryMyKpiDto,
+    userRepository: Repository<User>,
+    financialReadModel: FinancialReadModelService,
+    @Optional()
+    notificationsService?: NotificationsService,
+    @Optional()
+    @InjectRepository(KpiMetricDefinition)
+    metricDefinitionRepository?: Repository<KpiMetricDefinition>,
+    @Optional()
+    @InjectRepository(Customer)
+    customerRepository?: Repository<Customer>,
+    @Optional()
+    @InjectRepository(Supplier)
+    supplierRepository?: Repository<Supplier>,
+    @Optional()
+    attachmentsService?: AttachmentsService,
+    @Optional()
+    @InjectRepository(Task)
+    rawTaskRepository?: Repository<Task>,
+    @Optional()
+    dataSource?: DataSource,
+    @Optional()
+    injectedCatalogService?: KpiCatalogService,
+    @Optional()
+    injectedTargetService?: KpiTargetService,
+    @Optional()
+    injectedEvaluationService?: KpiEvaluationService,
+    @Optional()
+    injectedEvidenceService?: KpiEvidenceService,
   ) {
-    const periodType = queryDto.periodType || KpiPeriodType.MONTHLY;
-    const { periodStart, periodEnd } = this.resolvePeriodDates(
-      periodType,
-      queryDto.periodStart,
-      queryDto.periodEnd,
-      queryDto.date,
-    );
+    this.catalogService =
+      injectedCatalogService ??
+      new KpiCatalogService(metricDefinitionRepository);
 
-    // 1. Fetch all KPI Targets for this period
-    const targets = await this.targetRepository.find({
-      where: {
-        organizationId,
-        userId,
-        periodType,
-        periodStart,
-        periodEnd,
-      },
-    });
-
-    const resultsList: any[] = [];
-
-    // 2. Loop targets and calculate actualValues dynamically
-    for (const target of targets) {
-      let actualValue = 0;
-
-      switch (target.metricCode) {
-        case KpiMetric.REVENUE:
-          actualValue = await this.calculateLiveRevenue(
-            organizationId,
-            userId,
-            periodStart,
-            periodEnd,
-          );
-          break;
-        case KpiMetric.PROFIT:
-          actualValue = await this.calculateLiveProfit(
-            organizationId,
-            userId,
-            periodStart,
-            periodEnd,
-          );
-          break;
-        case KpiMetric.DOSSIER_COUNT:
-          actualValue = await this.calculateLiveDossierCount(
-            organizationId,
-            userId,
-            periodStart,
-            periodEnd,
-          );
-          break;
-        case KpiMetric.CLOSE_RATE:
-          actualValue = await this.calculateLiveCloseRate(
-            organizationId,
-            userId,
-            periodStart,
-            periodEnd,
-          );
-          break;
-      }
-
-      // Compute achievementRate
-      const targetVal = Number(target.targetValue) || 0;
-      const achievementRate =
-        targetVal > 0
-          ? Number(((actualValue / targetVal) * 100).toFixed(2))
-          : 0;
-
-      // 3. Upsert KpiResult in DB (Caching)
-      let result = await this.resultRepository.findOne({
-        where: {
-          organizationId,
-          userId,
-          metricCode: target.metricCode,
-          periodType,
-          periodStart,
-          periodEnd,
-        },
-      });
-
-      if (!result) {
-        result = this.resultRepository.create({
-          organizationId,
-          userId,
-          metricCode: target.metricCode,
-          periodType,
-          periodStart,
-          periodEnd,
-        });
-      }
-
-      result.actualValue = actualValue;
-      result.achievementRate = achievementRate;
-      const savedResult = await this.resultRepository.save(result);
-
-      resultsList.push({
-        target,
-        actualValue: savedResult.actualValue,
-        achievementRate: savedResult.achievementRate,
-      });
-    }
-
-    return {
-      data: resultsList.map((item) => ({
-        target: this.mapTarget(item.target),
-        actualValue: Number(item.actualValue),
-        achievementRate: Number(item.achievementRate),
-      })),
-      meta: {
-        page: 1,
-        pageSize: resultsList.length,
-        total: resultsList.length,
-        totalPages: resultsList.length > 0 ? 1 : 0,
-      },
-    };
-  }
-
-  async findAllKpis(
-    organizationId: string,
-    queryDto: QueryKpisDto,
-    access?: KpiAccessContext,
-  ) {
-    return this.findKpis(organizationId, queryDto, access, false);
-  }
-
-  private async findKpis(
-    organizationId: string,
-    queryDto: QueryKpisDto,
-    access: KpiAccessContext | undefined,
-    salesOnly: boolean,
-  ) {
-    const periodType = queryDto.periodType || KpiPeriodType.MONTHLY;
-    const { periodStart, periodEnd } = this.resolvePeriodDates(
-      periodType,
-      queryDto.periodStart,
-      queryDto.periodEnd,
-    );
-
-    const query = this.targetRepository
-      .createQueryBuilder('target')
-      .leftJoinAndSelect('target.user', 'user')
-      .where('target.organizationId = :organizationId', { organizationId })
-      .andWhere('target.periodType = :periodType', { periodType })
-      .andWhere('target.periodStart = :periodStart', { periodStart })
-      .andWhere('target.periodEnd = :periodEnd', { periodEnd });
-
-    if (salesOnly) {
-      query.innerJoin(
-        'user.roles',
-        'salesRole',
-        'salesRole.code = :salesRoleCode',
-        { salesRoleCode: 'SALES' },
+    this.targetService =
+      injectedTargetService ??
+      new KpiTargetService(
+        targetRepository,
+        resultRepository,
+        userRepository,
+        this.catalogService,
+        notificationsService,
+        dataSource,
       );
-    }
 
-    const canViewAll =
-      access?.roles?.some((role) =>
-        ['SUPER_ADMIN', 'CEO_ADMIN'].includes(role),
-      ) || access?.permissions?.includes('kpi.view.all');
-    const canViewTeam =
-      canViewAll || access?.permissions?.includes('kpi.view.team');
+    this.evaluationService =
+      injectedEvaluationService ??
+      new KpiEvaluationService(
+        targetRepository,
+        resultRepository,
+        dossierRepository,
+        userRepository,
+        financialReadModel,
+        this.catalogService,
+        this.targetService,
+        notificationsService,
+        customerRepository,
+        supplierRepository,
+        attachmentsService,
+        dataSource,
+      );
 
-    if (queryDto.userId && canViewTeam) {
-      query.andWhere('target.userId = :filterUserId', {
-        filterUserId: queryDto.userId,
-      });
-    }
-
-    if (!canViewAll && canViewTeam && access?.departmentId) {
-      query.andWhere('user.departmentId = :accessDepartmentId', {
-        accessDepartmentId: access.departmentId,
-      });
-    } else if (!canViewTeam && access?.userId) {
-      query.andWhere('target.userId = :accessUserId', {
-        accessUserId: access.userId,
-      });
-    }
-    if (queryDto.departmentId) {
-      query.andWhere('user.departmentId = :departmentId', {
-        departmentId: queryDto.departmentId,
-      });
-    }
-
-    const page = queryDto.page || 1;
-    const pageSize = queryDto.pageSize || 20;
-    const skip = (page - 1) * pageSize;
-
-    query.skip(skip).take(pageSize).orderBy('target.createdAt', 'DESC');
-
-    const [items, total] = await query.getManyAndCount();
-
-    // Lấy kèm results tương ứng để return (thực tế nên sync job, nhưng ở đây có thể query theo list items)
-    // Tạm thời fetch result list để đính kèm
-    const results = await this.resultRepository.find({
-      where: {
-        organizationId,
-        periodType,
-        periodStart,
-        periodEnd,
-      },
-    });
-
-    const resultMap = new Map(
-      results.map((result) => [
-        `${result.userId}:${result.metricCode}`,
-        result,
-      ]),
-    );
-
-    const data = items.map((target) => {
-      const result = resultMap.get(`${target.userId}:${target.metricCode}`);
-      return {
-        target: this.mapTarget(target),
-        actualValue: Number(result?.actualValue || 0),
-        achievementRate: Number(result?.achievementRate || 0),
-      };
-    });
-
-    return {
-      data,
-      meta: {
-        page,
-        pageSize,
-        total,
-        totalPages: Math.ceil(total / pageSize),
-      },
-    };
+    this.evidenceService =
+      injectedEvidenceService ??
+      new KpiEvidenceService(
+        targetRepository,
+        resultRepository,
+        dossierRepository,
+        estimateRepository,
+        financialReadModel,
+        this.catalogService,
+        this.evaluationService,
+        customerRepository,
+        supplierRepository,
+        attachmentsService,
+        rawTaskRepository,
+      );
   }
 
-  async findSalesKpis(
+  findMetricDefinitions(
     organizationId: string,
-    queryDto: QueryKpisDto,
-    access?: KpiAccessContext,
+    actor?: KpiAccessContext,
+    includeInactive = false,
   ) {
-    return this.findKpis(organizationId, queryDto, access, true);
+    return this.catalogService.findMetricDefinitions(
+      organizationId,
+      actor,
+      includeInactive,
+    );
   }
 
-  async findAssignableUsers(organizationId: string) {
-    const users = await this.userRepository
-      .createQueryBuilder('user')
-      .innerJoin('user.roles', 'role', 'role.code = :roleCode', {
-        roleCode: 'SALES',
-      })
-      .where('user.organizationId = :organizationId', { organizationId })
-      .andWhere('user.status = :status', { status: 'ACTIVE' })
-      .select(['user.id', 'user.fullName', 'user.email', 'user.employeeCode'])
-      .orderBy('user.fullName', 'ASC')
-      .getMany();
-
-    return {
-      data: users,
-      meta: { total: users.length },
-    };
-  }
-
-  async createKpiTarget(
+  createMetricDefinition(
     organizationId: string,
-    creatorId: string,
+    actor: KpiAccessContext,
+    createDto: CreateKpiMetricDto,
+  ) {
+    return this.catalogService.createMetricDefinition(
+      organizationId,
+      actor,
+      createDto,
+    );
+  }
+
+  updateMetricDefinition(
+    organizationId: string,
+    id: string,
+    actor: KpiAccessContext,
+    updateDto: UpdateKpiMetricDto,
+  ) {
+    return this.catalogService.updateMetricDefinition(
+      organizationId,
+      id,
+      actor,
+      updateDto,
+    );
+  }
+
+  getMetricLabelMap(organizationId: string): Promise<Map<string, string>> {
+    return this.catalogService.getMetricLabelMap(organizationId);
+  }
+
+  findAssignableUsers(organizationId: string, access?: KpiAccessContext) {
+    return this.targetService.findAssignableUsers(organizationId, access);
+  }
+
+  createKpiTarget(
+    organizationId: string,
+    actor: KpiAccessContext,
     createDto: CreateKpiTargetDto,
   ) {
-    await this.ensureSalesUser(organizationId, createDto.userId);
-    this.validatePeriodRange(createDto.periodStart, createDto.periodEnd);
-
-    const existing = await this.targetRepository.findOne({
-      where: {
-        organizationId,
-        userId: createDto.userId,
-        metricCode: createDto.metricCode,
-        periodType: createDto.periodType,
-        periodStart: createDto.periodStart,
-        periodEnd: createDto.periodEnd,
-      },
-    });
-
-    if (existing) {
-      throw new ConflictException(
-        'KPI target đã tồn tại cho nhân viên này trong kỳ được chọn',
-      );
-    }
-
-    const newTarget = this.targetRepository.create({
-      organizationId,
-      createdBy: creatorId,
-      ...createDto,
-    });
-
-    const saved = await this.targetRepository.save(newTarget);
-    return { data: this.mapTarget(saved), meta: {} };
+    return this.targetService.createKpiTarget(organizationId, actor, createDto);
   }
 
-  async updateKpiTarget(
+  updateKpiTarget(
     organizationId: string,
     id: string,
     updateDto: UpdateKpiTargetDto,
+    actor: KpiAccessContext,
   ) {
-    const target = await this.targetRepository.findOne({
-      where: { id, organizationId },
-    });
-
-    if (!target) {
-      throw new NotFoundException('Không tìm thấy KPI target');
-    }
-
-    const nextTarget = {
-      metricCode: updateDto.metricCode ?? target.metricCode,
-      periodType: updateDto.periodType ?? target.periodType,
-      periodStart: updateDto.periodStart ?? target.periodStart,
-      periodEnd: updateDto.periodEnd ?? target.periodEnd,
-      userId: updateDto.userId ?? target.userId,
-    };
-
-    this.validatePeriodRange(nextTarget.periodStart, nextTarget.periodEnd);
-    await this.ensureSalesUser(organizationId, nextTarget.userId);
-
-    const lockedResult = await this.resultRepository.findOne({
-      where: {
-        organizationId,
-        userId: target.userId,
-        metricCode: target.metricCode,
-        periodType: target.periodType,
-        periodStart: target.periodStart,
-        periodEnd: target.periodEnd,
-        isLocked: true,
-      },
-    });
-    if (lockedResult) {
-      throw new ConflictException('KPI đã khóa và không thể cập nhật');
-    }
-
-    const duplicate = await this.targetRepository.findOne({
-      where: {
-        organizationId,
-        userId: nextTarget.userId,
-        metricCode: nextTarget.metricCode,
-        periodType: nextTarget.periodType,
-        periodStart: nextTarget.periodStart,
-        periodEnd: nextTarget.periodEnd,
-        id: Not(id),
-      },
-    });
-    if (duplicate) {
-      throw new ConflictException(
-        'KPI target đã tồn tại cho nhân viên này trong kỳ được chọn',
-      );
-    }
-
-    Object.assign(target, updateDto);
-    const updated = await this.targetRepository.save(target);
-
-    return { data: this.mapTarget(updated), meta: {} };
+    return this.targetService.updateKpiTarget(
+      organizationId,
+      id,
+      updateDto,
+      actor,
+    );
   }
 
-  private resolvePeriodDates(
-    periodType: KpiPeriodType,
-    periodStart?: string,
-    periodEnd?: string,
-    legacyDate?: string,
+  assertTargetAssignableToUser(
+    organizationId: string,
+    targetId: string,
+    expectedAssigneeId?: string | null,
+  ): Promise<void> {
+    return this.targetService.assertTargetAssignableToUser(
+      organizationId,
+      targetId,
+      expectedAssigneeId,
+    );
+  }
+
+  assertActorCanRecordTaskLinkedCompletion(
+    organizationId: string,
+    targetId: string,
+    actor: KpiAccessContext,
   ) {
-    if (periodStart && periodEnd) {
-      this.validatePeriodRange(periodStart, periodEnd);
-      return { periodStart, periodEnd };
-    }
-
-    const resolved = resolvePeriodRange(periodType, periodStart || legacyDate);
-    return {
-      periodStart: resolved.periodStart,
-      periodEnd: resolved.periodEnd,
-    };
-  }
-
-  private validatePeriodRange(periodStart: string, periodEnd: string) {
-    if (
-      new Date(`${periodStart}T00:00:00Z`) > new Date(`${periodEnd}T00:00:00Z`)
-    ) {
-      throw new BadRequestException(
-        'periodStart phải nhỏ hơn hoặc bằng periodEnd',
-      );
-    }
-  }
-
-  private async ensureSalesUser(organizationId: string, userId: string) {
-    const user = await this.userRepository.findOne({
-      where: { id: userId, organizationId },
-      relations: { roles: true },
-    });
-
-    if (!user) {
-      throw new NotFoundException('Không tìm thấy nhân viên trong tổ chức');
-    }
-
-    if (!user.roles?.some((role) => role.code === 'SALES')) {
-      throw new BadRequestException('Chỉ có thể giao KPI cho nhân viên Sales');
-    }
-  }
-
-  private mapTarget(target: KpiTarget) {
-    return {
-      id: target.id,
-      organizationId: target.organizationId,
-      userId: target.userId,
-      metricCode: target.metricCode,
-      periodType: target.periodType,
-      periodStart: target.periodStart,
-      periodEnd: target.periodEnd,
-      targetValue: Number(target.targetValue),
-      createdAt: target.createdAt,
-      updatedAt: target.updatedAt,
-      user: target.user
-        ? {
-            id: target.user.id,
-            fullName: target.user.fullName,
-            email: target.user.email,
-            departmentId: target.user.departmentId,
-          }
-        : undefined,
-    };
-  }
-
-  private async calculateLiveRevenue(
-    organizationId: string,
-    userId: string,
-    start: string,
-    end: string,
-  ): Promise<number> {
-    const { startUtc, endUtc } = resolveCalendarBounds(start, end);
-    const estimateIds = await this.financialReadModel.getLatestApprovedEstimateIds(
-      {
-        organizationId,
-        salesUserId: userId,
-        startUtc,
-        endUtc,
-      },
-    );
-
-    if (estimateIds.length === 0) {
-      return 0;
-    }
-
-    const totals = await this.financialReadModel.getValuedTotalsForEstimates(
+    return this.targetService.assertActorCanRecordTaskLinkedCompletion(
       organizationId,
-      estimateIds,
+      targetId,
+      actor,
     );
-    return totals.revenueNet;
   }
 
-  private async calculateLiveProfit(
+  findMyKpi(organizationId: string, userId: string, queryDto: QueryMyKpiDto) {
+    return this.evaluationService.findMyKpi(organizationId, userId, queryDto);
+  }
+
+  findAllKpis(
     organizationId: string,
-    userId: string,
-    start: string,
-    end: string,
-  ): Promise<number> {
-    const { startUtc, endUtc } = resolveCalendarBounds(start, end);
-    const estimateIds = await this.financialReadModel.getLatestApprovedEstimateIds(
-      {
-        organizationId,
-        salesUserId: userId,
-        startUtc,
-        endUtc,
-      },
-    );
+    queryDto: QueryKpisDto,
+    access?: KpiAccessContext,
+  ) {
+    return this.evaluationService.findAllKpis(organizationId, queryDto, access);
+  }
 
-    if (estimateIds.length === 0) {
-      return 0;
-    }
-
-    const totals = await this.financialReadModel.getValuedTotalsForEstimates(
+  findSalesKpis(
+    organizationId: string,
+    queryDto: QueryKpisDto,
+    access?: KpiAccessContext,
+  ) {
+    return this.evaluationService.findSalesKpis(
       organizationId,
-      estimateIds,
+      queryDto,
+      access,
     );
-    return totals.profit;
   }
 
-  private async calculateLiveDossierCount(
+  syncLiveKpisForSalesUser(
     organizationId: string,
-    userId: string,
-    start: string,
-    end: string,
-  ): Promise<number> {
-    const { startUtc, endUtc } = resolveCalendarBounds(start, end);
-    return this.dossierRepository
-      .createQueryBuilder('dossier')
-      .where('dossier.salesUserId = :userId', { userId })
-      .andWhere('dossier.organizationId = :organizationId', { organizationId })
-      .andWhere('dossier.status IN (:...statuses)', {
-        statuses: [
-          DossierStatus.APPROVED,
-          DossierStatus.COMPLETED,
-          DossierStatus.LOCKED,
-        ],
-      })
-      .andWhere('dossier.createdAt BETWEEN :start AND :end', {
-        start: startUtc,
-        end: endUtc,
-      })
-      .getCount();
-  }
-
-  private async calculateLiveCloseRate(
-    organizationId: string,
-    userId: string,
-    start: string,
-    end: string,
-  ): Promise<number> {
-    const { startUtc, endUtc } = resolveCalendarBounds(start, end);
-    const totalAssigned = await this.dossierRepository
-      .createQueryBuilder('dossier')
-      .where('dossier.salesUserId = :userId', { userId })
-      .andWhere('dossier.organizationId = :organizationId', { organizationId })
-      .andWhere('dossier.createdAt BETWEEN :start AND :end', {
-        start: startUtc,
-        end: endUtc,
-      })
-      .getCount();
-
-    if (totalAssigned === 0) {
-      return 0;
-    }
-
-    const wonCount = await this.calculateLiveDossierCount(
+    salesUserId: string,
+    referenceDates: Array<Date | string | undefined> = [],
+  ) {
+    return this.evaluationService.syncLiveKpisForSalesUser(
       organizationId,
-      userId,
-      start,
-      end,
+      salesUserId,
+      referenceDates,
     );
+  }
 
-    return Number(((wonCount / totalAssigned) * 100).toFixed(2));
+  getTargetEvidence(
+    organizationId: string,
+    targetId: string,
+    actor: KpiAccessContext,
+    queryDto: QueryKpiEvidenceDto,
+  ) {
+    return this.evidenceService.getTargetEvidence(
+      organizationId,
+      targetId,
+      actor,
+      queryDto,
+    );
+  }
+
+  getAttachmentDownloadUrl(
+    organizationId: string,
+    targetId: string,
+    attachmentId: string,
+    actor: KpiAccessContext,
+  ) {
+    return this.evidenceService.getAttachmentDownloadUrl(
+      organizationId,
+      targetId,
+      attachmentId,
+      actor,
+    );
+  }
+
+  recordManualActual(
+    organizationId: string,
+    targetId: string,
+    actor: KpiAccessContext,
+    dto: UpdateManualKpiActualDto,
+  ) {
+    return this.evaluationService.recordManualActual(
+      organizationId,
+      targetId,
+      actor,
+      dto,
+    );
+  }
+
+  toggleResultLock(
+    organizationId: string,
+    targetId: string,
+    actor: KpiAccessContext,
+    isLocked: boolean,
+  ) {
+    return this.evaluationService.toggleResultLock(
+      organizationId,
+      targetId,
+      actor,
+      isLocked,
+    );
+  }
+
+  completeKpiTarget(
+    organizationId: string,
+    targetId: string,
+    actor: KpiAccessContext,
+    dto: CompleteKpiTargetDto,
+    files?: UploadFileOptions[],
+  ) {
+    return this.evaluationService.completeKpiTarget(
+      organizationId,
+      targetId,
+      actor,
+      dto,
+      files,
+    );
+  }
+
+  recordTaskLinkedCompletion(
+    organizationId: string,
+    targetId: string,
+    actor: KpiAccessContext,
+    options: { taskId: string; taskTitle: string; note?: string },
+  ) {
+    return this.evaluationService.recordTaskLinkedCompletion(
+      organizationId,
+      targetId,
+      actor,
+      options,
+    );
   }
 }

@@ -23,7 +23,16 @@ import {
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { Dossier } from '../dossiers/entities/dossier.entity';
 import { Estimate } from '../estimates/entities/estimate.entity';
+import { Customer } from '../customers/entities/customer.entity';
+import { CustomerAccessPolicyService } from '../customers/customer-access-policy.service';
+import { BusinessLine } from '../master-data/entities/business-line.entity';
+import { MarketType } from '../master-data/entities/market-type.entity';
 import { User } from '../users/entities/user.entity';
+import {
+  validateDossierCatalogReferences,
+  validateDossierCustomerReference,
+  validateDossierUserReferences,
+} from '../dossiers/dossier-reference-validator.util';
 import { ApprovalRequest } from './entities/approval-request.entity';
 import { WorkflowHistory } from './entities/workflow-history.entity';
 import {
@@ -40,6 +49,7 @@ import {
 } from '../audit-logs/audit-event.constants';
 import { RedisService } from '../../common/redis/redis.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
+import { KpisService } from '../kpis/kpis.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import {
   applyApprovalVisibilityScope,
@@ -74,6 +84,10 @@ export class DossierWorkflowService {
     private readonly notificationsService?: NotificationsService,
     @Optional()
     private readonly redisService?: RedisService,
+    @Optional()
+    private readonly kpisService?: KpisService,
+    @Optional()
+    private readonly customerAccessPolicy?: CustomerAccessPolicyService,
   ) {}
 
   private assertTenantAccess(organizationId?: string): void {
@@ -326,6 +340,26 @@ export class DossierWorkflowService {
 
       const previousStatus = dossier.status;
       const previousOperatorUserId = dossier.operatorUserId;
+      if (action === 'SUBMIT') {
+        await validateDossierCustomerReference({
+          user,
+          customerId: dto.customerId,
+          customerRepository: manager.getRepository(Customer),
+          customerAccessPolicy: this.customerAccessPolicy,
+          dossierRepository: dossiers,
+        });
+        await validateDossierUserReferences({
+          organizationId: user.organizationId,
+          userRepository: manager.getRepository(User),
+          operatorUserId: dto.operatorUserId,
+        });
+        await validateDossierCatalogReferences({
+          businessLineId: dto.businessLineId,
+          marketTypeId: dto.marketTypeId,
+          businessLineRepository: manager.getRepository(BusinessLine),
+          marketTypeRepository: manager.getRepository(MarketType),
+        });
+      }
       this.applyDossierAction(dossier, user, dto, action);
       let savedDossier: Dossier;
       try {
@@ -397,6 +431,24 @@ export class DossierWorkflowService {
       } catch (notifErr: any) {
         this.logger.error(
           `Lỗi phát thông báo workflow hồ sơ ${dossierId}: ${notifErr?.message}`,
+        );
+      }
+    }
+
+    if (
+      this.kpisService &&
+      ['APPROVE', 'COMPLETE', 'LOCK'].includes(action) &&
+      result.savedDossier.salesUserId
+    ) {
+      try {
+        await this.kpisService.syncLiveKpisForSalesUser(
+          user.organizationId,
+          result.savedDossier.salesUserId,
+          [new Date(), result.savedDossier.createdAt],
+        );
+      } catch (kpiErr: any) {
+        this.logger.warn(
+          `Không thể đồng bộ KPI sau ${action} hồ sơ ${dossierId}: ${kpiErr?.message}`,
         );
       }
     }
@@ -651,7 +703,9 @@ export class DossierWorkflowService {
             dossierId: dossier.id,
             estimateId: estimate.id,
             stepNo: 1,
-            stepCode: user.roles?.includes('OPERATOR') ? 'OPERATOR_REVIEW' : 'EXECUTIVE_APPROVAL',
+            stepCode: user.roles?.includes('OPERATOR')
+              ? 'OPERATOR_REVIEW'
+              : 'EXECUTIVE_APPROVAL',
             reviewerUserId: user.id,
             status: ApprovalStatus.APPROVED,
             decidedAt: new Date(),
@@ -958,12 +1012,18 @@ export class DossierWorkflowService {
   async findAllApprovals(
     user: CurrentUserPayload,
     query: WorkflowListQueryDto,
-  ): Promise<{ data: ReturnType<DossierWorkflowService['approvalItemResponse']>[]; meta: { page: number; pageSize: number; total: number; totalPages: number } }>;
+  ): Promise<{
+    data: ReturnType<DossierWorkflowService['approvalItemResponse']>[];
+    meta: { page: number; pageSize: number; total: number; totalPages: number };
+  }>;
   async findAllApprovals(
     organizationId: string,
     userId: string,
     query: WorkflowListQueryDto,
-  ): Promise<{ data: ReturnType<DossierWorkflowService['approvalItemResponse']>[]; meta: { page: number; pageSize: number; total: number; totalPages: number } }>;
+  ): Promise<{
+    data: ReturnType<DossierWorkflowService['approvalItemResponse']>[];
+    meta: { page: number; pageSize: number; total: number; totalPages: number };
+  }>;
   async findAllApprovals(
     userOrOrgId: CurrentUserPayload | string,
     userIdOrQuery: string | WorkflowListQueryDto,
@@ -1008,12 +1068,16 @@ export class DossierWorkflowService {
   async findOneApproval(
     user: CurrentUserPayload,
     id: string,
-  ): Promise<{ data: ReturnType<DossierWorkflowService['approvalItemResponse']> }>;
+  ): Promise<{
+    data: ReturnType<DossierWorkflowService['approvalItemResponse']>;
+  }>;
   async findOneApproval(
     organizationId: string,
     userId: string,
     id: string,
-  ): Promise<{ data: ReturnType<DossierWorkflowService['approvalItemResponse']> }>;
+  ): Promise<{
+    data: ReturnType<DossierWorkflowService['approvalItemResponse']>;
+  }>;
   async findOneApproval(
     userOrOrgId: CurrentUserPayload | string,
     userIdOrId: string,
@@ -1023,7 +1087,8 @@ export class DossierWorkflowService {
       userOrOrgId,
       typeof userOrOrgId === 'string' ? userIdOrId : undefined,
     );
-    const id = typeof userOrOrgId === 'string' ? (maybeId as string) : userIdOrId;
+    const id =
+      typeof userOrOrgId === 'string' ? (maybeId as string) : userIdOrId;
 
     this.assertTenantAccess(actor.organizationId);
     const qb = this.dataSource
@@ -1111,13 +1176,6 @@ export class DossierWorkflowService {
       return { updatedDossier: dossier, historyRecords };
     }
 
-    if (
-      dossier.status === DossierStatus.COMPLETED &&
-      targetEstimateStatus !== EstimateStatus.SUBMITTED
-    ) {
-      return { updatedDossier: dossier, historyRecords };
-    }
-
     const targetDossierStatus =
       targetEstimateStatus === EstimateStatus.SUBMITTED
         ? DossierStatus.RESUBMITTED
@@ -1125,17 +1183,18 @@ export class DossierWorkflowService {
 
     const historyRepo = manager.getRepository(WorkflowHistory);
 
-    // If dossier was APPROVED and is directly resubmitted, record intermediate EDITING state
-    if (
-      dossier.status === DossierStatus.APPROVED &&
-      targetDossierStatus === DossierStatus.RESUBMITTED
-    ) {
+    // If dossier was APPROVED or COMPLETED and is directly resubmitted, record intermediate EDITING state
+    const needsIntermediateEditing =
+      (dossier.status === DossierStatus.APPROVED ||
+        dossier.status === DossierStatus.COMPLETED) &&
+      targetDossierStatus === DossierStatus.RESUBMITTED;
+    if (needsIntermediateEditing) {
       const intermediateHistory = await historyRepo.save(
         historyRepo.create({
           organizationId: user.organizationId,
           dossierId: dossier.id,
           estimateId: estimate.id,
-          fromStatus: DossierStatus.APPROVED,
+          fromStatus: dossier.status,
           toStatus: DossierStatus.EDITING,
           action: 'REVISE',
           actorUserId: user.id,
@@ -1145,11 +1204,9 @@ export class DossierWorkflowService {
       historyRecords.push(intermediateHistory);
     }
 
-    const fromStatus =
-      dossier.status === DossierStatus.APPROVED &&
-      targetDossierStatus === DossierStatus.RESUBMITTED
-        ? DossierStatus.EDITING
-        : dossier.status;
+    const fromStatus = needsIntermediateEditing
+      ? DossierStatus.EDITING
+      : dossier.status;
 
     if (dossier.status !== targetDossierStatus) {
       dossier.status = targetDossierStatus;

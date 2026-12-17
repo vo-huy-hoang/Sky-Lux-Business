@@ -1,14 +1,32 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { renderHook, waitFor, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 import {
+  useNotificationsRealtime,
   useNotificationsQuery,
   useUnreadNotificationsCountQuery,
   useMarkNotificationReadMutation,
   useMarkAllNotificationsReadMutation,
 } from '@/hooks/useNotificationsRealtime';
+import { queryKeys } from '@/lib/query-keys';
+import { mapBackendType } from '@/lib/notification-mapper';
 import { notificationsService } from '@/services/notifications.service';
 import { NotificationItem } from '@/types/notification';
+
+const mockPush = jest.fn();
+const mockNotificationInfo = jest.fn();
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: mockPush }),
+}));
+
+jest.mock('antd', () => ({
+  App: {
+    useApp: () => ({
+      notification: { info: mockNotificationInfo },
+    }),
+  },
+}));
 
 jest.mock('@/services/notifications.service', () => ({
   notificationsService: {
@@ -129,5 +147,93 @@ describe('useNotifications hooks', () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(notificationsService.markAllAsRead).toHaveBeenCalled();
+  });
+
+  it('useNotificationsRealtime invalidates KPI queries and navigates when receiving KPI notification', () => {
+    const instances: Array<{
+      onmessage: ((event: MessageEvent) => void) | null;
+      close: jest.Mock;
+    }> = [];
+    const OriginalEventSource = global.EventSource;
+    (global as any).EventSource = jest.fn(() => {
+      const instance = {
+        onopen: null,
+        onerror: null,
+        onmessage: null,
+        close: jest.fn(),
+      };
+      instances.push(instance);
+      return instance;
+    });
+
+    try {
+      const { Wrapper, queryClient } = createWrapper();
+      const invalidateSpy = jest.spyOn(queryClient, 'invalidateQueries');
+
+      renderHook(() => useNotificationsRealtime({ enabled: true }), {
+        wrapper: Wrapper,
+      });
+
+      expect(instances).toHaveLength(1);
+
+      act(() => {
+        instances[0].onmessage?.({
+          data: JSON.stringify({
+            type: 'notification.created',
+            payload: {
+              id: 'kpi-notif-1',
+              title: 'KPI mới được giao: Doanh thu',
+              content: 'Quản lý đã giao chỉ tiêu Doanh thu (100.000.000 đ).',
+              type: 'KPI',
+              linkUrl: '/kpi',
+            },
+          }),
+        } as MessageEvent);
+      });
+
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: queryKeys.kpis.all,
+      });
+      expect(invalidateSpy).not.toHaveBeenCalledWith({
+        queryKey: queryKeys.tasks.all,
+      });
+      expect(mapBackendType('KPI')).toBe('info');
+      expect(mockNotificationInfo).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'KPI mới được giao: Doanh thu',
+        }),
+      );
+
+      const toastConfig = mockNotificationInfo.mock.calls[0][0];
+      toastConfig.onClick?.();
+      expect(mockPush).toHaveBeenCalledWith('/kpi');
+
+      // Receiving a DOSSIER approval notification invalidates live KPI and dashboard queries
+      invalidateSpy.mockClear();
+      act(() => {
+        instances[0].onmessage?.({
+          data: JSON.stringify({
+            type: 'notification.created',
+            payload: {
+              id: 'dossier-notif-1',
+              title: 'Hồ sơ HS01 đã được phê duyệt',
+              content: 'Hồ sơ đã được phê duyệt thành công.',
+              type: 'DOSSIER',
+              linkUrl: '/dossiers/d-1',
+              metadata: { dossierId: 'd-1', action: 'APPROVE' },
+            },
+          }),
+        } as MessageEvent);
+      });
+
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: queryKeys.kpis.all,
+      });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: queryKeys.dashboards.all,
+      });
+    } finally {
+      (global as any).EventSource = OriginalEventSource;
+    }
   });
 });

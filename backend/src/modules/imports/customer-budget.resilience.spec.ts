@@ -19,6 +19,7 @@ import { Dossier } from '../dossiers/entities/dossier.entity';
 import { Customer } from '../customers/entities/customer.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ImportProcessor } from './queue/import.processor';
+import { ImportSessionStatus } from '../../common/enums';
 
 describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', () => {
   let service: ImportsService;
@@ -195,6 +196,7 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     sessionRepository.findOne.mockResolvedValue({
       id: 'sess-std',
       organizationId: 'org-1',
+      status: ImportSessionStatus.READY_FOR_REVIEW,
       errorRows: 0,
       uploadedBy: 'user-1',
       fileName: 'standard_budget.xlsx',
@@ -398,6 +400,7 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     sessionRepository.findOne.mockResolvedValue({
       id: 'sess-75',
       organizationId: 'org-1',
+      status: ImportSessionStatus.READY_FOR_REVIEW,
       errorRows: 0,
       uploadedBy: 'user-1',
       fileName: 'tour-75-services.xlsx',
@@ -469,6 +472,7 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     sessionRepository.findOne.mockResolvedValue({
       id: 'sess-vat8',
       organizationId: 'org-1',
+      status: ImportSessionStatus.READY_FOR_REVIEW,
       errorRows: 0,
       uploadedBy: 'user-1',
       fileName: 'budget_vat8.xlsx',
@@ -531,6 +535,7 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     sessionRepository.findOne.mockResolvedValue({
       id: 'sess-override',
       organizationId: 'org-1',
+      status: ImportSessionStatus.READY_FOR_REVIEW,
       errorRows: 0,
       uploadedBy: 'user-1',
       fileName: 'budget_tampered.xlsx',
@@ -776,6 +781,7 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     sessionRepository.findOne.mockResolvedValue({
       id: 'sess-dates-confirm',
       organizationId: 'org-1',
+      status: ImportSessionStatus.READY_FOR_REVIEW,
       errorRows: 0,
       uploadedBy: 'user-1',
       fileName: 'dates_confirm.xlsx',
@@ -962,6 +968,7 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     sessionRepository.findOne.mockResolvedValue({
       id: 'sess-satguru',
       organizationId: 'org-1',
+      status: ImportSessionStatus.READY_FOR_REVIEW,
       errorRows: 0,
       uploadedBy: 'sales-1',
       fileName: 'satguru.xlsx',
@@ -1046,6 +1053,7 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     sessionRepository.findOne.mockResolvedValue({
       id: 'sess-satguru-returning',
       organizationId: 'org-1',
+      status: ImportSessionStatus.READY_FOR_REVIEW,
       errorRows: 0,
       uploadedBy: 'sales-1',
       fileName: 'satguru-returning.xlsx',
@@ -1063,6 +1071,7 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     sessionRepository.findOne.mockResolvedValue({
       id: 'sess-new-sales-cust',
       organizationId: 'org-1',
+      status: ImportSessionStatus.READY_FOR_REVIEW,
       errorRows: 0,
       uploadedBy: 'sales-owner-1',
       fileName: 'new_client_budget.xlsx',
@@ -1130,6 +1139,7 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     sessionRepository.findOne.mockResolvedValue({
       id: 'sess-zero-guard',
       organizationId: 'org-1',
+      status: ImportSessionStatus.READY_FOR_REVIEW,
       errorRows: 0,
       uploadedBy: 'user-1',
       fileName: 'zero_guard.xlsx',
@@ -1225,6 +1235,7 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     sessionRepository.findOne.mockResolvedValue({
       id: 'sess-shifted-rev',
       organizationId: 'org-1',
+      status: ImportSessionStatus.READY_FOR_REVIEW,
       errorRows: 0,
       uploadedBy: 'user-1',
       fileName: 'shifted_revenue.xlsx',

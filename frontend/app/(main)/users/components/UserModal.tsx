@@ -30,6 +30,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { queryKeys } from '@/lib/query-keys';
 import { useUserRoles } from '@/hooks/use-users';
 import { useAuthStore } from '@/lib/stores/auth-store';
+import { canSelectAssignableRole } from '@/lib/authorization-policy';
 import { organizationsService } from '@/services/organizations.service';
 import { getStrongPasswordFormRules } from '@/lib/password-policy';
 import type { CreateUserResponse } from '@/types/user';
@@ -55,6 +56,7 @@ export default function UserModal() {
     })),
   );
   const isEditing = !!editingUser;
+  const currentActor = useAuthStore((s) => s.user);
   const isSuperAdmin = useAuthStore((s) => s.isPlatformSuperAdmin());
 
 
@@ -62,8 +64,8 @@ export default function UserModal() {
   const { data: rolesData } = useUserRoles('', {
     enabled: !isSuperAdmin && isUserModalOpen,
   });
-  const roles = (rolesData || []).filter(
-    (role) => isSuperAdmin || role.code !== 'SUPER_ADMIN',
+  const roles = (rolesData || []).filter((role) =>
+    canSelectAssignableRole(currentActor ?? { isSuperAdmin }, role.code),
   );
   const { data: organizations = [] } = useQuery({
     queryKey: queryKeys.organizations.list(),

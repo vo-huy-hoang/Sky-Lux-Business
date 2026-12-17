@@ -64,6 +64,7 @@ export function useSupplierMutations() {
 
   const invalidateSuppliers = () => {
     queryClient.invalidateQueries({ queryKey: queryKeys.suppliers.all });
+    queryClient.invalidateQueries({ queryKey: queryKeys.kpis.all });
   };
 
   const createMutation = useMutation({

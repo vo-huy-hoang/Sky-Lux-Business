@@ -737,6 +737,26 @@ describe('DashboardsService', () => {
         expect.stringContaining('latest.version_no DESC'),
         expect.any(Object),
       );
+      expect(mockRevQB.andWhere).toHaveBeenCalledWith(
+        expect.stringContaining('dossier.status IN (:...countableDossierStatuses)'),
+        expect.objectContaining({
+          countableDossierStatuses: [
+            DossierStatus.APPROVED,
+            DossierStatus.COMPLETED,
+            DossierStatus.LOCKED,
+          ],
+        }),
+      );
+      expect(mockCostQB.andWhere).toHaveBeenCalledWith(
+        expect.stringContaining('dossier.status IN (:...countableDossierStatuses)'),
+        expect.objectContaining({
+          countableDossierStatuses: [
+            DossierStatus.APPROVED,
+            DossierStatus.COMPLETED,
+            DossierStatus.LOCKED,
+          ],
+        }),
+      );
     });
   });
 

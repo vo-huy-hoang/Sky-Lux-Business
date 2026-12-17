@@ -388,8 +388,22 @@ describe('Ticket 02: Unified NUMERIC Parser & Tenant-Scoped Persistence Seam', (
         { id: 'dos-2', organizationId: 'org-beta', code: 'DOS-02', status: 'DRAFT' },
       ]);
       mockTaskRepo = new MockTypeOrmRepository([
-        { id: 'task-1', organizationId: 'org-alpha', title: 'Task Alpha', status: 'TODO' },
-        { id: 'task-2', organizationId: 'org-beta', title: 'Task Beta', status: 'TODO' },
+        {
+          id: 'task-1',
+          organizationId: 'org-alpha',
+          assignedTo: 'user-1',
+          createdBy: 'user-1',
+          title: 'Task Alpha',
+          status: 'TODO',
+        },
+        {
+          id: 'task-2',
+          organizationId: 'org-beta',
+          assignedTo: 'user-2',
+          createdBy: 'user-2',
+          title: 'Task Beta',
+          status: 'TODO',
+        },
       ]);
 
       const module: TestingModule = await Test.createTestingModule({
@@ -465,8 +479,18 @@ describe('Ticket 02: Unified NUMERIC Parser & Tenant-Scoped Persistence Seam', (
     });
 
     it('SuppliersService should block cross-tenant access via tenant persistence seam', async () => {
-      const userAlpha: any = { id: 'user-1', organizationId: 'org-alpha', roles: ['OPERATOR'] };
-      const userBeta: any = { id: 'user-2', organizationId: 'org-beta', roles: ['OPERATOR'] };
+      const userAlpha: any = {
+        id: 'user-1',
+        organizationId: 'org-alpha',
+        roles: ['OPERATOR'],
+        permissions: ['task.view'],
+      };
+      const userBeta: any = {
+        id: 'user-2',
+        organizationId: 'org-beta',
+        roles: ['OPERATOR'],
+        permissions: ['task.view'],
+      };
 
       await TenantContext.run({ organizationId: 'org-alpha' }, async () => {
         // Querying with userBeta while in org-alpha context throws ForbiddenException
@@ -495,8 +519,18 @@ describe('Ticket 02: Unified NUMERIC Parser & Tenant-Scoped Persistence Seam', (
     });
 
     it('TasksService should block cross-tenant access via tenant persistence seam', async () => {
-      const userAlpha: any = { id: 'user-1', organizationId: 'org-alpha', roles: ['OPERATOR'] };
-      const userBeta: any = { id: 'user-2', organizationId: 'org-beta', roles: ['OPERATOR'] };
+      const userAlpha: any = {
+        id: 'user-1',
+        organizationId: 'org-alpha',
+        roles: ['OPERATOR'],
+        permissions: ['task.view'],
+      };
+      const userBeta: any = {
+        id: 'user-2',
+        organizationId: 'org-beta',
+        roles: ['OPERATOR'],
+        permissions: ['task.view'],
+      };
 
       await TenantContext.run({ organizationId: 'org-alpha' }, async () => {
         await expect(

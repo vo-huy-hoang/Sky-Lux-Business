@@ -3,6 +3,7 @@ import {
   NotFoundException,
   ConflictException,
   BadRequestException,
+  ForbiddenException,
   Optional,
   Logger,
 } from '@nestjs/common';
@@ -22,10 +23,12 @@ import {
 } from '../audit-logs/audit-event.constants';
 import { RedisService } from '../../common/redis/redis.service';
 import { AuthSessionStore } from '../auth/auth-session.store';
+import { syncBaselinePermissionsForRole } from '../../database/bootstrap/baseline-role-permissions';
 import {
-  BASELINE_ROLE_PERMISSIONS,
-  syncBaselinePermissionsForRole,
-} from '../../database/bootstrap/baseline-role-permissions';
+  isProtectedBaselineRoleCode,
+  isReservedSystemRoleCode,
+  normalizeRoleCode,
+} from '../../common/constants/system-roles';
 
 @Injectable()
 export class RolesService {
@@ -52,22 +55,36 @@ export class RolesService {
     organizationId: string,
     actorUserId?: string,
   ): Promise<Role> {
+    const normalizedCode = normalizeRoleCode(createRoleDto.code);
+    if (isReservedSystemRoleCode(normalizedCode)) {
+      throw new BadRequestException(
+        `Mã vai trò "${normalizedCode}" thuộc vai trò hệ thống được bảo vệ và không thể tạo thủ công`,
+      );
+    }
+
     const existingRole = await this.roleRepository.findOne({
-      where: { organizationId, code: createRoleDto.code },
+      where: { organizationId, code: normalizedCode },
       withDeleted: true,
     });
 
     if (existingRole && !existingRole.deletedAt) {
       throw new ConflictException(
-        `Mã vai trò "${createRoleDto.code}" đã tồn tại trong tổ chức`,
+        `Mã vai trò "${normalizedCode}" đã tồn tại trong tổ chức`,
+      );
+    }
+
+    if (isProtectedBaselineRoleCode(normalizedCode)) {
+      throw new BadRequestException(
+        `Mã vai trò "${normalizedCode}" là vai trò chuẩn hệ thống và không thể tự tạo mới`,
       );
     }
 
     if (existingRole?.deletedAt) {
-      // Role codes remain unique across soft-deleted rows. Restore the prior role
-      // so canonical codes such as SALES can be reused without a DB constraint error.
+      // Role codes remain unique across soft-deleted rows. Restore prior custom
+      // non-system role so deleted custom codes can be reused safely.
       existingRole.name = createRoleDto.name;
       existingRole.description = createRoleDto.description;
+      existingRole.isSystem = false;
       const restoredRole = await this.roleRepository.recover(existingRole);
       const savedRole = await this.roleRepository.save(restoredRole);
       await this.ensureBaselinePermissionsForRole(savedRole);
@@ -84,6 +101,7 @@ export class RolesService {
 
     const role = this.roleRepository.create({
       ...createRoleDto,
+      code: normalizedCode,
       organizationId,
       isSystem: false,
     });
@@ -96,10 +114,11 @@ export class RolesService {
       // The unique constraint is the final guard against concurrent create requests.
       if (
         error?.code === '23505' &&
-        error?.constraint === 'uq_roles_org_code'
+        (error?.constraint === 'idx_roles_org_code_partial' ||
+          error?.constraint === 'uq_roles_org_code')
       ) {
         throw new ConflictException(
-          `Mã vai trò "${createRoleDto.code}" đã tồn tại trong tổ chức`,
+          `Mã vai trò "${normalizedCode}" đã tồn tại trong tổ chức`,
         );
       }
       throw error;
@@ -153,15 +172,32 @@ export class RolesService {
       );
     }
 
-    if (updateRoleDto.code && updateRoleDto.code !== role.code) {
-      const exists = await this.roleRepository.findOne({
-        where: { organizationId, code: updateRoleDto.code },
-      });
-      if (exists && exists.id !== id) {
-        throw new ConflictException(
-          `Mã vai trò "${updateRoleDto.code}" đã tồn tại trong tổ chức`,
+    if (updateRoleDto.code !== undefined) {
+      const normalizedNextCode = normalizeRoleCode(updateRoleDto.code);
+      if (isReservedSystemRoleCode(normalizedNextCode)) {
+        throw new BadRequestException(
+          `Không thể đổi mã sang vai trò hệ thống được bảo vệ "${normalizedNextCode}"`,
         );
       }
+      if (normalizedNextCode !== normalizeRoleCode(role.code)) {
+        if (
+          isProtectedBaselineRoleCode(normalizedNextCode) ||
+          isProtectedBaselineRoleCode(role.code)
+        ) {
+          throw new BadRequestException(
+            'Không thể đổi mã vai trò chuẩn mặc định của hệ thống',
+          );
+        }
+        const exists = await this.roleRepository.findOne({
+          where: { organizationId, code: normalizedNextCode },
+        });
+        if (exists && exists.id !== id) {
+          throw new ConflictException(
+            `Mã vai trò "${normalizedNextCode}" đã tồn tại trong tổ chức`,
+          );
+        }
+      }
+      updateRoleDto = { ...updateRoleDto, code: normalizedNextCode };
     }
 
     Object.assign(role, updateRoleDto);
@@ -251,36 +287,60 @@ export class RolesService {
       );
     }
 
+    if (actorUserId) {
+      const assignedInline = (role.users ?? []).some((u) => u.id === actorUserId);
+      const memberRows: { user_id: string }[] = !assignedInline
+        ? await this.dataSource.query(
+            `SELECT "user_id" FROM "user_roles" WHERE "role_id" = $1 AND "user_id" = $2 LIMIT 1`,
+            [role.id, actorUserId],
+          )
+        : [];
+      const assignedInDb = (memberRows || []).some(
+        (row) => row.user_id === actorUserId,
+      );
+      if (assignedInline || assignedInDb) {
+        throw new ForbiddenException(
+          'Không thể tự thay đổi hoặc mở rộng quyền hạn trên vai trò đang gán cho chính bạn',
+        );
+      }
+    }
+
     // Thực hiện trong Transaction để đảm bảo tính nhất quán
     const previousPermissionIds = (role.rolePermissions ?? [])
       .map((permission) => permission.permissionId)
       .sort();
-    await this.dataSource.transaction(async (transactionalEntityManager) => {
-      // 1. Xóa toàn bộ liên kết quyền cũ của vai trò này
-      await transactionalEntityManager.delete(RolePermission, {
-        roleId: role.id,
-      });
+    const affectedUserIds = await this.dataSource.transaction(
+      async (transactionalEntityManager) => {
+        // 1. Xóa toàn bộ liên kết quyền cũ của vai trò này
+        await transactionalEntityManager.delete(RolePermission, {
+          roleId: role.id,
+        });
 
-      // 2. Thêm mới danh sách quyền được tích chọn
-      if (
-        assignPermissionsDto.permissions &&
-        assignPermissionsDto.permissions.length > 0
-      ) {
-        const rolePermissions = assignPermissionsDto.permissions.map((p) =>
-          transactionalEntityManager.create(RolePermission, {
-            roleId: role.id,
-            permissionId: p.permissionId,
-            scope: p.scope || RoleScope.ALL,
-          }),
+        // 2. Thêm mới danh sách quyền được tích chọn
+        if (
+          assignPermissionsDto.permissions &&
+          assignPermissionsDto.permissions.length > 0
+        ) {
+          const rolePermissions = assignPermissionsDto.permissions.map((p) =>
+            transactionalEntityManager.create(RolePermission, {
+              roleId: role.id,
+              permissionId: p.permissionId,
+              scope: p.scope || RoleScope.ALL,
+            }),
+          );
+          await transactionalEntityManager.save(RolePermission, rolePermissions);
+        }
+
+        return this.authSessionStore.bumpAuthVersionForRole(
+          role.id,
+          transactionalEntityManager,
         );
-        await transactionalEntityManager.save(RolePermission, rolePermissions);
-      }
+      },
+    );
 
-      await this.authSessionStore.bumpAuthVersionForRole(
-        role.id,
-        transactionalEntityManager,
-      );
-    });
+    if (affectedUserIds.length > 0) {
+      await this.authSessionStore.invalidateCache(affectedUserIds);
+    }
 
     await this.auditLogsService.record({
       organizationId,

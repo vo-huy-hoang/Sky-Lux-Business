@@ -29,6 +29,17 @@ export type ImportStagingWarning =
   | {
       type: 'DUPLICATE_CHECK_UNAVAILABLE';
       message: string;
+    }
+  | {
+      type: 'CUSTOMER_IDENTITY_CONFLICT';
+      message: string;
+      matchedField?: 'phone' | 'email' | 'both';
+      conflictingCustomerIds?: string[];
+      conflictingCustomerNames?: string[];
+    }
+  | {
+      type: 'MISSING_CUSTOMER_CONTACT';
+      message: string;
     };
 
 export interface ImportedRevenueLine {

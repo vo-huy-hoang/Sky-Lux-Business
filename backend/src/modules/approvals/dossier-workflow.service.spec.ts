@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import {
   Brackets,
   DataSource,
@@ -16,6 +16,7 @@ import { Estimate } from '../estimates/entities/estimate.entity';
 import { ApprovalRequest } from './entities/approval-request.entity';
 import { DossierWorkflowService } from './dossier-workflow.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
+import { CustomerAccessPolicyService } from '../customers/customer-access-policy.service';
 import { createMockRepository } from '../../common/testing/typeorm-test-adapters';
 
 describe('DossierWorkflowService', () => {
@@ -53,6 +54,7 @@ describe('DossierWorkflowService', () => {
       findOne: jest.fn(),
       save: jest.fn(),
       createQueryBuilder: jest.fn(() => ({
+        select: jest.fn().mockReturnThis(),
         setLock: jest.fn().mockReturnThis(),
         leftJoinAndSelect: jest.fn().mockReturnThis(),
         where: jest.fn().mockReturnThis(),
@@ -114,6 +116,10 @@ describe('DossierWorkflowService', () => {
         u.roles?.some((r: string) => ['SUPER_ADMIN', 'CEO_ADMIN'].includes(r)),
       ),
     };
+    const kpisService = {
+      syncLiveKpisForSalesUser: jest.fn().mockResolvedValue(undefined),
+    };
+    const customerAccessPolicy = new CustomerAccessPolicyService();
     return {
       service: new DossierWorkflowService(
         dataSource,
@@ -121,14 +127,18 @@ describe('DossierWorkflowService', () => {
         dossierAccessPolicy as any,
         notificationsService as any,
         redisService as any,
+        kpisService as any,
+        customerAccessPolicy,
       ),
       dossierRepository,
       estimateRepository,
       approvalRepository,
       historyRepository,
+      manager,
       notificationsService,
       auditLogsService,
       redisService,
+      kpisService,
     };
   }
 
@@ -1316,6 +1326,138 @@ describe('DossierWorkflowService', () => {
       await expect(
         serviceWithoutPolicy.findOneApproval(salesA, 'appr-sales-a-unassigned'),
       ).rejects.toThrow(NotFoundException);
+    });
+
+    it('syncs live KPIs for both approval date and prior dossier.createdAt when approving a dossier (Bug Spec #3)', async () => {
+      const context = createService();
+      const createdAtNov = new Date('2026-11-25T08:00:00Z');
+      const submittedDossier = {
+        ...dossier,
+        status: DossierStatus.SUBMITTED,
+        createdAt: createdAtNov,
+      };
+      const submittedEstimate = {
+        ...estimate,
+        status: EstimateStatus.SUBMITTED,
+      };
+      const pendingApproval = {
+        id: 'approval-req-kpi-1',
+        dossierId: dossier.id,
+        estimateId: estimate.id,
+        organizationId: user.organizationId,
+        status: ApprovalStatus.PENDING,
+      };
+
+      context.dossierRepository.findOne.mockResolvedValue(submittedDossier);
+      context.dossierRepository.save.mockImplementation((val) => val);
+      context.estimateRepository.findOne.mockResolvedValue(submittedEstimate);
+      context.estimateRepository.save.mockImplementation((val) => val);
+      context.approvalRepository.findOne.mockResolvedValue(pendingApproval);
+      context.approvalRepository.save.mockImplementation((val) => val);
+
+      const operatorUser = {
+        ...user,
+        id: 'operator-assigned-id',
+        roles: ['OPERATOR'],
+        permissions: ['dossier.approve', 'dossier.view.all'],
+      };
+
+      await context.service.approve(operatorUser, dossier.id, {});
+
+      expect(context.kpisService.syncLiveKpisForSalesUser).toHaveBeenCalledWith(
+        user.organizationId,
+        submittedDossier.salesUserId,
+        [expect.any(Date), createdAtNov],
+      );
+    });
+
+    it('transitions COMPLETED dossier into EDITING when revising an approved estimate without leaving edits silently active (Ticket 03)', async () => {
+      const context = createService();
+      const completedDossier = {
+        ...dossier,
+        status: DossierStatus.COMPLETED,
+      };
+      const editedEstimate = {
+        ...estimate,
+        status: EstimateStatus.EDITING,
+      };
+      context.dossierRepository.save.mockImplementation((v) => v);
+      context.historyRepository.create.mockImplementation((v) => v);
+      context.historyRepository.save.mockImplementation((v) => v);
+
+      const res = await context.service.reviseApprovedEstimateInTx(
+        context.manager,
+        {
+          user,
+          dossier: completedDossier,
+          estimate: editedEstimate,
+          wasApproved: true,
+          targetEstimateStatus: EstimateStatus.EDITING,
+        },
+      );
+
+      expect(res.targetDossierStatus).toBe(DossierStatus.EDITING);
+      expect(completedDossier.status).toBe(DossierStatus.EDITING);
+      expect(context.dossierRepository.save).toHaveBeenCalled();
+    });
+
+    it('rejects SUBMIT when dto supplies a cross-tenant or unauthorized customerId, operatorUserId, businessLineId, or marketTypeId', async () => {
+      const context = createService();
+      const customerRepository = { findOne: jest.fn() };
+      const userRepository = { find: jest.fn() };
+      const businessLineRepository = { findOne: jest.fn() };
+      const marketTypeRepository = { findOne: jest.fn() };
+      (context.manager.getRepository as jest.Mock).mockImplementation((entity: any) => {
+        if (entity === Dossier) return context.dossierRepository;
+        if (entity === Estimate) return context.estimateRepository;
+        if (entity === ApprovalRequest) return context.approvalRepository;
+        if (entity?.name === 'Customer') return customerRepository;
+        if (entity?.name === 'User') return userRepository;
+        if (entity?.name === 'BusinessLine') return businessLineRepository;
+        if (entity?.name === 'MarketType') return marketTypeRepository;
+        return context.historyRepository;
+      });
+
+      context.dossierRepository.findOne.mockResolvedValue({ ...dossier });
+      context.estimateRepository.findOne.mockResolvedValue({ ...estimate });
+
+      // Cross-tenant customer -> not found in org
+      customerRepository.findOne.mockResolvedValueOnce(null);
+      await expect(
+        context.service.submit(user, dossier.id, { customerId: 'foreign-cust-1' }),
+      ).rejects.toThrow(BadRequestException);
+
+      // Private customer belonging to another Sales rep -> rejected by CustomerAccessPolicy
+      context.dossierRepository.findOne
+        .mockResolvedValueOnce({ ...dossier })
+        .mockResolvedValueOnce(null);
+      customerRepository.findOne.mockResolvedValueOnce({
+        id: 'other-sales-cust',
+        organizationId: user.organizationId,
+        assignedSalesId: 'other-sales-id',
+      });
+      await expect(
+        context.service.submit(user, dossier.id, { customerId: 'other-sales-cust' }),
+      ).rejects.toThrow(NotFoundException);
+      context.dossierRepository.findOne.mockResolvedValue({ ...dossier });
+
+      // Cross-tenant operatorUserId -> rejected
+      userRepository.find.mockResolvedValueOnce([]);
+      await expect(
+        context.service.submit(user, dossier.id, { operatorUserId: 'foreign-op-1' }),
+      ).rejects.toThrow(BadRequestException);
+
+      // Inactive / unknown businessLineId -> rejected
+      businessLineRepository.findOne.mockResolvedValueOnce(null);
+      await expect(
+        context.service.submit(user, dossier.id, { businessLineId: 'invalid-bl' }),
+      ).rejects.toThrow(BadRequestException);
+
+      // Inactive / unknown marketTypeId -> rejected
+      marketTypeRepository.findOne.mockResolvedValueOnce(null);
+      await expect(
+        context.service.submit(user, dossier.id, { marketTypeId: 'invalid-mt' }),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 });

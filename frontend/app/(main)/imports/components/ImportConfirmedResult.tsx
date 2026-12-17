@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useContext, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { QueryClientContext } from '@tanstack/react-query';
 import {
@@ -8,9 +8,7 @@ import {
   App,
   Button,
   Card,
-  Col,
   Result,
-  Row,
   Space,
   Table,
   Tag,
@@ -33,6 +31,7 @@ import {
   ImportSession,
 } from '@/types/import';
 import { workflowService } from '@/services/workflow.service';
+import { formatVND } from '@/lib/formatters';
 import { queryKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/lib/stores/auth-store';
 
@@ -53,6 +52,16 @@ export function ImportConfirmedResult({
   const queryClient = useContext(QueryClientContext);
   const { message: messageApi } = App.useApp();
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const copiedTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) {
+        clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
+  }, []);
   const [submittingIds, setSubmittingIds] = useState<Record<string, boolean>>({});
   const [submittedIds, setSubmittedIds] = useState<Record<string, boolean>>({});
 
@@ -126,13 +135,17 @@ export function ImportConfirmedResult({
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(code);
       }
-      setCopiedCode(code);
-      setTimeout(() => setCopiedCode(null), 2500);
     } catch {
       // Safe fallback if clipboard permission is denied
-      setCopiedCode(code);
-      setTimeout(() => setCopiedCode(null), 2500);
     }
+    setCopiedCode(code);
+    if (copiedTimerRef.current) {
+      clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = setTimeout(() => {
+      setCopiedCode(null);
+      copiedTimerRef.current = null;
+    }, 2500);
   };
 
   const createdDossiers: CreatedDossierMetadata[] =
@@ -140,16 +153,12 @@ export function ImportConfirmedResult({
   const importedCount =
     confirmedResult?.importedRowsCount ?? session?.validRows ?? 0;
 
-  const formatCurrency = (amount?: number) => {
-    return `${(amount || 0).toLocaleString('vi-VN')} ₫`;
-  };
-
   const columns = [
     {
       title: 'Mã hồ sơ',
       dataIndex: 'code',
       key: 'code',
-      render: (code: string, record: CreatedDossierMetadata) => (
+      render: (code: string, _record: CreatedDossierMetadata) => (
         <Space orientation="horizontal" size="small">
           <Text strong className="font-mono text-slate-800">
             {code}
@@ -193,7 +202,7 @@ export function ImportConfirmedResult({
       key: 'totalRevenue',
       render: (rev?: number) => (
         <Text strong className="text-emerald-600 font-mono tabular-nums">
-          {formatCurrency(rev)}
+          {formatVND(rev)}
         </Text>
       ),
     },
@@ -202,7 +211,7 @@ export function ImportConfirmedResult({
       dataIndex: 'totalCost',
       key: 'totalCost',
       render: (cost?: number) => (
-        <Text type="secondary" className="font-mono tabular-nums">{formatCurrency(cost)}</Text>
+        <Text type="secondary" className="font-mono tabular-nums">{formatVND(cost)}</Text>
       ),
     },
     {
@@ -325,14 +334,14 @@ export function ImportConfirmedResult({
               <div className="text-right">
                 <div className="text-xs text-[var(--color-text-muted)]">Doanh thu dự kiến</div>
                 <div className="text-base font-bold text-emerald-600 font-mono tabular-nums">
-                  {formatCurrency(singleDossier.totalRevenue)}
+                  {formatVND(singleDossier.totalRevenue)}
                 </div>
               </div>
               <div className="h-8 w-px bg-[var(--color-border)]" />
               <div className="text-right">
                 <div className="text-xs text-[var(--color-text-muted)]">Chi phí ước tính</div>
                 <div className="text-base font-bold text-[var(--color-text)] font-mono tabular-nums">
-                  {formatCurrency(singleDossier.totalCost)}
+                  {formatVND(singleDossier.totalCost)}
                 </div>
               </div>
             </div>

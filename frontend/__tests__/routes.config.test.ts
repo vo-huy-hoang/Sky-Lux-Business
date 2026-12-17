@@ -1,25 +1,3 @@
-import React from 'react';
-
-jest.mock('@ant-design/icons', () => ({
-  DashboardOutlined: () => null,
-  FolderOpenOutlined: () => null,
-  UsergroupAddOutlined: () => null,
-  FileExcelOutlined: () => null,
-  CheckSquareOutlined: () => null,
-  UserOutlined: () => null,
-  MessageOutlined: () => null,
-  CustomerServiceOutlined: () => null,
-  ShopOutlined: () => null,
-  UserSwitchOutlined: () => null,
-  TeamOutlined: () => null,
-  AuditOutlined: () => null,
-  BarChartOutlined: () => null,
-  RiseOutlined: () => null,
-  SettingOutlined: () => null,
-  FileTextOutlined: () => null,
-  HistoryOutlined: () => null,
-}));
-
 import {
   getAccessibleRoutes,
   getRouteMeta,
@@ -171,6 +149,15 @@ describe('routes.config - Permission-Driven Dynamic Navigation', () => {
     // Backward compatibility check with legacy /main
     const legacyMeta = getRouteMeta('/main/dossiers', operatorCtx);
     expect(legacyMeta.title).toBe('Hồ sơ chờ xử lý');
+
+    // Matches shared getRouteMetaPolicy prefix resolution including /organizations/new & /dossiers/[id]
+    const orgNewMeta = getRouteMeta('/organizations/new', { isSuperAdmin: true });
+    expect(orgNewMeta.title).toBe('Tạo doanh nghiệp mới');
+    expect(orgNewMeta.icon).toBeDefined();
+
+    const dossierDetailMeta = getRouteMeta('/dossiers/abc-123', operatorCtx);
+    expect(dossierDetailMeta.title).toBe('Chi tiết hồ sơ');
+    expect(dossierDetailMeta.icon).toBeUndefined();
   });
 
   it('isPathAccessible: allows /dossiers/[id] for OPERATOR, SALES, CEO/Admin and denies unauthorized roles', () => {
@@ -302,5 +289,34 @@ describe('routes.config - Permission-Driven Dynamic Navigation', () => {
     expect(isPathAccessible('/revenue', ceoCtx)).toBe(true);
     expect(isPathAccessible('/kpi', ceoCtx)).toBe(true);
     expect(isPathAccessible('/reports', ceoCtx)).toBe(true);
+  });
+
+  it('SALES: includes /kpi as "KPI cá nhân" and keeps /tasks as "Công việc của tôi"', () => {
+    const salesCtx: UserContext = {
+      roles: ['SALES'],
+      permissions: ['task.manage', 'kpi.view'],
+      isOperator: false,
+      isSales: true,
+      isCeoAdmin: false,
+      isSuperAdmin: false,
+    };
+
+    const routes = getAccessibleRoutes(salesCtx);
+    const paths = routes.map((r) => r.path);
+    const taskRoute = routes.find((r) => r.path === '/tasks');
+    const kpiRoute = routes.find((r) => r.path === '/kpi');
+
+    expect(paths).toContain('/kpi');
+    expect(isPathAccessible('/kpi', salesCtx)).toBe(true);
+    expect(typeof taskRoute?.label === 'function' ? taskRoute.label(salesCtx) : taskRoute?.label).toBe(
+      'Công việc của tôi',
+    );
+    expect(typeof kpiRoute?.label === 'function' ? kpiRoute.label(salesCtx) : kpiRoute?.label).toBe(
+      'KPI cá nhân',
+    );
+    expect(getActiveMenuKey('/kpi', salesCtx)).toBe('/kpi');
+    expect(getActiveMenuKey('/kpi', { roles: ['CEO_ADMIN'], isCeoAdmin: true, permissions: ['*'] })).toBe(
+      '/reports',
+    );
   });
 });

@@ -67,15 +67,48 @@ describe('PermissionsGuard (Config-driven Admin Roles & Permission Checks)', () 
     expect(() => guard.canActivate(context)).toThrow(UnauthorizedException);
   });
 
-  it('allows SUPER_ADMIN bypass based on config-driven app.adminRoles', () => {
+  it('allows authentic system SUPER_ADMIN bypass based on config-driven app.adminRoles', () => {
     reflector.getAllAndOverride.mockImplementation((key: string) => {
       if (key === IS_PUBLIC_KEY) return false;
       if (key === PERMISSIONS_KEY) return ['system.root.manage'];
       return undefined;
     });
 
-    const context = createMockContext({ id: 'u1', roles: ['SUPER_ADMIN'], permissions: [] });
+    const context = createMockContext({
+      id: 'u1',
+      roles: ['SUPER_ADMIN'],
+      isSystem: true,
+      permissions: [],
+    });
     expect(guard.canActivate(context)).toBe(true);
+  });
+
+  it('rejects non-system SUPER_ADMIN bypass when isSystem is not true', () => {
+    reflector.getAllAndOverride.mockImplementation((key: string) => {
+      if (key === IS_PUBLIC_KEY) return false;
+      if (key === PERMISSIONS_KEY) return ['system.root.manage'];
+      return undefined;
+    });
+
+    expect(() =>
+      guard.canActivate(
+        createMockContext({
+          id: 'u-spoof-1',
+          roles: ['SUPER_ADMIN'],
+          isSystem: false,
+          permissions: [],
+        }),
+      ),
+    ).toThrow(ForbiddenException);
+    expect(() =>
+      guard.canActivate(
+        createMockContext({
+          id: 'u-spoof-2',
+          roles: ['SUPER_ADMIN'],
+          permissions: [],
+        }),
+      ),
+    ).toThrow(ForbiddenException);
   });
 
   it('allows CEO_ADMIN bypass based on config-driven app.adminRoles', () => {

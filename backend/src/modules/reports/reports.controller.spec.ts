@@ -123,6 +123,45 @@ describe('ReportsController', () => {
       'Content-Type',
       'text/csv; charset=utf-8',
     );
+    expect(response.setHeader).toHaveBeenCalledWith(
+      'Content-Disposition',
+      'attachment; filename="report.csv"',
+    );
+    expect(response.setHeader).toHaveBeenCalledWith('X-Report-Row-Count', '1');
     expect(response.send).toHaveBeenCalledWith(buffer);
+  });
+
+  it('sanitizes quotes, semicolons, CR and LF in exported Content-Disposition header', async () => {
+    service.exportReport.mockResolvedValue({
+      buffer: Buffer.from('csv'),
+      contentType: 'text/csv; charset=utf-8',
+      filename: 'report"; filename="evil.exe\r\nX-Evil: 1.csv',
+      rowCount: 1,
+    });
+    const response = {
+      setHeader: jest.fn(),
+      status: jest.fn().mockReturnThis(),
+      send: jest.fn(),
+    };
+
+    await controller.export(
+      'org-id',
+      'user-id',
+      'department-id',
+      ['ACCOUNTANT'],
+      ['report.export'],
+      { reportType: 'revenue', format: 'CSV' },
+      response as never,
+    );
+
+    const dispositionCall = response.setHeader.mock.calls.find(
+      ([name]) => name === 'Content-Disposition',
+    );
+    expect(dispositionCall).toBeDefined();
+    const headerValue = String(dispositionCall![1]);
+    expect(headerValue.startsWith('attachment; filename="')).toBe(true);
+    expect(headerValue).not.toMatch(/[\r\n]/);
+    const innerFilename = headerValue.slice('attachment; filename="'.length, -1);
+    expect(innerFilename).not.toMatch(/["\r\n;]/);
   });
 });

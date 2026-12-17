@@ -1,16 +1,17 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { ApprovalsService } from './approvals.service';
 import { ApprovalsController } from './approvals.controller';
 import { ApprovalRequest } from './entities/approval-request.entity';
 import { WorkflowHistory } from './entities/workflow-history.entity';
 import { DossierChangeRequest } from './entities/dossier-change-request.entity';
 import { Dossier } from '../dossiers/entities/dossier.entity';
 import { Estimate } from '../estimates/entities/estimate.entity';
-import { DossierWorkflowService, DossierLifecycleService } from './dossier-workflow.service';
+import { DossierWorkflowService } from './dossier-workflow.service';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { AuditLogsModule } from '../audit-logs/audit-logs.module';
 import { DossierAccessModule } from '../dossiers/dossier-access.module';
+import { CustomersModule } from '../customers/customers.module';
+import { KpisModule } from '../kpis/kpis.module';
 
 @Module({
   imports: [
@@ -22,12 +23,13 @@ import { DossierAccessModule } from '../dossiers/dossier-access.module';
       Estimate,
     ]),
     DossierAccessModule,
+    CustomersModule,
     NotificationsModule,
     AuditLogsModule,
+    KpisModule,
   ],
   controllers: [ApprovalsController],
   providers: [
-    ApprovalsService,
     DossierWorkflowService,
     {
       provide: 'DossierLifecycleService',
@@ -35,7 +37,6 @@ import { DossierAccessModule } from '../dossiers/dossier-access.module';
     },
   ],
   exports: [
-    ApprovalsService,
     DossierWorkflowService,
     'DossierLifecycleService',
     TypeOrmModule,

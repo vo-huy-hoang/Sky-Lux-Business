@@ -11,6 +11,7 @@ import { Organization } from '../../organizations/entities/organization.entity';
 import { Dossier } from '../../dossiers/entities/dossier.entity';
 import { User } from '../../users/entities/user.entity';
 import { TaskChecklistItem } from './task-checklist-item.entity';
+import { KpiTarget } from '../../kpis/entities/kpi-target.entity';
 import { TaskStatus, PriorityLevel } from '../../../common/enums';
 
 @Entity('tasks')
@@ -26,6 +27,9 @@ export class Task extends BaseEntity {
 
   @Column({ name: 'dossier_id', type: 'uuid', nullable: true })
   dossierId?: string;
+
+  @Column({ name: 'kpi_target_id', type: 'uuid', nullable: true })
+  kpiTargetId?: string | null;
 
   @Column({ type: 'varchar', length: 255 })
   title: string;
@@ -65,6 +69,9 @@ export class Task extends BaseEntity {
   @Column({ name: 'completed_at', type: 'timestamptz', nullable: true })
   completedAt?: Date;
 
+  @Column({ name: 'completion_note', type: 'text', nullable: true })
+  completionNote?: string | null;
+
   @ManyToOne(() => Organization, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'organization_id' })
   organization: Organization;
@@ -72,6 +79,10 @@ export class Task extends BaseEntity {
   @ManyToOne(() => Dossier, { onDelete: 'SET NULL', nullable: true })
   @JoinColumn({ name: 'dossier_id' })
   dossier?: Dossier;
+
+  @ManyToOne(() => KpiTarget, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'kpi_target_id' })
+  kpiTarget?: KpiTarget;
 
   @ManyToOne(() => User, { onDelete: 'SET NULL', nullable: true })
   @JoinColumn({ name: 'created_by' })

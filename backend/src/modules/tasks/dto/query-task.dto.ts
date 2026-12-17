@@ -20,6 +20,13 @@ export class QueryTaskDto extends PaginationQueryDto {
   dossierId?: string;
 
   @ApiPropertyOptional({
+    description: 'Lọc theo ID chỉ tiêu KPI liên kết',
+  })
+  @IsUUID('all', { message: 'ID chỉ tiêu KPI phải là UUID hợp lệ' })
+  @IsOptional()
+  kpiTargetId?: string;
+
+  @ApiPropertyOptional({
     description: 'Lọc theo ID người được giao việc',
   })
   @IsUUID('all', { message: 'ID người được giao việc phải là UUID hợp lệ' })

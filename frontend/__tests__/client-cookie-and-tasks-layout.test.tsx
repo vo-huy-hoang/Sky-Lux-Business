@@ -43,6 +43,9 @@ jest.mock('@/hooks/use-tasks', () => ({
   useCreateTask: () => ({ mutateAsync: jest.fn(), isPending: false }),
   useUpdateChecklistItem: () => ({ mutate: jest.fn(), isPending: false }),
   useDeleteTask: () => ({ mutate: jest.fn(), isPending: false }),
+  useUploadTaskAttachments: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useDeleteTaskAttachment: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useDownloadTaskAttachment: () => ({ mutateAsync: jest.fn(), isPending: false }),
 }));
 
 jest.mock('@/lib/stores/auth-store', () => ({

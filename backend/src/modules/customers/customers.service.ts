@@ -6,7 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsRelations, Repository } from 'typeorm';
+import { DataSource, FindOptionsRelations, Repository } from 'typeorm';
 import { Customer } from './entities/customer.entity';
 import { CustomerContact } from './entities/customer-contact.entity';
 import { Dossier } from '../dossiers/entities/dossier.entity';
@@ -73,6 +73,8 @@ export class CustomersService {
     private readonly dossierAccessPolicy?: DossierAccessPolicyService,
     @Optional()
     private readonly customerAccessPolicy?: CustomerAccessPolicyService,
+    @Optional()
+    private readonly dataSource?: DataSource,
   ) {
     this.customerRepository = createTenantScopedRepository(customerRepository);
     this.contactRepository = createTenantScopedRepository(contactRepository);
@@ -410,53 +412,80 @@ export class CustomersService {
       customerData.assignedSalesId,
     );
 
-    // Check if code is updated and is unique
-    if (code && code !== customer.code) {
-      const existingCustomer = await this.customerRepository.findOne({
-        where: { code, organizationId },
-      });
-      if (existingCustomer) {
-        throw new ConflictException(
-          `Mã khách hàng "${code}" đã tồn tại trong doanh nghiệp của bạn`,
-        );
-      }
-      customer.code = code;
-    }
-
-    // Sync nested contacts
+    // Pre-validate nested contact IDs BEFORE removing or modifying any rows
+    let contactsToDelete: CustomerContact[] = [];
+    let updatedContacts: CustomerContact[] | undefined;
     if (contacts !== undefined) {
       const existingContacts = customer.contacts || [];
-      const incomingIds = contacts.map((c) => c.id).filter(Boolean);
-
-      // 1. Remove deleted contacts
-      const contactsToDelete = existingContacts.filter(
-        (c) => !incomingIds.includes(c.id),
+      const existingContactMap = new Map(
+        existingContacts.map((c) => [c.id, c]),
       );
-      if (contactsToDelete.length > 0) {
-        await this.contactRepository.remove(contactsToDelete);
+
+      for (const incoming of contacts) {
+        if (incoming.id && !existingContactMap.has(incoming.id)) {
+          throw new BadRequestException(
+            `Liên hệ với ID "${incoming.id}" không tồn tại hoặc không thuộc khách hàng này`,
+          );
+        }
       }
 
-      // 2. Upsert contacts
-      const updatedContacts = contacts.map((incoming) => {
-        const existing = existingContacts.find((c) => c.id === incoming.id);
-        if (existing) {
+      const incomingIds = contacts.map((c) => c.id).filter(Boolean);
+      contactsToDelete = existingContacts.filter(
+        (c) => !incomingIds.includes(c.id),
+      );
+      updatedContacts = contacts.map((incoming) => {
+        if (incoming.id) {
+          const existing = existingContactMap.get(incoming.id)!;
           return Object.assign(existing, incoming);
-        } else {
-          const newContact = this.contactRepository.create({
-            ...incoming,
-            organizationId,
-            customerId: id,
-          });
-          return newContact;
         }
+        const { id: _ignoredContactId, ...incomingData } = incoming;
+        return this.contactRepository.create({
+          ...incomingData,
+          organizationId,
+          customerId: id,
+        });
       });
-
-      customer.contacts = updatedContacts;
     }
 
-    Object.assign(customer, customerData);
+    const executeUpdate = async (
+      customerRepo: Repository<Customer>,
+      contactRepo: Repository<CustomerContact>,
+    ): Promise<Customer> => {
+      if (code && code !== customer.code) {
+        const existingCustomer = await customerRepo.findOne({
+          where: { code, organizationId },
+        });
+        if (existingCustomer) {
+          throw new ConflictException(
+            `Mã khách hàng "${code}" đã tồn tại trong doanh nghiệp của bạn`,
+          );
+        }
+        customer.code = code;
+      }
 
-    const updatedCustomer = await this.customerRepository.save(customer);
+      if (contactsToDelete.length > 0) {
+        await contactRepo.remove(contactsToDelete);
+      }
+
+      if (updatedContacts !== undefined) {
+        customer.contacts = updatedContacts;
+      }
+
+      Object.assign(customer, customerData);
+      return customerRepo.save(customer);
+    };
+
+    const updatedCustomer =
+      typeof this.dataSource?.transaction === 'function'
+        ? await this.dataSource.transaction((manager) =>
+            executeUpdate(
+              createTenantScopedRepository(manager.getRepository(Customer)),
+              createTenantScopedRepository(
+                manager.getRepository(CustomerContact),
+              ),
+            ),
+          )
+        : await executeUpdate(this.customerRepository, this.contactRepository);
     if (actorUserId) {
       const afterData = this.auditSnapshot(updatedCustomer);
       await this.auditLogsService.record({

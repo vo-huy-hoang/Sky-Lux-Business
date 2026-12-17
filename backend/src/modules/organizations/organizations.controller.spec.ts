@@ -132,6 +132,7 @@ describe('OrganizationsController', () => {
       organizationId: string;
       roles: string[];
       permissions: string[];
+      isSystem?: boolean;
     }): Promise<INestApplication> => {
       const moduleRef: TestingModule = await Test.createTestingModule({
         controllers: [OrganizationsController],
@@ -189,11 +190,34 @@ describe('OrganizationsController', () => {
       },
     );
 
-    it('rejects direct controller.create call from non-SUPER_ADMIN with ForbiddenException', () => {
+    it('rejects direct controller.create call from non-SUPER_ADMIN or unverified SUPER_ADMIN with ForbiddenException', () => {
       expect(() =>
         (controller.create as any)(createPayload, ['CEO_ADMIN']),
       ).toThrow(ForbiddenException);
+      expect(() =>
+        (controller.create as any)(createPayload, ['SUPER_ADMIN'], false),
+      ).toThrow(ForbiddenException);
       expect(mockOrganizationsService.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects spoofed SUPER_ADMIN (isSystem=false) on POST /organization with 403 Forbidden', async () => {
+      const app = await createTestAppWithUser({
+        id: 'spoofed-super-1',
+        organizationId: 'org-uuid',
+        roles: ['SUPER_ADMIN'],
+        isSystem: false,
+        permissions: ['*'],
+      });
+
+      try {
+        await request(app.getHttpServer())
+          .post('/organization')
+          .send(createPayload)
+          .expect(403);
+        expect(mockOrganizationsService.create).not.toHaveBeenCalled();
+      } finally {
+        await app.close();
+      }
     });
 
     it('allows SUPER_ADMIN to POST /organization and creates the organization', async () => {
@@ -206,6 +230,7 @@ describe('OrganizationsController', () => {
         id: 'super-admin-1',
         organizationId: 'org-uuid',
         roles: ['SUPER_ADMIN'],
+        isSystem: true,
         permissions: ['*'],
       });
 
@@ -224,6 +249,53 @@ describe('OrganizationsController', () => {
         expect(mockOrganizationsService.create).toHaveBeenCalledWith(
           createPayload,
         );
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('blocks non-admin user from PATCH /organization and PUT /organization/settings/:key even with organization.manage permission', async () => {
+      const app = await createTestAppWithUser({
+        id: 'sales-1',
+        organizationId: 'org-uuid',
+        roles: ['SALES'],
+        permissions: ['organization.manage'],
+      });
+
+      try {
+        await request(app.getHttpServer())
+          .patch('/organization')
+          .send({ name: 'Hijacked Corp' })
+          .expect(403);
+        await request(app.getHttpServer())
+          .put('/organization/settings/vat_rate')
+          .send({ value: '0' })
+          .expect(403);
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('allows CEO_ADMIN to update organization profile and settings', async () => {
+      mockOrganizationsService.updateProfile.mockResolvedValue({ id: 'org-uuid', name: 'SkyLux' });
+      mockOrganizationsService.updateSetting.mockResolvedValue({ key: 'vat_rate', value: '8' });
+
+      const app = await createTestAppWithUser({
+        id: 'ceo-1',
+        organizationId: 'org-uuid',
+        roles: ['CEO_ADMIN'],
+        permissions: ['*'],
+      });
+
+      try {
+        await request(app.getHttpServer())
+          .patch('/organization')
+          .send({ name: 'SkyLux' })
+          .expect(200);
+        await request(app.getHttpServer())
+          .put('/organization/settings/vat_rate')
+          .send({ value: '8' })
+          .expect(200);
       } finally {
         await app.close();
       }

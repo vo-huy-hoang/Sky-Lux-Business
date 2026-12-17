@@ -1,4 +1,8 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { TenantContext } from '../../common/tenant/tenant-context';
@@ -6,6 +10,8 @@ import { Estimate } from '../estimates/entities/estimate.entity';
 import { EstimateRevenueLine } from '../estimates/entities/estimate-revenue-line.entity';
 import { EstimateCostLine } from '../estimates/entities/estimate-cost-line.entity';
 import { DossierStatus, EstimateStatus } from '../../common/enums';
+import { applyDossierScopeFilters } from '../kpis/kpi-scoped-filter.helper';
+import { KpiScopeFilters } from '../kpis/types/kpi-scope-filters';
 import {
   ValuationLineInput,
   toFiniteNumber,
@@ -20,6 +26,7 @@ import {
   VALUED_COST_NET_SQL,
   VALUED_REVENUE_NET_SQL,
   WORKBOOK_GROSS_SQL,
+  applyCountablePostApprovalDossierFilter,
   zonedMonthKeySql,
 } from './financial-read-model.sql';
 
@@ -38,6 +45,7 @@ export interface ApprovedEstimateQueryParams {
   startUtc?: Date;
   endUtc?: Date;
   allTime?: boolean;
+  filters?: KpiScopeFilters | null;
 }
 
 export interface MonthlyFinancialTrendParams {
@@ -120,7 +128,8 @@ const DEFAULT_COUNTABLE_SUPPLIER_STATUSES: DossierStatus[] = [
 
 function toEpochMs(value?: Date | string | null): number {
   if (!value) return -Infinity;
-  const ms = value instanceof Date ? value.getTime() : new Date(value).getTime();
+  const ms =
+    value instanceof Date ? value.getTime() : new Date(value).getTime();
   return Number.isFinite(ms) ? ms : -Infinity;
 }
 
@@ -175,7 +184,7 @@ export class FinancialReadModelService {
     params: ApprovedEstimateQueryParams,
   ): Promise<string[]> {
     const organizationId = this.resolveTenantOrgId(params.organizationId);
-    const { salesUserId, startUtc, endUtc, allTime } = params;
+    const { salesUserId, startUtc, endUtc, allTime, filters } = params;
 
     const qb = this.estimateRepository
       .createQueryBuilder('estimate')
@@ -190,10 +199,13 @@ export class FinancialReadModelService {
         organizationId,
         approvedEstimateStatus: EstimateStatus.APPROVED,
       });
+    applyCountablePostApprovalDossierFilter(qb, 'dossier');
 
     if (salesUserId) {
       qb.andWhere('dossier.salesUserId = :salesUserId', { salesUserId });
     }
+
+    applyDossierScopeFilters(qb, 'dossier', filters);
 
     if (!allTime && startUtc && endUtc) {
       qb.andWhere('estimate.approvedAt BETWEEN :startUtc AND :endUtc', {
@@ -229,7 +241,10 @@ export class FinancialReadModelService {
     const [revRow, costRow] = await Promise.all([
       this.revenueLineRepository
         .createQueryBuilder('line')
-        .select(`COALESCE(SUM(${WORKBOOK_GROSS_SQL('line')}), 0)`, 'revenueGross')
+        .select(
+          `COALESCE(SUM(${WORKBOOK_GROSS_SQL('line')}), 0)`,
+          'revenueGross',
+        )
         .addSelect(
           `COALESCE(SUM(${VALUED_REVENUE_NET_SQL('line')}), 0)`,
           'revenueNet',
@@ -303,7 +318,10 @@ export class FinancialReadModelService {
       this.costLineRepository
         .createQueryBuilder('line')
         .select('line.estimateId', 'estimateId')
-        .addSelect(`COALESCE(SUM(${WORKBOOK_GROSS_SQL('line')}), 0)`, 'costGross')
+        .addSelect(
+          `COALESCE(SUM(${WORKBOOK_GROSS_SQL('line')}), 0)`,
+          'costGross',
+        )
         .addSelect(
           `COALESCE(SUM(${VALUED_COST_NET_SQL('line')}), 0)`,
           'costNet',
@@ -394,6 +412,7 @@ export class FinancialReadModelService {
         approvedEstimateStatus: EstimateStatus.APPROVED,
       })
       .groupBy(monthExpr);
+    applyCountablePostApprovalDossierFilter(revQb, 'dossier');
 
     const costQb = this.costLineRepository
       .createQueryBuilder('line')
@@ -411,6 +430,7 @@ export class FinancialReadModelService {
         approvedEstimateStatus: EstimateStatus.APPROVED,
       })
       .groupBy(monthExpr);
+    applyCountablePostApprovalDossierFilter(costQb, 'dossier');
 
     if (!allTime && startUtc && endUtc) {
       revQb.andWhere('estimate.approvedAt BETWEEN :startUtc AND :endUtc', {
@@ -465,21 +485,13 @@ export class FinancialReadModelService {
     params: TopCustomerRevenueParams,
   ): Promise<TopCustomerRevenueItem[]> {
     const organizationId = this.resolveTenantOrgId(params.organizationId);
-    const {
-      startUtc,
-      endUtc,
-      allTime = false,
-      limit = 5,
-    } = params;
+    const { startUtc, endUtc, allTime = false, limit = 5 } = params;
 
     const qb = this.revenueLineRepository
       .createQueryBuilder('line')
       .select('customer.id', 'customerId')
       .addSelect('customer.displayName', 'customerName')
-      .addSelect(
-        `COALESCE(SUM(${VALUED_REVENUE_NET_SQL('line')}), 0)`,
-        'spend',
-      )
+      .addSelect(`COALESCE(SUM(${VALUED_REVENUE_NET_SQL('line')}), 0)`, 'spend')
       .innerJoin('line.estimate', 'estimate')
       .innerJoin('estimate.dossier', 'dossier')
       .innerJoin('dossier.customer', 'customer')
@@ -493,6 +505,7 @@ export class FinancialReadModelService {
         organizationId,
         approvedEstimateStatus: EstimateStatus.APPROVED,
       });
+    applyCountablePostApprovalDossierFilter(qb, 'dossier');
 
     if (!allTime && startUtc && endUtc) {
       qb.andWhere('estimate.approvedAt BETWEEN :startUtc AND :endUtc', {
@@ -554,7 +567,9 @@ export class FinancialReadModelService {
       organizationId,
       approvedEstimateStatus: EstimateStatus.APPROVED,
       countableStatuses,
-      ...(applyPeriodFilter ? { lockedStart: startUtc, lockedEnd: endUtc } : {}),
+      ...(applyPeriodFilter
+        ? { lockedStart: startUtc, lockedEnd: endUtc }
+        : {}),
     };
 
     const topQb = this.costLineRepository
@@ -732,7 +747,10 @@ export class FinancialReadModelService {
       .getRawMany();
 
     for (const row of rows) {
-      totals.set(row.supplierId, Math.round(toFiniteNumber(row.totalAmount, 0)));
+      totals.set(
+        row.supplierId,
+        Math.round(toFiniteNumber(row.totalAmount, 0)),
+      );
     }
 
     return totals;
@@ -747,45 +765,51 @@ export class FinancialReadModelService {
   ): Promise<Map<string, SalesFinancialStats>> {
     organizationId = this.resolveTenantOrgId(organizationId);
     const [revRows, costRows] = await Promise.all([
-      this.revenueLineRepository
-        .createQueryBuilder('line')
-        .innerJoin('line.estimate', 'estimate')
-        .innerJoin('estimate.dossier', 'dossier')
-        .select('dossier.salesUserId', 'salesUserId')
-        .addSelect(
-          `COALESCE(SUM(${VALUED_REVENUE_NET_SQL('line')}), 0)`,
-          'totalRevenue',
-        )
-        .where('dossier.organizationId = :organizationId', { organizationId })
-        .andWhere('line.organizationId = :organizationId', { organizationId })
-        .andWhere('estimate.status = :approvedEstimateStatus', {
-          approvedEstimateStatus: EstimateStatus.APPROVED,
-        })
-        .andWhere(`estimate.id = ${LATEST_APPROVED_ESTIMATE_SUBQUERY}`, {
-          organizationId,
-          approvedEstimateStatus: EstimateStatus.APPROVED,
-        })
+      applyCountablePostApprovalDossierFilter(
+        this.revenueLineRepository
+          .createQueryBuilder('line')
+          .innerJoin('line.estimate', 'estimate')
+          .innerJoin('estimate.dossier', 'dossier')
+          .select('dossier.salesUserId', 'salesUserId')
+          .addSelect(
+            `COALESCE(SUM(${VALUED_REVENUE_NET_SQL('line')}), 0)`,
+            'totalRevenue',
+          )
+          .where('dossier.organizationId = :organizationId', { organizationId })
+          .andWhere('line.organizationId = :organizationId', { organizationId })
+          .andWhere('estimate.status = :approvedEstimateStatus', {
+            approvedEstimateStatus: EstimateStatus.APPROVED,
+          })
+          .andWhere(`estimate.id = ${LATEST_APPROVED_ESTIMATE_SUBQUERY}`, {
+            organizationId,
+            approvedEstimateStatus: EstimateStatus.APPROVED,
+          }),
+        'dossier',
+      )
         .andWhere('dossier.salesUserId IS NOT NULL')
         .groupBy('dossier.salesUserId')
         .getRawMany(),
-      this.costLineRepository
-        .createQueryBuilder('line')
-        .innerJoin('line.estimate', 'estimate')
-        .innerJoin('estimate.dossier', 'dossier')
-        .select('dossier.salesUserId', 'salesUserId')
-        .addSelect(
-          `COALESCE(SUM(${VALUED_COST_NET_SQL('line')}), 0)`,
-          'totalCost',
-        )
-        .where('dossier.organizationId = :organizationId', { organizationId })
-        .andWhere('line.organizationId = :organizationId', { organizationId })
-        .andWhere('estimate.status = :approvedEstimateStatus', {
-          approvedEstimateStatus: EstimateStatus.APPROVED,
-        })
-        .andWhere(`estimate.id = ${LATEST_APPROVED_ESTIMATE_SUBQUERY}`, {
-          organizationId,
-          approvedEstimateStatus: EstimateStatus.APPROVED,
-        })
+      applyCountablePostApprovalDossierFilter(
+        this.costLineRepository
+          .createQueryBuilder('line')
+          .innerJoin('line.estimate', 'estimate')
+          .innerJoin('estimate.dossier', 'dossier')
+          .select('dossier.salesUserId', 'salesUserId')
+          .addSelect(
+            `COALESCE(SUM(${VALUED_COST_NET_SQL('line')}), 0)`,
+            'totalCost',
+          )
+          .where('dossier.organizationId = :organizationId', { organizationId })
+          .andWhere('line.organizationId = :organizationId', { organizationId })
+          .andWhere('estimate.status = :approvedEstimateStatus', {
+            approvedEstimateStatus: EstimateStatus.APPROVED,
+          })
+          .andWhere(`estimate.id = ${LATEST_APPROVED_ESTIMATE_SUBQUERY}`, {
+            organizationId,
+            approvedEstimateStatus: EstimateStatus.APPROVED,
+          }),
+        'dossier',
+      )
         .andWhere('dossier.salesUserId IS NOT NULL')
         .groupBy('dossier.salesUserId')
         .getRawMany(),

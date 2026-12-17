@@ -16,6 +16,7 @@ import { useDeleteDossier } from "@/hooks/dossiers";
 import { DossierDangerDeleteModal } from "@/components/dossiers/DossierDangerDeleteModal";
 import { DossierItem } from "@/types/dossier";
 import { getDossierDeleteEligibility } from "@/lib/dossier-delete-policy";
+import { matchesActorFlagOrRole } from "@/lib/authorization-policy";
 
 export interface DossierHeaderProps {
   dossier: Partial<DossierItem> | null | undefined;
@@ -58,10 +59,7 @@ export function DossierHeader({
       if (typeof hasRole === "function") {
         return hasRole(role);
       }
-      if (Array.isArray(role)) {
-        return Boolean(isCeoAdmin && role.includes("CEO_ADMIN"));
-      }
-      return role === "OPERATOR" ? Boolean(isOperator) : false;
+      return matchesActorFlagOrRole({ isCeoAdmin, isOperator }, role);
     },
     hasPayments,
   });

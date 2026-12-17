@@ -1,4 +1,3 @@
-import { DataSource } from 'typeorm';
 import { AuthSessionStore, UserAuthMeta } from './auth-session.store';
 import { UserStatus } from '../../common/enums';
 import { User } from '../users/entities/user.entity';
@@ -213,8 +212,40 @@ describe('AuthSessionStore (Deep Seam: Redis Cache, DB Fallback & Invalidation)'
         expect.stringContaining('SELECT "user_id" FROM "user_roles"'),
         ['role-123'],
       );
+      expect(dataSource.query).toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE "refresh_tokens"'),
+        [['user-role-1', 'user-role-2']],
+      );
       expect(mockRedisService.del).toHaveBeenCalledWith('user:auth-meta:user-role-1');
       expect(mockRedisService.del).toHaveBeenCalledWith('user:auth-meta:user-role-2');
+    });
+
+    it('runs queries on transactional manager and defers cache invalidation until caller commits', async () => {
+      const mockManager = {
+        query: jest.fn((queryStr: string) => {
+          if (queryStr.includes('SELECT "user_id"')) {
+            return Promise.resolve([{ user_id: 'tx-user-1' }]);
+          }
+          return Promise.resolve([]);
+        }),
+      } as any;
+
+      const userIds = await store.bumpAuthVersionForRole('role-123', mockManager);
+
+      expect(userIds).toEqual(['tx-user-1']);
+      expect(mockManager.query).toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE "users" SET "auth_version" = "auth_version" + 1'),
+        ['role-123'],
+      );
+      expect(mockManager.query).toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE "refresh_tokens"'),
+        [['tx-user-1']],
+      );
+      expect(dataSource.query).not.toHaveBeenCalled();
+      expect(mockRedisService.del).not.toHaveBeenCalled();
+
+      await store.invalidateCache(userIds);
+      expect(mockRedisService.del).toHaveBeenCalledWith('user:auth-meta:tx-user-1');
     });
   });
 

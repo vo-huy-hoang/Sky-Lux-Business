@@ -14,6 +14,7 @@ import {
   UploadedFile,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { createUploadMulterOptions } from '../../shared/storage/file-validation.util';
 import { Observable } from 'rxjs';
 import { Public } from '../../common/decorators/public.decorator';
 import { JwtQueryAuthGuard } from '../../common/guards/jwt-query-auth.guard';
@@ -122,9 +123,7 @@ export class ChatController {
 
   @Post(['chat/upload', 'v1/chat/upload'])
   @UseInterceptors(
-    FileInterceptor('file', {
-      limits: { fileSize: 15 * 1024 * 1024 }, // 15MB
-    }),
+    FileInterceptor('file', createUploadMulterOptions('chat')),
   )
   @ApiConsumes('multipart/form-data')
   @ApiOperation({

@@ -10,6 +10,10 @@ import { ConfigService } from '@nestjs/config';
 import { PERMISSIONS_KEY } from '../decorators/require-permissions.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { hasPermission } from '../utils/permission.util';
+import {
+  hasAuthenticSuperAdmin,
+  hasConfiguredTenantAdmin,
+} from '../constants/system-roles';
 
 @Injectable()
 export class PermissionsGuard implements CanActivate {
@@ -42,14 +46,15 @@ export class PermissionsGuard implements CanActivate {
       throw new UnauthorizedException('Access denied: Session not established');
     }
 
-    // Admin roles have full access (bypass)
+    // Admin roles have full access (bypass), but platform SUPER_ADMIN bypass
+    // requires verified authentic system flag (`isSystem === true`).
     const adminRoles = this.configService.get<string[]>('app.adminRoles') || [
       'SUPER_ADMIN',
       'CEO_ADMIN',
     ];
-    const hasAdminRole =
-      user.roles && user.roles.some((role) => adminRoles.includes(role));
-    if (hasAdminRole) {
+    const isSuperAdminBypass =
+      adminRoles.includes('SUPER_ADMIN') && hasAuthenticSuperAdmin(user);
+    if (isSuperAdminBypass || hasConfiguredTenantAdmin(user, adminRoles)) {
       return true;
     }
 

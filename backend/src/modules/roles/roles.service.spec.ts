@@ -4,8 +4,9 @@ import {
   ConflictException,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
-import { DataSource, Repository, EntityManager } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { RolesService } from './roles.service';
 import { Role } from './entities/role.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
@@ -39,7 +40,12 @@ describe('RolesService', () => {
     delete: jest.fn(),
     create: jest.fn((entity: any, data: any) => data),
     save: jest.fn(),
-    query: jest.fn().mockResolvedValue(undefined),
+    query: jest.fn().mockImplementation(async (queryStr: string) => {
+      if (queryStr.includes('SELECT "user_id"')) {
+        return [{ user_id: 'user-1' }, { user_id: 'user-2' }];
+      }
+      return undefined;
+    }),
   };
 
   const mockDataSource = {
@@ -165,18 +171,38 @@ describe('RolesService', () => {
       });
     });
 
-    it('should return ConflictException when the database rejects a concurrent duplicate code', async () => {
-      repository.findOne.mockResolvedValue(null);
-      repository.create.mockReturnValue({ ...dto, organizationId: orgId } as Role);
-      repository.save.mockRejectedValue({
-        code: '23505',
-        constraint: 'uq_roles_org_code',
-      });
+    it.each(['idx_roles_org_code_partial', 'uq_roles_org_code'])(
+      'should return ConflictException when the database rejects a concurrent duplicate code (%s)',
+      async (constraint) => {
+        repository.findOne.mockResolvedValue(null);
+        repository.create.mockReturnValue({ ...dto, organizationId: orgId } as Role);
+        repository.save.mockRejectedValue({
+          code: '23505',
+          constraint,
+        });
 
-      await expect(service.create(dto, orgId)).rejects.toThrow(
-        ConflictException,
-      );
-    });
+        await expect(service.create(dto, orgId)).rejects.toThrow(
+          ConflictException,
+        );
+      },
+    );
+
+    it.each(['SUPER_ADMIN', 'CEO_ADMIN', ' super_admin ', 'SALES', 'OPERATOR', 'ACCOUNTANT'])(
+      'rejects creating custom or reserved role with protected code %s (even when soft-deleted)',
+      async (protectedCode) => {
+        repository.findOne.mockResolvedValue({
+          id: 'soft-deleted-id',
+          code: protectedCode.trim().toUpperCase(),
+          deletedAt: new Date(),
+        } as Role);
+
+        await expect(
+          service.create({ code: protectedCode, name: 'Spoofed Role' }, orgId),
+        ).rejects.toThrow(BadRequestException);
+        expect(repository.recover).not.toHaveBeenCalled();
+        expect(repository.save).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('findAll', () => {
@@ -251,6 +277,30 @@ describe('RolesService', () => {
       await expect(
         service.update(roleId, { name: 'New Name' }, orgId),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it.each(['SUPER_ADMIN', 'CEO_ADMIN', 'SALES', 'OPERATOR', 'ACCOUNTANT'])(
+      'rejects renaming a custom role to protected code %s',
+      async (protectedCode) => {
+        repository.findOne.mockResolvedValueOnce({ ...existingRole });
+
+        await expect(
+          service.update(roleId, { code: protectedCode }, orgId),
+        ).rejects.toThrow(BadRequestException);
+        expect(repository.save).not.toHaveBeenCalled();
+      },
+    );
+
+    it('rejects renaming away from a protected baseline role code', async () => {
+      repository.findOne.mockResolvedValueOnce({
+        ...existingRole,
+        code: 'SALES',
+      });
+
+      await expect(
+        service.update(roleId, { code: 'CUSTOM_SALES' }, orgId),
+      ).rejects.toThrow(BadRequestException);
+      expect(repository.save).not.toHaveBeenCalled();
     });
   });
 
@@ -347,13 +397,30 @@ describe('RolesService', () => {
       });
       expect(mockEntityManager.create).toHaveBeenCalledTimes(2);
       expect(mockEntityManager.save).toHaveBeenCalled();
-      expect(mockDataSource.query).toHaveBeenCalledWith(
+      expect(mockEntityManager.query).toHaveBeenCalledWith(
         expect.stringContaining('SELECT "user_id" FROM "user_roles"'),
         [customRole.id],
+      );
+      expect(mockEntityManager.query).toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE "refresh_tokens"'),
+        [['user-1', 'user-2']],
       );
       expect(mockRedisService.del).toHaveBeenCalledWith('user:auth-meta:user-1');
       expect(mockRedisService.del).toHaveBeenCalledWith('user:auth-meta:user-2');
       expect(result).toEqual({ message: 'Gán quyền cho vai trò thành công' });
+    });
+
+    it('blocks callers from modifying or expanding permissions on their own assigned role', async () => {
+      const dto = {
+        permissions: [{ permissionId: 'org-manage-perm', scope: 'ALL' as any }],
+      };
+      repository.findOne.mockResolvedValue(customRole);
+      mockDataSource.query.mockResolvedValueOnce([{ user_id: 'user-1' }]);
+
+      await expect(
+        service.assignPermissions(roleId, dto, orgId, 'user-1'),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockDataSource.transaction).not.toHaveBeenCalled();
     });
 
     it('should not throw if Redis del fails when assigning permissions', async () => {

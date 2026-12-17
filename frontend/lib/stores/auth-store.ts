@@ -113,11 +113,7 @@ export const useAuthStore = create<AuthState>()(
       hasPermission: (permission: string) => {
         const { user } = get();
         if (!user || !user.permissions) return false;
-        if (
-          user.permissions.includes('*') ||
-          user.roles?.includes('SUPER_ADMIN') ||
-          user.roles?.includes('CEO_ADMIN')
-        ) {
+        if (user.permissions.includes('*') || isExecutiveAdmin(user)) {
           return true;
         }
         return policyHasPermission(user.permissions, permission);

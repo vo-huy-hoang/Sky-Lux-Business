@@ -28,6 +28,7 @@ import { dossiersService } from '@/services/dossiers.service';
 import { DossierItem } from '@/types/dossier';
 import { useOperatorDashboard, useSalesDashboard } from '@/hooks/dashboards';
 import { useAuthStore } from '@/lib/stores/auth-store';
+import { resolveDashboardActorRoles } from '@/lib/authorization-policy';
 import { themeTokens } from '@/lib/theme/tokens.config';
 import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
 import { formatDate } from '@/lib/formatters';
@@ -71,19 +72,23 @@ const taskStatusLabels: Record<string, string> = {
 };
 
 export function OperationalDashboard() {
-  const isOperator = useAuthStore((state) =>
-    (typeof state.isOperator === 'function' && state.isOperator()) ||
-    (typeof state.hasRole === 'function' && state.hasRole('OPERATOR')),
-  );
-  const isSales = useAuthStore((state) =>
-    (typeof state.isSales === 'function' && state.isSales()) ||
-    (typeof state.hasRole === 'function' && state.hasRole('SALES')),
-  );
-  const isSuperAdmin = useAuthStore((state) =>
-    (typeof state.isExecutiveAdmin === 'function' && state.isExecutiveAdmin()) ||
-    (typeof state.hasRole === 'function' &&
-      Boolean(state.hasRole('SUPER_ADMIN') || state.hasRole('CEO_ADMIN'))),
-  );
+  const user = useAuthStore((state) => state.user);
+  const storeIsOperator = useAuthStore((state) => state.isOperator);
+  const storeIsSales = useAuthStore((state) => state.isSales);
+  const storeIsExecutiveAdmin = useAuthStore((state) => state.isExecutiveAdmin);
+  const storeHasRole = useAuthStore((state) => state.hasRole);
+
+  const {
+    isOperator,
+    isSales,
+    isExecutiveAdmin: isSuperAdmin,
+  } = resolveDashboardActorRoles({
+    user,
+    isOperator: storeIsOperator,
+    isSales: storeIsSales,
+    isExecutiveAdmin: storeIsExecutiveAdmin,
+    hasRole: storeHasRole,
+  });
 
   const {
     data: dossiersData,

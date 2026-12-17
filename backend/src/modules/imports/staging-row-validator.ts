@@ -1,9 +1,14 @@
 import { BadRequestException } from '@nestjs/common';
 import { CUSTOMER_BUDGET_FORMAT } from './customer-budget.parser';
 import {
+  CustomerIdentityMatcher,
+  evaluateCustomerContact,
+} from './customer-contact-policy';
+import {
   extractDatesFromStagingRecord,
   normalizeCalendarDate,
 } from './schedule-date-extractor';
+import { sanitizeSpreadsheetCellValue } from '../../common/utils/spreadsheet-sanitizer.util';
 
 export interface StagingMappingKeys {
   codeKey: string;
@@ -17,9 +22,6 @@ export interface StagingMappingKeys {
   emailKey: string;
   dobKey: string;
 }
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PHONE_REGEX = /^[0-9+\s().-]{8,20}$/;
 
 export function resolveStagingMappingKeys(
   mappingConfig?: Record<string, any> | null,
@@ -67,6 +69,7 @@ export function normalizeAndValidateStagingRowSync(params: {
   incomingRawData?: Record<string, any> | null;
   existingNormalizedData?: Record<string, any> | null;
   mappingConfig?: Record<string, any> | null;
+  identityIndex?: CustomerIdentityMatcher | null;
 }): SyncStagingRowResult {
   const keys = resolveStagingMappingKeys(params.mappingConfig);
   const incomingRawData: Record<string, any> = {
@@ -217,7 +220,9 @@ export function normalizeAndValidateStagingRowSync(params: {
   };
 
   const nameRaw = readRawField(incomingRawData, keys.nameKey, 'Tên hồ sơ', 'name');
-  const nextName = String(nameRaw ?? currentNormalized.name ?? '').trim();
+  const nextName = sanitizeSpreadsheetCellValue(
+    nameRaw ?? currentNormalized.name ?? '',
+  );
 
   const customerNameRaw = readRawField(
     incomingRawData,
@@ -225,9 +230,9 @@ export function normalizeAndValidateStagingRowSync(params: {
     'Tên khách hàng',
     'customerName',
   );
-  const nextCustomerName = String(
+  const nextCustomerName = sanitizeSpreadsheetCellValue(
     customerNameRaw ?? currentNormalized.customerName ?? '',
-  ).trim();
+  );
 
   const customerCodeRaw = readRawField(
     incomingRawData,
@@ -235,12 +240,14 @@ export function normalizeAndValidateStagingRowSync(params: {
     'Mã khách hàng',
     'customerCode',
   );
-  const nextCustomerCode = String(
+  const nextCustomerCode = sanitizeSpreadsheetCellValue(
     customerCodeRaw ?? currentNormalized.customerCode ?? '',
-  ).trim();
+  );
 
   const codeRaw = readRawField(incomingRawData, keys.codeKey, 'Mã hồ sơ', 'code');
-  const nextCode = String(codeRaw ?? currentNormalized.code ?? '').trim();
+  const nextCode = sanitizeSpreadsheetCellValue(
+    codeRaw ?? currentNormalized.code ?? '',
+  );
 
   const phoneRaw = readRawField(
     incomingRawData,
@@ -260,7 +267,9 @@ export function normalizeAndValidateStagingRowSync(params: {
     'Tuyến đường',
     'route',
   );
-  const nextRoute = String(routeRaw ?? currentNormalized.route ?? '').trim();
+  const nextRoute = sanitizeSpreadsheetCellValue(
+    routeRaw ?? currentNormalized.route ?? '',
+  );
 
   const syncErrors: string[] = [];
   if (!nextName) {
@@ -276,16 +285,27 @@ export function normalizeAndValidateStagingRowSync(params: {
   ) {
     syncErrors.push(`${keys.customerKey} không được để trống`);
   }
-  if (nextEmail && !EMAIL_REGEX.test(nextEmail)) {
-    syncErrors.push(`${keys.emailKey} không đúng định dạng email`);
+
+  const contactEvaluation = evaluateCustomerContact({
+    customerName: nextCustomerName,
+    phone: nextPhone,
+    email: nextEmail,
+    phoneLabel: keys.phoneKey,
+    emailLabel: keys.emailKey,
+    identityIndex: isCustomerBudget ? params.identityIndex : undefined,
+  });
+  for (const err of contactEvaluation.errors) {
+    syncErrors.push(err.message);
   }
-  if (nextPhone && !PHONE_REGEX.test(nextPhone)) {
-    syncErrors.push(`${keys.phoneKey} không đúng định dạng số điện thoại`);
-  }
+
+  const { resolvedPhone, resolvedEmail } = contactEvaluation;
 
   const existingWarnings = Array.isArray(currentNormalized.warnings)
     ? currentNormalized.warnings.filter(
-        (w: any) => w?.type !== 'MISSING_SCHEDULE_DATE',
+        (w: any) =>
+          w?.type !== 'MISSING_SCHEDULE_DATE' &&
+          w?.type !== 'MISSING_CUSTOMER_CONTACT' &&
+          w?.type !== 'CUSTOMER_IDENTITY_CONFLICT',
       )
     : [];
 
@@ -297,12 +317,59 @@ export function normalizeAndValidateStagingRowSync(params: {
     });
   }
 
+  if (syncErrors.length === 0 && isCustomerBudget) {
+    for (const warning of contactEvaluation.warnings) {
+      existingWarnings.push(warning);
+    }
+  }
+
   const budgetIdentityChanged =
     isCustomerBudget &&
     existingNormalized !== null &&
     (nextCustomerName !== String(currentNormalized.customerName ?? '').trim() ||
-      nextPhone !== String(currentNormalized.phone ?? '').trim() ||
-      nextEmail !== String(currentNormalized.email ?? '').trim());
+      resolvedPhone !== String(currentNormalized.phone ?? '').trim() ||
+      resolvedEmail !== String(currentNormalized.email ?? '').trim());
+
+  const resolvedCustomerPatch =
+    syncErrors.length === 0 &&
+    isCustomerBudget &&
+    params.identityIndex &&
+    contactEvaluation.customerResolution
+      ? {
+          customerId: contactEvaluation.customerResolution.id,
+          customerStatus: contactEvaluation.customerResolution.status,
+          customerResolution: {
+            status: contactEvaluation.customerResolution.status,
+            ...(contactEvaluation.customerResolution.id
+              ? { id: contactEvaluation.customerResolution.id }
+              : {}),
+            name:
+              contactEvaluation.customerResolution.name ||
+              nextCustomerName ||
+              undefined,
+          },
+        }
+      : budgetIdentityChanged
+        ? {
+            customerId: undefined,
+            customerStatus: 'NEW_TO_BE_CREATED',
+            customerResolution: {
+              status: 'NEW_TO_BE_CREATED',
+              name: nextCustomerName || undefined,
+            },
+          }
+        : {};
+
+  const safePhone = contactEvaluation.hasPhoneError
+    ? sanitizeSpreadsheetCellValue(
+        phoneRaw ?? currentNormalized.phone ?? resolvedPhone,
+      )
+    : resolvedPhone;
+  const safeEmail = contactEvaluation.hasEmailError
+    ? sanitizeSpreadsheetCellValue(
+        emailRaw ?? currentNormalized.email ?? resolvedEmail,
+      )
+    : resolvedEmail;
 
   const normalizedData: Record<string, any> = {
     ...currentNormalized,
@@ -310,22 +377,13 @@ export function normalizeAndValidateStagingRowSync(params: {
     name: nextName,
     ...(nextCustomerCode ? { customerCode: nextCustomerCode } : {}),
     customerName: nextCustomerName,
-    phone: nextPhone,
-    email: nextEmail,
+    phone: safePhone,
+    email: safeEmail,
     route: nextRoute,
     startDate: stagingDates.startDate,
     endDate: stagingDates.endDate,
     ...(rawDob !== undefined ? { dateOfBirth: normalizedDob } : {}),
-    ...(budgetIdentityChanged
-      ? {
-          customerId: undefined,
-          customerStatus: 'NEW_TO_BE_CREATED',
-          customerResolution: {
-            status: 'NEW_TO_BE_CREATED',
-            name: nextCustomerName || undefined,
-          },
-        }
-      : {}),
+    ...resolvedCustomerPatch,
     warnings: existingWarnings,
     hasWarning: existingWarnings.length > 0,
   };

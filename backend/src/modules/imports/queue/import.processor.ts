@@ -32,19 +32,12 @@ import {
   normalizeCalendarDate,
 } from '../schedule-date-extractor';
 import { resolveStagingMappingKeys } from '../staging-row-validator';
+import { evaluateCustomerContact } from '../customer-contact-policy';
 import {
   CustomerIdentity,
   CustomerIdentityIndex,
 } from './customer-identity-index';
-
-function sanitizeCellValue(value: any): string {
-  if (value === null || value === undefined) return '';
-  const str = String(value).trim();
-  if (['=', '+', '-', '@'].some((prefix) => str.startsWith(prefix))) {
-    return `'${str}`;
-  }
-  return str;
-}
+import { sanitizeSpreadsheetCellValue } from '../../../common/utils/spreadsheet-sanitizer.util';
 
 @Processor('import-queue')
 export class ImportProcessor extends WorkerHost {
@@ -251,9 +244,6 @@ export class ImportProcessor extends WorkerHost {
     } = resolveStagingMappingKeys(mapping);
     const priorityKey = mapping.priorityColumn || 'Mức độ ưu tiên';
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    const phoneRegex = /^[0-9+\s().-]{8,20}$/;
-
     for (const row of rows) {
       const errors: string[] = [];
       const data = row.rawData;
@@ -264,18 +254,22 @@ export class ImportProcessor extends WorkerHost {
         : undefined;
 
       // 1. Basic validation rules for Dossier import
-      const code = String(data[codeKey] || '').trim();
-      const name = String(data[nameKey] || '').trim();
-      const customerCode = String(data[customerKey] || '').trim();
+      const rawCode = String(data[codeKey] || '');
+      const rawName = String(data[nameKey] || '');
+      const rawCustomerCode = String(data[customerKey] || '');
+      const code = rawCode.trim();
+      const name = rawName.trim();
+      const customerCode = rawCustomerCode.trim();
       const startDate = String(data[startDateKey] || '').trim();
       const endDate = String(data[endDateKey] || '').trim();
 
       // Additional customer info fields if present in Excel
-      const customerName = String(
+      const rawCustomerName = String(
         data[customerNameKey] !== undefined
           ? data[customerNameKey]
           : data['Tên khách hàng'] || '',
-      ).trim();
+      );
+      const customerName = rawCustomerName.trim();
       const phone = String(
         data[phoneKey] !== undefined
           ? data[phoneKey]
@@ -299,14 +293,25 @@ export class ImportProcessor extends WorkerHost {
         errors.push(`${customerNameKey} không được để trống`);
       }
 
-      // Customer fields validation
-      if (email && !emailRegex.test(email)) {
-        errors.push(`${emailKey} không đúng định dạng email`);
+      // Customer fields validation & canonical normalization via shared policy seam
+      const preContactEvaluation = evaluateCustomerContact({
+        customerName,
+        phone,
+        email,
+        phoneLabel: phoneKey,
+        emailLabel: emailKey,
+      });
+      for (const contactErr of preContactEvaluation.errors) {
+        errors.push(contactErr.message);
       }
-
-      if (phone && !phoneRegex.test(phone)) {
-        errors.push(`${phoneKey} không đúng định dạng số điện thoại`);
-      }
+      const {
+        hasEmailError: hasEmailSyntaxError,
+        hasPhoneError: hasPhoneSyntaxError,
+        normalizedPhone,
+        normalizedEmail,
+        resolvedPhone,
+        resolvedEmail,
+      } = preContactEvaluation;
 
       const normalizedDob = dob ? normalizeCalendarDate(dob) : undefined;
       if (dob) {
@@ -331,11 +336,11 @@ export class ImportProcessor extends WorkerHost {
         } else {
           customerStatus = 'NEW_TO_BE_CREATED';
         }
-      } else if (isCustomerBudget && (phone || email)) {
+      } else if (isCustomerBudget && (normalizedPhone || normalizedEmail)) {
         const matched = identityIndex.findReturningCustomer({
           name: customerName,
-          phone,
-          email,
+          phone: normalizedPhone,
+          email: normalizedEmail,
         });
         if (matched && !matched.id.startsWith('import-')) {
           customer = matched as any;
@@ -442,46 +447,101 @@ export class ImportProcessor extends WorkerHost {
         budgetData,
       );
 
+      const resolvedCustomerCode =
+        customer?.code ||
+        (customerCode
+          ? sanitizeSpreadsheetCellValue(rawCustomerCode)
+          : undefined);
+
       const baseNormalizedData: ImportedNormalizedDossierPayload = {
-        code: sanitizeCellValue(code),
-        name: sanitizeCellValue(name),
+        code: sanitizeSpreadsheetCellValue(rawCode),
+        name: sanitizeSpreadsheetCellValue(rawName),
         customerId: customer?.id || undefined,
         customerStatus,
-        customerCode: customer?.code || customerCode || undefined,
+        customerCode: resolvedCustomerCode,
         customerResolution: {
           status: customerStatus,
           ...(customer?.id ? { id: customer.id } : {}),
-          code: customer?.code || customerCode || undefined,
-          name: customer?.displayName || effectiveCustomerName || undefined,
+          code: resolvedCustomerCode,
+          name:
+            customer?.displayName ||
+            (effectiveCustomerName
+              ? sanitizeSpreadsheetCellValue(effectiveCustomerName)
+              : undefined),
         },
-        route: sanitizeCellValue(String(data[routeKey] || '').trim()),
+        route: sanitizeSpreadsheetCellValue(String(data[routeKey] || '')),
         startDate: normalizedStartDate,
         endDate: normalizedEndDate,
         warnings: baseWarnings,
         hasWarning: baseWarnings.length > 0,
         ...(isCustomerBudget && data.tourDuration
           ? {
-              tourDuration: sanitizeCellValue(
-                String(data.tourDuration).trim(),
-              ),
+              tourDuration: sanitizeSpreadsheetCellValue(data.tourDuration),
             }
           : {}),
         priority: (data[priorityKey] as PriorityLevel) || PriorityLevel.MEDIUM,
         ...(effectiveCustomerName
-          ? { customerName: sanitizeCellValue(effectiveCustomerName) }
+          ? {
+              customerName: sanitizeSpreadsheetCellValue(
+                customerName && !customer ? rawCustomerName : effectiveCustomerName,
+              ),
+            }
           : {}),
-        ...(phone ? { phone: sanitizeCellValue(phone) } : {}),
-        ...(email ? { email: sanitizeCellValue(email) } : {}),
+        ...(resolvedPhone
+          ? {
+              phone: hasPhoneSyntaxError
+                ? sanitizeSpreadsheetCellValue(resolvedPhone)
+                : resolvedPhone,
+            }
+          : {}),
+        ...(resolvedEmail
+          ? {
+              email: hasEmailSyntaxError
+                ? sanitizeSpreadsheetCellValue(resolvedEmail)
+                : resolvedEmail,
+            }
+          : {}),
         ...(normalizedDob ? { dateOfBirth: normalizedDob } : {}),
         ...(budgetData
           ? {
               importFormat: CUSTOMER_BUDGET_FORMAT,
               businessLineCode: budgetData.__businessLineCode,
-              businessLineName: budgetData.__businessLineName,
+              businessLineName: budgetData.__businessLineName
+                ? sanitizeSpreadsheetCellValue(budgetData.__businessLineName)
+                : undefined,
               marketTypeCode: budgetData.__marketTypeCode,
-              marketTypeName: budgetData.__marketTypeName,
-              revenueLines: budgetData.__revenueLines,
-              costLines: budgetData.__costLines,
+              marketTypeName: budgetData.__marketTypeName
+                ? sanitizeSpreadsheetCellValue(budgetData.__marketTypeName)
+                : undefined,
+              revenueLines: (budgetData.__revenueLines || []).map((line) => ({
+                ...line,
+                description: line.description
+                  ? sanitizeSpreadsheetCellValue(line.description)
+                  : line.description,
+              })),
+              costLines: (budgetData.__costLines || []).map((line) => ({
+                ...line,
+                description: line.description
+                  ? sanitizeSpreadsheetCellValue(line.description)
+                  : line.description,
+                ...(line.supplierName
+                  ? {
+                      supplierName: sanitizeSpreadsheetCellValue(
+                        line.supplierName,
+                      ),
+                    }
+                  : {}),
+                ...(line.categoryName
+                  ? {
+                      categoryName: sanitizeSpreadsheetCellValue(
+                        line.categoryName,
+                      ),
+                    }
+                  : {}),
+                ...(line.note
+                  ? { note: sanitizeSpreadsheetCellValue(line.note) }
+                  : {}),
+              })),
               sourceSummary: budgetData.__sourceSummary,
               financialReconciliation: computeFinancialReconciliation(
                 budgetData.__revenueLines || [],
@@ -513,16 +573,26 @@ export class ImportProcessor extends WorkerHost {
         );
         await this.errorRepository.save(errorEntities);
       } else {
+        // Evaluate contact conflicts against existing customers & prior rows BEFORE inserting this row
+        const contactPolicyEval = evaluateCustomerContact({
+          customerName: effectiveCustomerName,
+          phone: resolvedPhone || customer?.phone || '',
+          email: resolvedEmail || customer?.email || '',
+          phoneLabel: phoneKey,
+          emailLabel: emailKey,
+          identityIndex: customerCode ? undefined : identityIndex,
+        });
+
         if (
           isCustomerBudget &&
-          (phone || email) &&
-          !identityIndex.hasExactIdentity(phone, email)
+          (resolvedPhone || resolvedEmail) &&
+          !identityIndex.hasExactIdentity(resolvedPhone, resolvedEmail)
         ) {
           identityIndex.addCandidate({
             id: `import-${row.id}`,
-            displayName: customerName,
-            phone,
-            email,
+            displayName: effectiveCustomerName || customerName,
+            phone: resolvedPhone,
+            email: resolvedEmail,
           });
         }
 
@@ -600,7 +670,10 @@ export class ImportProcessor extends WorkerHost {
           }
         }
 
-        const rowWarnings: ImportStagingWarning[] = [...baseWarnings];
+        const rowWarnings: ImportStagingWarning[] = [
+          ...baseWarnings,
+          ...(isCustomerBudget ? contactPolicyEval.warnings : []),
+        ];
         if (duplicateWarning) {
           rowWarnings.push(duplicateWarning);
         }

@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { tasksService } from '@/services/tasks.service';
 import { queryKeys } from '@/lib/query-keys';
+import { triggerSignedDownload } from '@/lib/attachment-download';
 import {
   TaskItem,
   QueryTaskParams,
@@ -14,10 +15,14 @@ import { message } from 'antd';
  * Deep Hook: Lấy danh sách công việc điều hành / cá nhân
  * Tự động gắn AbortSignal và quản lý queryKeys
  */
-export function useTasksList(params?: QueryTaskParams) {
+export function useTasksList(
+  params?: QueryTaskParams,
+  options?: { enabled?: boolean },
+) {
   const query = useQuery<PaginatedTasksResponse>({
     queryKey: queryKeys.tasks.list(params),
     queryFn: ({ signal }) => tasksService.getTasks(params, { signal }),
+    enabled: options?.enabled ?? true,
   });
 
   const raw = query.data;
@@ -51,6 +56,7 @@ export function useTaskMutations() {
   const invalidateTasks = () => {
     queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
     queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.all });
+    queryClient.invalidateQueries({ queryKey: queryKeys.kpis.all });
   };
 
   const createMutation = useMutation({
@@ -82,4 +88,60 @@ export function useTaskMutations() {
     updateTask: updateMutation.mutateAsync,
     isUpdating: updateMutation.isPending,
   };
+}
+
+export function useUploadTaskAttachments() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ taskId, files }: { taskId: string; files: File[] }) =>
+      tasksService.uploadAttachments(taskId, files),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.tasks.detail(variables.taskId),
+      });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.kpis.all });
+    },
+  });
+}
+
+export function useDeleteTaskAttachment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      taskId,
+      attachmentId,
+    }: {
+      taskId: string;
+      attachmentId: string;
+    }) => tasksService.deleteAttachment(taskId, attachmentId),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.tasks.detail(variables.taskId),
+      });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.kpis.all });
+    },
+  });
+}
+
+export function useDownloadTaskAttachment() {
+  return useMutation({
+    mutationFn: async ({
+      taskId,
+      attachmentId,
+    }: {
+      taskId: string;
+      attachmentId: string;
+    }) => {
+      const signed = await tasksService.getAttachmentDownloadUrl(
+        taskId,
+        attachmentId,
+      );
+      if (signed?.downloadUrl) {
+        triggerSignedDownload(signed.downloadUrl, signed.fileName);
+      }
+      return signed;
+    },
+  });
 }

@@ -10,6 +10,11 @@ import { CreateTaskInput, TaskPriority, TaskStatus } from '@/types/task';
 import { usersService } from '@/services/users.service';
 import type { UserItem } from '@/types/user';
 import { useAuthStore } from '@/lib/stores/auth-store';
+import {
+  canAssignTaskToUser,
+  formatTaskAssigneeRolesLabel,
+} from '@/lib/authorization-policy';
+import TaskKpiTargetSelect from './TaskKpiTargetSelect';
 import { priorityMeta, statusMeta } from '../helpers';
 
 export interface CreateTaskFormValues {
@@ -18,6 +23,7 @@ export interface CreateTaskFormValues {
   priority: TaskPriority;
   assignedTo?: string;
   dossierId?: string;
+  kpiTargetId?: string;
   dueAt?: string;
 }
 
@@ -43,6 +49,7 @@ export default function TaskCreateModal({
   const queryClient = useQueryClient();
   const [form] = Form.useForm<CreateTaskFormValues>();
   const canAssignUsers = useAuthStore((state) => state.isExecutiveAdmin());
+  const watchedAssignedTo = Form.useWatch('assignedTo', form);
 
   const { data: usersData, isLoading: isLoadingUsers } = useQuery({
     queryKey: queryKeys.users.list({ page: 1, pageSize: 100, status: 'ACTIVE' }),
@@ -68,18 +75,11 @@ export default function TaskCreateModal({
   });
 
   const assigneeOptions = (usersData?.data || [])
-    .filter((user: UserItem) =>
-      user.roles?.some((role) => ['SALES', 'OPERATOR'].includes(role.code)),
-    )
-    .map((user: UserItem) => {
-      const roleLabels = user.roles
-        ?.filter((role) => ['SALES', 'OPERATOR'].includes(role.code))
-        .map((role) => (role.code === 'SALES' ? 'Sales' : 'Điều hành'));
-      return {
-        value: user.id,
-        label: `${user.fullName} · ${roleLabels?.join(', ')}`,
-      };
-    });
+    .filter((user: UserItem) => canAssignTaskToUser(user))
+    .map((user: UserItem) => ({
+      value: user.id,
+      label: `${user.fullName} · ${formatTaskAssigneeRolesLabel(user)}`,
+    }));
 
   useEffect(() => {
     if (open) {
@@ -95,9 +95,13 @@ export default function TaskCreateModal({
         priority: values.priority,
         assignedTo: values.assignedTo || undefined,
         dossierId: values.dossierId || undefined,
+        kpiTargetId: values.kpiTargetId || undefined,
         dueAt: values.dueAt ? new Date(values.dueAt).toISOString() : undefined,
       };
       const created = await tasksService.createTask(payload);
+      if (createStatus === 'COMPLETED') {
+        return tasksService.completeTask(created.id);
+      }
       if (createStatus !== 'TODO') {
         return tasksService.updateTask(created.id, { status: createStatus });
       }
@@ -106,6 +110,7 @@ export default function TaskCreateModal({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.kpis.all });
       message.success('Đã tạo công việc');
       form.resetFields();
       onClose();
@@ -182,7 +187,13 @@ export default function TaskCreateModal({
               placeholder="Chọn account Sales hoặc Điều hành"
               notFoundContent={isLoadingUsers ? <Spin size="small" /> : undefined}
               options={assigneeOptions}
+              onChange={() => form.setFieldValue('kpiTargetId', undefined)}
             />
+          </Form.Item>
+        )}
+        {open && (
+          <Form.Item name="kpiTargetId" label="Chỉ tiêu KPI liên kết (tùy chọn)">
+            <TaskKpiTargetSelect assignedTo={watchedAssignedTo} />
           </Form.Item>
         )}
         {createStatus !== 'TODO' && (
