@@ -20,8 +20,6 @@ import {
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import {
-  BarChartOutlined,
-  CustomerServiceOutlined,
   DeleteOutlined,
   EyeOutlined,
   FileExcelOutlined,
@@ -29,8 +27,6 @@ import {
   FolderOpenOutlined,
   InfoCircleOutlined,
   SaveOutlined,
-  TeamOutlined,
-  WalletOutlined,
 } from '@ant-design/icons';
 import dayjs, { Dayjs } from 'dayjs';
 import { useDebounce } from '@/hooks/use-debounce';
@@ -45,7 +41,7 @@ import { formatCurrency } from '@/lib/financial-calculations';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { useReportStore } from '@/lib/stores/report-store';
 import { reportTypeLabel, SavedReport } from '@/services/reports.service';
-import { FinancialReportingHubNav } from '@/components/reports/FinancialReportingHubNav';
+import { FinancialReportingShell } from '@/components/reports/FinancialReportingShell';
 import {
   getCustomerTypeLabel,
   getCustomerTypeTagClassName,
@@ -64,33 +60,11 @@ type ReportRecord = Record<string, unknown>;
 const reportTypes: Array<{
   key: ReportType;
   label: string;
-  description: string;
-  icon: React.ReactNode;
 }> = [
-  {
-    key: 'revenue',
-    label: 'Doanh thu',
-    description: 'Doanh thu, chi phí, lợi nhuận và công nợ theo hồ sơ',
-    icon: <BarChartOutlined />,
-  },
-  {
-    key: 'sales-performance',
-    label: 'Hiệu suất Sales',
-    description: 'Số hồ sơ, tỷ lệ chốt và kết quả theo Sales',
-    icon: <TeamOutlined />,
-  },
-  {
-    key: 'customer',
-    label: 'Khách hàng',
-    description: 'Tổng hợp doanh thu và lợi nhuận theo khách hàng',
-    icon: <CustomerServiceOutlined />,
-  },
-  {
-    key: 'supplier',
-    label: 'Nhà cung cấp',
-    description: 'Tổng hợp chi phí theo nhà cung cấp',
-    icon: <WalletOutlined />,
-  },
+  { key: 'revenue', label: 'Doanh thu' },
+  { key: 'sales-performance', label: 'Hiệu suất Sales' },
+  { key: 'customer', label: 'Khách hàng' },
+  { key: 'supplier', label: 'Nhà cung cấp' },
 ];
 
 function numberValue(value: unknown): number {
@@ -230,9 +204,10 @@ export default function ReportsPage() {
           render: (value: unknown) => value || 'Chưa gán',
         },
         {
-          title: 'Ngày khóa hồ sơ',
-          dataIndex: 'lockedAt',
-          render: dateLabel,
+          title: 'Ngày duyệt',
+          dataIndex: 'approvedAt',
+          render: (value: unknown, record: ReportRecord) =>
+            dateLabel(value || record.lockedAt),
         },
         {
           title: 'Doanh thu',
@@ -437,37 +412,10 @@ export default function ReportsPage() {
   };
 
   return (
-    <div className="space-y-4">
+    <>
       {contextHolder}
-
-      {/* Trung tâm Báo cáo & Tài chính Navigation */}
-      <FinancialReportingHubNav />
-
-      {/* 1. Header Grid 4 Loại Báo Cáo */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {reportTypes.map((type) => (
-          <button
-            key={type.key}
-            type="button"
-            onClick={() => setReportType(type.key)}
-            className={`cursor-pointer rounded-lg border bg-white p-4 text-left transition-colors ${
-              reportType === type.key
-                ? 'border-[var(--color-primary-700)] ring-2 ring-[rgb(11_107_79_/_0.08)]'
-                : 'border-[var(--color-border)] hover:border-[var(--color-primary-700)]'
-            }`}
-          >
-            <span className="ceo-metric-icon mb-3 bg-[var(--color-primary-soft)] text-[var(--color-primary-600)]">
-              {type.icon}
-            </span>
-            <span className="block text-sm font-bold">{type.label}</span>
-            <span className="mt-1 block text-xs leading-5 text-[var(--color-text-muted)]">
-              {type.description}
-            </span>
-          </button>
-        ))}
-      </div>
-
-      {!canViewReports ? (
+      <FinancialReportingShell>
+        {!canViewReports ? (
         <Card className="ceo-card">
           <Empty description="Bạn không có quyền xem báo cáo" />
         </Card>
@@ -588,7 +536,7 @@ export default function ReportsPage() {
             title={
               <div className="flex items-center gap-2">
                 <span>Xem trước: {reportTitle}</span>
-                <Tooltip title="Doanh thu và chi phí được kết chuyển theo ngày kết thúc tour (Chuẩn mực VAS 14 / IFRS 15), chỉ tổng hợp các hồ sơ có dự toán đã duyệt.">
+                <Tooltip title="Doanh thu và chi phí được ghi nhận từ lúc hồ sơ và dự toán được phê duyệt (APPROVED trở lên).">
                   <InfoCircleOutlined className="cursor-pointer text-sm text-[var(--color-text-muted)] hover:text-[var(--color-primary-700)]" />
                 </Tooltip>
               </div>
@@ -612,11 +560,6 @@ export default function ReportsPage() {
               />
             ) : (
               <>
-                <div className="space-y-2 text-sm text-[var(--color-text-muted)] mb-4">
-                  <p>Doanh thu được tính theo estimate đã duyệt và ngày khóa hồ sơ.</p>
-                  <p>Phạm vi Sales/Operator/CEO được backend áp dụng theo tenant và permission.</p>
-                </div>
-
                 <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="rounded-md bg-[var(--color-primary-soft)] p-3">
                     <Text type="secondary">Doanh thu ròng</Text>
@@ -656,7 +599,7 @@ export default function ReportsPage() {
                     emptyText: (
                       <Empty
                         image={Empty.PRESENTED_IMAGE_SIMPLE}
-                        description="Không có tour nào kết thúc trong khoảng thời gian đã chọn"
+                        description="Không có dữ liệu phù hợp trong khoảng thời gian đã chọn"
                       />
                     ),
                   }}
@@ -736,6 +679,7 @@ export default function ReportsPage() {
           />
         )}
       </Drawer>
-    </div>
+      </FinancialReportingShell>
+    </>
   );
 }

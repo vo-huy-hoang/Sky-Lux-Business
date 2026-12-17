@@ -29,9 +29,9 @@ export class ReportQueryDto {
 
   @ApiPropertyOptional({
     enum: ReportDateBasis,
-    default: ReportDateBasis.LOCKED_AT,
+    default: ReportDateBasis.APPROVED_AT,
     description:
-      'Mốc ghi nhận kỳ báo cáo: lockedAt (kỳ khóa sổ kế toán, mặc định) hoặc approvedAt (kỳ phê duyệt vận hành)',
+      'Mốc ghi nhận kỳ báo cáo: approvedAt (thời điểm phê duyệt dự toán/hồ sơ, mặc định) hoặc lockedAt (kỳ khóa sổ kế toán)',
   })
   @IsOptional()
   @IsEnum(ReportDateBasis)

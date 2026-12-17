@@ -10,7 +10,7 @@ import { useAuthStore } from '@/lib/stores/auth-store';
 import { OperatorSalesSummaryItem } from '@/types/dashboard';
 import { formatCurrency } from '@/lib/financial-calculations';
 import { themeTokens } from '@/lib/theme/tokens.config';
-import { FinancialReportingHubNav } from '@/components/reports/FinancialReportingHubNav';
+import { FinancialReportingShell } from '@/components/reports/FinancialReportingShell';
 import KpiDashboard from './components/KpiDashboard';
 
 const { Title, Text } = Typography;
@@ -240,25 +240,24 @@ export default function KpiPage() {
     isExecutiveAdmin || isOperator || canViewTeam || canViewOperatorRanking;
 
   return (
-    <div className="space-y-6">
-      {/* Trung tâm Báo cáo & Tài chính Navigation (Chỉ dành cho Ban Giám Đốc / Quản trị) */}
-      {isExecutiveAdmin && <FinancialReportingHubNav />}
-
-      {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
-        <div>
-          <Title level={3} style={{ marginBottom: 2, color: themeTokens.neutral.text }}>
-            {showManagementView
-              ? 'Bảng điều khiển KPI (KPI Dashboard)'
-              : 'KPI cá nhân của tôi'}
-          </Title>
-          <Text type="secondary" className="text-sm">
-            {showManagementView
-              ? 'Theo dõi, phân tích tiến độ hoàn thành mục tiêu KPI của cá nhân và phòng ban.'
-              : 'Theo dõi chỉ tiêu KPI được giao và mục tiêu cá nhân theo từng kỳ.'}
-          </Text>
+    <FinancialReportingShell showNav={isExecutiveAdmin}>
+      {/* Header Banner chỉ hiển thị khi dùng trang KPI độc lập ngoài Trung tâm Báo cáo của CEO */}
+      {!isExecutiveAdmin && (
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
+          <div>
+            <Title level={3} style={{ marginBottom: 2, color: themeTokens.neutral.text }}>
+              {showManagementView
+                ? 'Bảng điều khiển KPI (KPI Dashboard)'
+                : 'KPI cá nhân của tôi'}
+            </Title>
+            <Text type="secondary" className="text-sm">
+              {showManagementView
+                ? 'Theo dõi, phân tích tiến độ hoàn thành mục tiêu KPI của cá nhân và phòng ban.'
+                : 'Theo dõi chỉ tiêu KPI được giao và mục tiêu cá nhân theo từng kỳ.'}
+            </Text>
+          </div>
         </div>
-      </div>
+      )}
 
       {canViewOperatorRanking ? (
         <Tabs
@@ -279,6 +278,6 @@ export default function KpiPage() {
       ) : (
         <KpiDashboard />
       )}
-    </div>
+    </FinancialReportingShell>
   );
 }

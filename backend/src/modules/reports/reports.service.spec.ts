@@ -6,6 +6,7 @@ import { ReportDateBasis } from './dto/report-query.dto';
 import { SavedReport } from './entities/report.entity';
 import { Dossier } from '../dossiers/entities/dossier.entity';
 import { EstimateCostLine } from '../estimates/entities/estimate-cost-line.entity';
+import { User } from '../users/entities/user.entity';
 import { ReportExportDto } from './dto/report-export.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
@@ -19,6 +20,7 @@ describe('ReportsService', () => {
         { provide: getRepositoryToken(SavedReport), useValue: {} },
         { provide: getRepositoryToken(Dossier), useValue: {} },
         { provide: getRepositoryToken(EstimateCostLine), useValue: {} },
+        { provide: getRepositoryToken(User), useValue: {} },
         {
           provide: AuditLogsService,
           useValue: { record: jest.fn().mockResolvedValue(undefined) },
@@ -191,8 +193,8 @@ describe('ReportsService', () => {
     });
   });
 
-  describe('Sargable Locked Date Filtering (No Fallback)', () => {
-    it('applies sargable range comparison without wrapping column in DATE()', () => {
+  describe('Sargable Date Filtering (APPROVED_AT default + explicit LOCKED_AT)', () => {
+    it('defaults to sargable estimate.approvedAt range in Asia/Ho_Chi_Minh UTC+7 without COALESCE/DATE wrap', () => {
       const andWhereMock = jest.fn().mockReturnThis();
       const qbMock: any = {
         andWhere: andWhereMock,
@@ -205,21 +207,44 @@ describe('ReportsService', () => {
 
       (service as any).applyDateFilter(qbMock, query);
 
-      expect(andWhereMock).toHaveBeenCalledWith('dossier.lockedAt IS NOT NULL');
       expect(andWhereMock).toHaveBeenCalledWith(
-        'dossier.lockedAt >= :periodStart AND dossier.lockedAt <= :periodEnd',
+        'estimate.approvedAt IS NOT NULL',
+      );
+      expect(andWhereMock).toHaveBeenCalledWith(
+        'estimate.approvedAt >= :periodStart AND estimate.approvedAt <= :periodEnd',
         {
           periodStart: new Date('2025-12-31T17:00:00.000Z'), // 2026-01-01 00:00:00+07:00
           periodEnd: new Date('2026-01-31T16:59:59.999Z'), // 2026-01-31 23:59:59.999+07:00
         },
       );
 
-      // Verify no non-sargable DATE() function wrap and NO COALESCE fallback
       const calls = andWhereMock.mock.calls.map((c) => c[0]);
       for (const callArg of calls) {
-        expect(callArg).not.toContain('DATE(dossier.lockedAt)');
+        expect(callArg).not.toContain('DATE(');
         expect(callArg).not.toContain('COALESCE');
       }
+    });
+
+    it('filters by dossier.lockedAt when dateBasis is explicitly LOCKED_AT', () => {
+      const andWhereMock = jest.fn().mockReturnThis();
+      const qbMock: any = {
+        andWhere: andWhereMock,
+      };
+
+      (service as any).applyDateFilter(qbMock, {
+        periodStart: '2026-01-01',
+        periodEnd: '2026-01-31',
+        dateBasis: ReportDateBasis.LOCKED_AT,
+      });
+
+      expect(andWhereMock).toHaveBeenCalledWith('dossier.lockedAt IS NOT NULL');
+      expect(andWhereMock).toHaveBeenCalledWith(
+        'dossier.lockedAt >= :periodStart AND dossier.lockedAt <= :periodEnd',
+        {
+          periodStart: new Date('2025-12-31T17:00:00.000Z'),
+          periodEnd: new Date('2026-01-31T16:59:59.999Z'),
+        },
+      );
     });
 
     it('skips applying date filter when period boundaries are missing', () => {
@@ -343,13 +368,131 @@ describe('ReportsService', () => {
       });
       const wb = XLSX.read(xlsxResult.buffer, { type: 'buffer' });
       const sheet = wb.Sheets[wb.SheetNames[0]];
-      const parsedRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet);
+      const parsedRows =
+        XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet);
       expect(parsedRows[0].dossierCode).toBe("'=cmd|/c calc");
       expect(parsedRows[0].dossierName).toBe("'+SUM(1,2)");
       expect(parsedRows[0].customerName).toBe("'-1+1");
       expect(parsedRows[0].notes).toBe("'@IMPORTXML");
       expect(parsedRows[0].revenueNet).toBe(1000000);
       expect(parsedRows[0].delta).toBe(-500);
+    });
+
+    it('includes all active SALES users (even with zero post-approval dossiers) and counts APPROVED/COMPLETED/LOCKED in sales-performance report', async () => {
+      const setParameterSpy = jest.fn();
+      const createChainableQb = (
+        rawRows: unknown[],
+        summaryRow?: unknown,
+      ): any => {
+        const qb: any = {
+          expressionMap: { orderBys: {}, groupBys: [] },
+          clone: jest.fn(() => createChainableQb(rawRows, summaryRow)),
+          select: jest.fn().mockReturnThis(),
+          addSelect: jest.fn().mockReturnThis(),
+          leftJoin: jest.fn().mockReturnThis(),
+          innerJoin: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          setParameter: jest.fn().mockImplementation(function (k, v) {
+            setParameterSpy(k, v);
+            return this;
+          }),
+          groupBy: jest.fn().mockReturnThis(),
+          addGroupBy: jest.fn().mockReturnThis(),
+          orderBy: jest.fn().mockReturnThis(),
+          addOrderBy: jest.fn().mockReturnThis(),
+          skip: jest.fn().mockReturnThis(),
+          take: jest.fn().mockReturnThis(),
+          getRawMany: jest.fn().mockResolvedValue(rawRows),
+          getRawOne: jest.fn().mockResolvedValue(
+            summaryRow ?? {
+              revenueGross: '10800000',
+              revenueNet: '10000000',
+              costGross: '8640000',
+              costNet: '8000000',
+            },
+          ),
+        };
+        return qb;
+      };
+
+      const aggRows = [
+        {
+          salesUserId: 'sales-1',
+          employeeCode: 'NV01',
+          salesUserName: 'Dương Thị Thùy Trang',
+          salesUserEmail: 'trang@skylux.vn',
+          departmentId: 'dept-1',
+          dossierCount: '2',
+          successfulDossierCount: '2',
+          revenueGross: '10800000',
+          revenueNet: '10000000',
+          costGross: '8640000',
+          costNet: '8000000',
+        },
+      ];
+      const dossierQb = createChainableQb(aggRows);
+      const userQb = createChainableQb([
+        {
+          salesUserId: 'sales-1',
+          employeeCode: 'NV01',
+          salesUserName: 'Dương Thị Thùy Trang',
+          salesUserEmail: 'trang@skylux.vn',
+          departmentId: 'dept-1',
+        },
+        {
+          salesUserId: 'sales-2',
+          employeeCode: 'NV02',
+          salesUserName: 'Nguyễn Văn Sales Hai',
+          salesUserEmail: 'sales2@skylux.vn',
+          departmentId: 'dept-1',
+        },
+      ]);
+
+      (service as any).dossierRepository = {
+        createQueryBuilder: jest.fn(() => dossierQb),
+      };
+      (service as any).userRepository = {
+        createQueryBuilder: jest.fn(() => userQb),
+      };
+
+      const result = await service.getSalesPerformanceReport(
+        'org-1',
+        { page: 1, pageSize: 20 },
+        { userId: 'ceo-1', roles: ['CEO_ADMIN'], permissions: ['*'] },
+      );
+
+      expect(setParameterSpy).toHaveBeenCalledWith('successfulStatuses', [
+        'APPROVED',
+        'COMPLETED',
+        'LOCKED',
+      ]);
+      const existsClause = userQb.andWhere.mock.calls
+        .map((call: unknown[]) => String(call[0]))
+        .find((sql: string) => sql.includes('EXISTS'));
+      expect(existsClause).toBeDefined();
+      expect(existsClause).toContain('"salesUser"."id"');
+      expect(existsClause).not.toMatch(/[^"]salesUser\.id/);
+      expect(result.meta.total).toBe(2);
+      expect(result.data).toHaveLength(2);
+      expect(result.data[0].salesUserId).toBe('sales-1');
+      expect(result.data[0].revenueNet).toBe(10_000_000);
+      expect(result.data[1]).toEqual({
+        salesUserId: 'sales-2',
+        employeeCode: 'NV02',
+        salesUserName: 'Nguyễn Văn Sales Hai',
+        salesUserEmail: 'sales2@skylux.vn',
+        departmentId: 'dept-1',
+        dossierCount: 0,
+        successfulDossierCount: 0,
+        closeRate: 0,
+        revenueGross: 0,
+        revenueNet: 0,
+        costGross: 0,
+        costNet: 0,
+        profit: 0,
+        profitMargin: 0,
+      });
     });
   });
 });

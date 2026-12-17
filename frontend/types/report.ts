@@ -45,6 +45,7 @@ export interface RevenueReportRow {
   customerName?: string;
   salesUserId?: string;
   salesUserName?: string;
+  approvedAt?: string;
   lockedAt?: string;
   dossierStatus: string;
   currency: string;
