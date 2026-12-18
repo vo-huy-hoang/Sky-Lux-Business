@@ -49,6 +49,10 @@ import {
 } from '../audit-logs/audit-event.constants';
 import { RedisService } from '../../common/redis/redis.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
+import {
+  normalizeCustomerEmail,
+  normalizeCustomerPhone,
+} from '../imports/customer-contact-policy';
 import { KpisService } from '../kpis/kpis.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import {
@@ -373,7 +377,14 @@ export class DossierWorkflowService {
         throw err;
       }
       const savedEstimate = estimate
-        ? await this.applyEstimateAction(estimates, estimate, user, action)
+        ? await this.applyEstimateAction(
+            estimates,
+            estimate,
+            savedDossier,
+            manager,
+            user,
+            action,
+          )
         : undefined;
 
       const changeRequest =
@@ -603,6 +614,8 @@ export class DossierWorkflowService {
   private async applyEstimateAction(
     repository: Repository<Estimate>,
     estimate: Estimate,
+    dossier: Dossier,
+    manager: EntityManager,
     user: CurrentUserPayload,
     action: WorkflowAction,
   ) {
@@ -624,6 +637,34 @@ export class DossierWorkflowService {
     if (status === EstimateStatus.APPROVED) {
       estimate.approvedAt = new Date();
       estimate.approvedBy = user.id;
+    }
+    if (
+      status === EstimateStatus.SUBMITTED ||
+      status === EstimateStatus.APPROVED
+    ) {
+      const customerRepo =
+        typeof manager?.getRepository === 'function'
+          ? manager.getRepository(Customer)
+          : null;
+      if (
+        dossier.customerId &&
+        customerRepo &&
+        typeof customerRepo.findOne === 'function'
+      ) {
+        const customer = await customerRepo.findOne({
+          where: {
+            id: dossier.customerId,
+            organizationId: dossier.organizationId,
+          },
+        });
+        if (customer) {
+          estimate.customerPhoneSnapshot =
+            normalizeCustomerPhone(customer.phone) || null;
+          estimate.customerEmailSnapshot =
+            normalizeCustomerEmail(customer.email) || null;
+          estimate.contactSnapshotAt = new Date();
+        }
+      }
     }
     try {
       return await repository.save(estimate);

@@ -1,24 +1,22 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { App, Button, Card, Col, InputNumber, Row, Tag, Typography } from 'antd';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarOutlined,
-  ClockCircleOutlined,
   DollarOutlined,
   FolderOpenOutlined,
-  RiseOutlined,
   TeamOutlined,
   WarningOutlined,
-  WalletOutlined,
-  PayCircleOutlined,
 } from '@ant-design/icons';
 import { date, money } from '../types';
 import { DossierScheduleInlineEditor } from './DossierScheduleInlineEditor';
 import { useDossierFinanceSummary } from '@/hooks/use-payments';
 import { paymentsService } from '@/services/payments.service';
 import { queryKeys } from '@/lib/query-keys';
+import { getDisplayCode } from '@/lib/display-code';
 
 const { Text } = Typography;
 
@@ -164,7 +162,7 @@ function PaymentEntry({
         onChange={(value) => setAmount(value)}
         placeholder="Khoản thu mới"
         size="small"
-        className="w-[132px]"
+        className="w-[140px]"
         controls={false}
         disabled={!isSummaryReady || remainingDebt <= 0}
         formatter={(value) => (value ? Number(value).toLocaleString('vi-VN') : '')}
@@ -181,9 +179,9 @@ function PaymentEntry({
           ? 'Đang tải...'
           : isSummaryError
             ? 'Thử lại'
-          : remainingDebt > 0
-            ? 'Ghi nhận'
-            : 'Đã đủ công nợ'}
+            : remainingDebt > 0
+              ? 'Ghi nhận'
+              : 'Đã đủ công nợ'}
       </Button>
     </div>
   );
@@ -206,9 +204,6 @@ export function DossierSummaryCards({
   estimate,
   currentEstimate,
   revenue,
-  cost,
-  profit,
-  margin,
   meta,
   isDrawer = false,
 }: DossierSummaryCardsProps) {
@@ -225,188 +220,208 @@ export function DossierSummaryCards({
     0,
   );
 
-  return (
-    <Row gutter={[12, 12]}>
-      <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
-        {(() => {
-          const customerPhone =
-            typeof dossier?.customer?.phone === 'string' ||
-            typeof dossier?.customer?.phone === 'number'
-              ? String(dossier.customer.phone).trim()
-              : '';
-          const customerEmail =
-            typeof dossier?.customer?.email === 'string'
-              ? dossier.customer.email.trim()
-              : '';
+  const customerPhone =
+    typeof dossier?.customer?.phone === 'string' ||
+    typeof dossier?.customer?.phone === 'number'
+      ? String(dossier.customer.phone).trim()
+      : '';
+  const customerEmail =
+    typeof dossier?.customer?.email === 'string'
+      ? dossier.customer.email.trim()
+      : '';
+  const customerId = dossier?.customer?.id || dossier?.customerId;
+  const customerDisplayCode = getDisplayCode(dossier?.customer);
 
-          return (
-            <SummaryCard
-              testId="dossier-customer-summary-card"
-              label="Khách hàng"
-              value={
-                dossier?.customerName ||
-                dossier?.customer?.displayName ||
-                dossier?.name ||
-                '-'
-              }
-              sub={dossier?.customer?.code}
-              details={
-                <>
-                  <div className="truncate">
-                    SĐT:{' '}
-                    <span
-                      className={
-                        customerPhone
-                          ? 'text-[var(--color-text)]'
-                          : 'text-[var(--color-text-soft)]'
-                      }
+  return (
+    <div className="space-y-3">
+      {/* Nhóm 1: Thông tin chính hồ sơ */}
+      <Row gutter={[12, 12]}>
+        <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
+          <SummaryCard
+            testId="dossier-customer-summary-card"
+            label="Khách hàng"
+            value={dossier?.customer?.displayName || 'Chưa liên kết khách hàng'}
+            sub={
+              <span className="inline-flex items-center gap-2">
+                <span>{customerDisplayCode || '-'}</span>
+                {customerId && (
+                  <Link href={`/customers/${customerId}`}>
+                    <Button
+                      size="small"
+                      className="h-5 px-2 text-[11px] font-semibold border-emerald-600/60 text-emerald-800 hover:text-emerald-900"
                     >
-                      {customerPhone || 'Chưa có'}
-                    </span>
-                  </div>
-                  <div className="truncate" title={customerEmail || undefined}>
-                    Email:{' '}
-                    <span
-                      className={
-                        customerEmail
-                          ? 'text-[var(--color-text)]'
-                          : 'text-[var(--color-text-soft)]'
-                      }
+                      Hồ sơ
+                    </Button>
+                  </Link>
+                )}
+              </span>
+            }
+            details={
+              <>
+                <div className="truncate">
+                  SĐT:{' '}
+                  {customerPhone ? (
+                    <a
+                      href={`tel:${customerPhone}`}
+                      className="font-mono font-medium text-[var(--color-text)] hover:text-emerald-700 hover:underline"
                     >
-                      {customerEmail || 'Chưa có'}
-                    </span>
-                  </div>
-                </>
-              }
-              icon={<TeamOutlined />}
-            />
-          );
-        })()}
-      </Col>
-      <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
-        <SummaryCard
-          label="Tuyến / Chương trình"
-          value={dossier?.route || dossier?.name || '-'}
-          sub={
-            dossier?.startDate && dossier?.endDate
-              ? `${date(dossier.startDate)} - ${date(dossier.endDate)}`
-              : undefined
-          }
-          icon={<FolderOpenOutlined />}
-        />
-      </Col>
-      <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
-        <SummaryCard
-          label="Sales phụ trách"
-          value={dossier?.salesUser?.fullName || '-'}
-          sub={dossier?.salesUser?.email}
-          icon={<TeamOutlined />}
-          tone="gold"
-        />
-      </Col>
-      <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
-        <SummaryCard
-          label="Điều hành phụ trách"
-          value={dossier?.operatorUser?.fullName || '-'}
-          sub={dossier?.operatorUser?.email}
-          icon={<TeamOutlined />}
-        />
-      </Col>
-      <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
-        <SummaryCard
-          label="Thời gian"
-          value={dossier?.startDate ? `Từ ${date(dossier.startDate)}` : '-'}
-          sub={dossier?.endDate ? `Đến ${date(dossier.endDate)}` : undefined}
-          icon={<CalendarOutlined />}
-          action={<DossierScheduleInlineEditor dossier={dossier} />}
-        />
-      </Col>
-      <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
-        <SummaryCard
-          label="Số ngày"
-          value={dossier?.tourDuration || 'Chưa có dữ liệu'}
-          icon={<ClockCircleOutlined />}
-        />
-      </Col>
-      <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
-        <SummaryCard
-          label="Trạng thái hồ sơ"
-          value={<Tag className={meta.className}>{meta.label}</Tag>}
-          sub={
-            currentEstimate
-              ? `Dự toán v${currentEstimate.versionNo}`
-              : 'Chưa có dự toán'
-          }
-          icon={<WarningOutlined />}
-          tone="gold"
-        />
-      </Col>
-      <Col xs={24} md={8} xl={isDrawer ? 8 : 4}>
-        <SummaryCard
-          label="Doanh thu"
-          value={money(revenue, estimate?.currency)}
-          sub="Chưa VAT theo dòng dự toán"
-          icon={<DollarOutlined />}
-        />
-      </Col>
-      <Col xs={24} md={8} xl={isDrawer ? 8 : 4}>
-        <SummaryCard
-          label="Chi phí"
-          value={money(cost, estimate?.currency)}
-          sub="Chưa VAT theo dòng dự toán"
-          icon={<DollarOutlined />}
-          tone="gold"
-        />
-      </Col>
-      <Col xs={24} md={8} xl={isDrawer ? 8 : 4}>
-        <SummaryCard
-          label="Lợi nhuận gộp"
-          value={money(profit, estimate?.currency)}
-          sub={`${margin}%`}
-          icon={<RiseOutlined />}
-        />
-      </Col>
-      <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
-        <SummaryCard
-          label="Đã thu (Khách trả)"
-          value={
-            isFinanceSummaryReady
-              ? money(totalPaid, estimate?.currency)
-              : isFinanceSummaryError
-                ? 'Không tải được'
-                : 'Đang tải...'
-          }
-          sub="Nhập khoản thu mới bên dưới"
-          icon={<WalletOutlined />}
-          tone="green"
-          action={
-            <PaymentEntry
-              dossierId={dossier?.id}
-              isLocked={isLocked}
-              remainingDebt={remainingDebt}
-              isSummaryReady={isFinanceSummaryReady}
-              isSummaryLoading={isFinanceSummaryLoading}
-              isSummaryError={isFinanceSummaryError}
-              onRetry={() => financeSummaryQuery.refetch()}
-            />
-          }
-        />
-      </Col>
-      <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
-        <SummaryCard
-          label="Công nợ còn lại"
-          value={
-            isFinanceSummaryReady
-              ? money(remainingDebt, estimate?.currency)
-              : isFinanceSummaryError
-                ? 'Không tải được'
-                : 'Đang tải...'
-          }
-          sub="Tổng phải thu trừ số đã thu"
-          icon={<PayCircleOutlined />}
-          tone="gold"
-        />
-      </Col>
-    </Row>
+                      {customerPhone}
+                    </a>
+                  ) : (
+                    <span className="text-[var(--color-text-soft)]">Chưa có</span>
+                  )}
+                </div>
+                <div className="truncate" title={customerEmail || undefined}>
+                  Email:{' '}
+                  {customerEmail ? (
+                    <a
+                      href={`mailto:${customerEmail}`}
+                      className="font-medium text-[var(--color-text)] hover:text-emerald-700 hover:underline"
+                    >
+                      {customerEmail}
+                    </a>
+                  ) : (
+                    <span className="text-[var(--color-text-soft)]">Chưa có</span>
+                  )}
+                </div>
+              </>
+            }
+            icon={<TeamOutlined />}
+          />
+        </Col>
+
+        <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
+          <SummaryCard
+            label="Tuyến / Chương trình"
+            value={dossier?.route || dossier?.name || '-'}
+            sub={
+              dossier?.startDate && dossier?.endDate
+                ? `${date(dossier.startDate)} - ${date(dossier.endDate)}`
+                : undefined
+            }
+            details={
+              dossier?.route && dossier?.name && dossier.route !== dossier.name ? (
+                <div className="truncate" title={dossier.name}>
+                  {dossier.name}
+                </div>
+              ) : undefined
+            }
+            icon={<FolderOpenOutlined />}
+          />
+        </Col>
+
+        <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
+          <SummaryCard
+            label="Ngày đi - Ngày về"
+            value={
+              dossier?.startDate
+                ? dossier?.endDate
+                  ? `${date(dossier.startDate)} → ${date(dossier.endDate)}`
+                  : `Từ ${date(dossier.startDate)}`
+                : '-'
+            }
+            sub={
+              dossier?.tourDuration
+                ? `Thời lượng: ${dossier.tourDuration}`
+                : 'Chưa có thời lượng'
+            }
+            icon={<CalendarOutlined />}
+            action={<DossierScheduleInlineEditor dossier={dossier} />}
+          />
+        </Col>
+
+        <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
+          <SummaryCard
+            label="Trạng thái & Sale phụ trách"
+            value={
+              <span className="inline-flex items-center gap-2">
+                <Tag className={`${meta.className} m-0`}>{meta.label}</Tag>
+                <span className="text-xs font-medium text-[var(--color-text-muted)]">
+                  {currentEstimate ? `v${currentEstimate.versionNo}` : 'Chưa có DT'}
+                </span>
+              </span>
+            }
+            sub={`Sale: ${dossier?.salesUser?.fullName || '-'}`}
+            details={
+              dossier?.salesUser?.email ? (
+                <div className="truncate">{dossier.salesUser.email}</div>
+              ) : undefined
+            }
+            icon={<WarningOutlined />}
+            tone="gold"
+          />
+        </Col>
+      </Row>
+
+      {/* Nhóm 2: Thanh toán gọn (Doanh thu - Đã thu - Còn phải thu) */}
+      <Card
+        className="ceo-card"
+        data-testid="dossier-payment-summary-group"
+        styles={{ body: { padding: '14px 18px' } }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-6 sm:gap-10">
+            <div className="flex items-center gap-2.5">
+              <span className="ceo-metric-icon h-9 w-9 shrink-0 bg-[var(--color-primary-soft)] text-[var(--color-primary-600)]">
+                <DollarOutlined />
+              </span>
+              <div>
+                <div className="text-[11px] font-medium text-[var(--color-text-muted)]">
+                  Doanh thu
+                </div>
+                <div className="text-sm font-bold text-slate-900">
+                  {money(revenue, estimate?.currency)}
+                </div>
+                <div className="text-[11px] text-[var(--color-text-muted)]">
+                  Chưa VAT theo dự toán
+                </div>
+              </div>
+            </div>
+
+            <div className="border-l border-slate-200/80 pl-5">
+              <div className="text-[11px] font-medium text-[var(--color-text-muted)]">
+                Đã thu (Khách trả)
+              </div>
+              <div className="text-sm font-bold text-emerald-700">
+                {isFinanceSummaryReady
+                  ? money(totalPaid, estimate?.currency)
+                  : isFinanceSummaryError
+                    ? 'Không tải được'
+                    : 'Đang tải...'}
+              </div>
+              <div className="text-[11px] text-[var(--color-text-muted)]">
+                Thực thu từ khách
+              </div>
+            </div>
+
+            <div className="border-l border-slate-200/80 pl-5">
+              <div className="text-[11px] font-medium text-[var(--color-text-muted)]">
+                Còn phải thu
+              </div>
+              <div className="text-sm font-bold text-amber-700">
+                {isFinanceSummaryReady
+                  ? money(remainingDebt, estimate?.currency)
+                  : isFinanceSummaryError
+                    ? 'Không tải được'
+                    : 'Đang tải...'}
+              </div>
+              <div className="text-[11px] text-[var(--color-text-muted)]">
+                Công nợ còn lại
+              </div>
+            </div>
+          </div>
+
+          <PaymentEntry
+            dossierId={dossier?.id}
+            isLocked={isLocked}
+            remainingDebt={remainingDebt}
+            isSummaryReady={isFinanceSummaryReady}
+            isSummaryLoading={isFinanceSummaryLoading}
+            isSummaryError={isFinanceSummaryError}
+            onRetry={() => financeSummaryQuery.refetch()}
+          />
+        </div>
+      </Card>
+    </div>
   );
 }

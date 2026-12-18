@@ -79,10 +79,10 @@ export const DossierArchivedTable: React.FC<DossierArchivedTableProps> = ({
         render: (_: unknown, record: DossierItem) => (
           <div className="flex flex-col">
             <Text strong>
-              {record.customerName || record.customer?.displayName || '-'}
+              {record.customer?.displayName || 'Chưa liên kết khách hàng'}
             </Text>
             <Text type="secondary" className="text-xs">
-              {record.customer?.code || record.customerId || '-'}
+              {record.customer?.displayCode || record.customer?.code || '-'}
             </Text>
           </div>
         ),

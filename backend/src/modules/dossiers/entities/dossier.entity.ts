@@ -38,14 +38,17 @@ export class Dossier extends BaseEntity {
   @Column({ type: 'varchar', length: 50 })
   code: string;
 
+  @Column({ name: 'display_code', type: 'varchar', length: 50, nullable: true })
+  displayCode?: string;
+
   @Column({ type: 'varchar', length: 255 })
   name: string;
 
   @Column({ name: 'customer_id', type: 'uuid' })
   customerId: string;
 
-  // Preserve the customer name from the source dossier/import. The related
-  // customer is a shared master record and may be edited independently.
+  // Legacy snapshot retained for existing records only. Current customer
+  // details must be read from the linked Customer relation.
   @Column({
     name: 'customer_name',
     type: 'varchar',

@@ -41,7 +41,14 @@ import { DossierStatus, PaymentStatus } from '../../common/enums';
 import { hasAuthenticSuperAdmin } from '../../common/constants/system-roles';
 import { toPublicUser } from '../../common/utils/public-user';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { DisplayCodeService } from '../audit-logs/display-code.service';
 import { DossierAccessPolicyService } from './dossier-access-policy.service';
+import { UpdateDisplayCodeDto } from '../../common/dto/update-display-code.dto';
+import {
+  buildInitialDisplayCode,
+  normalizeDisplayCodeReason,
+  validateDisplayCodeFormat,
+} from '../../common/utils/display-code.util';
 import {
   AuditAction,
   AuditEntityType,
@@ -87,6 +94,8 @@ export class DossiersService {
     private readonly notificationsService?: NotificationsService,
     @Optional()
     private readonly customerAccessPolicy?: CustomerAccessPolicyService,
+    @Optional()
+    private readonly displayCodeService?: DisplayCodeService,
   ) {
     this.dossierRepository = createTenantScopedRepository(dossierRepository);
   }
@@ -208,7 +217,7 @@ export class DossiersService {
     const normalizedSearch = search?.trim();
     if (normalizedSearch) {
       queryBuilder.andWhere(
-        '(dossier.code ILIKE :search OR dossier.name ILIKE :search OR dossier.route ILIKE :search OR dossier.customerName ILIKE :search OR customer.code ILIKE :search OR customer.displayName ILIKE :search OR customer.phone ILIKE :search OR customer.email ILIKE :search)',
+        '(dossier.code ILIKE :search OR dossier.displayCode ILIKE :search OR dossier.name ILIKE :search OR dossier.route ILIKE :search OR customer.code ILIKE :search OR customer.displayCode ILIKE :search OR customer.displayName ILIKE :search OR customer.phone ILIKE :search OR customer.email ILIKE :search)',
         { search: `%${normalizedSearch}%` },
       );
     }
@@ -333,7 +342,7 @@ export class DossiersService {
     const normalizedSearch = search?.trim();
     if (normalizedSearch) {
       queryBuilder.andWhere(
-        '(dossier.code ILIKE :search OR dossier.name ILIKE :search OR dossier.route ILIKE :search OR dossier.customerName ILIKE :search OR customer.code ILIKE :search OR customer.displayName ILIKE :search)',
+        '(dossier.code ILIKE :search OR dossier.displayCode ILIKE :search OR dossier.name ILIKE :search OR dossier.route ILIKE :search OR customer.code ILIKE :search OR customer.displayCode ILIKE :search OR customer.displayName ILIKE :search)',
         { search: `%${normalizedSearch}%` },
       );
     }
@@ -463,7 +472,7 @@ export class DossiersService {
     user: CurrentUserPayload,
     createDossierDto: CreateDossierDto,
   ): Promise<Dossier> {
-    const { code } = createDossierDto;
+    const { code, displayCode } = createDossierDto;
     const organizationId = user.organizationId;
 
     const existingCode = await this.dossierRepository.findOne({
@@ -474,6 +483,16 @@ export class DossiersService {
         `Mã hồ sơ "${code}" đã tồn tại trong tổ chức của bạn`,
       );
     }
+
+    const resolvedDisplayCode = buildInitialDisplayCode(code, displayCode);
+    await this.displayCodeService?.assertUniqueDisplayCode(
+      this.dossierRepository as unknown as Repository<Dossier>,
+      'dossier',
+      organizationId,
+      resolvedDisplayCode,
+      undefined,
+      'Hồ sơ',
+    );
 
     if (
       !this.dossierAccessPolicy.isAdmin(user) &&
@@ -508,6 +527,7 @@ export class DossiersService {
 
     const dossier = this.dossierRepository.create({
       ...createDossierDto,
+      displayCode: resolvedDisplayCode,
       organizationId,
       status: DossierStatus.DRAFT,
       salesUserId: createDossierDto.salesUserId || user.id,
@@ -540,10 +560,20 @@ export class DossiersService {
     const organizationId = user.organizationId;
     const {
       code,
+      displayCode,
       status,
       version: expectedVersion,
       ...updateData
     } = updateDossierDto;
+
+    if (
+      displayCode !== undefined &&
+      displayCode !== (initialDossier.displayCode ?? initialDossier.code)
+    ) {
+      throw new BadRequestException(
+        'Vui lòng sử dụng chức năng cập nhật mã hiển thị hồ sơ kèm lý do thay đổi.',
+      );
+    }
 
     if (
       expectedVersion !== undefined &&
@@ -805,6 +835,118 @@ export class DossiersService {
     return updatedDossier;
   }
 
+  async updateDisplayCode(
+    user: CurrentUserPayload,
+    id: string,
+    dto: UpdateDisplayCodeDto,
+  ): Promise<Dossier> {
+    const initialDossier = await this.findOne(user, id, false);
+    this.dossierAccessPolicy.assertCanMutate(user, initialDossier, id, {
+      allowedPermissions: [
+        'dossier.update',
+        'dossier.manage.all',
+        'dossier.manage.own',
+      ],
+    });
+
+    if (
+      dto.version !== undefined &&
+      initialDossier.version !== dto.version
+    ) {
+      throw new ConflictException(
+        'Hồ sơ đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
+      );
+    }
+
+    const normalizedDisplayCode = validateDisplayCodeFormat(dto.displayCode);
+    const reason = normalizeDisplayCodeReason(dto.reason);
+    const organizationId = user.organizationId;
+
+    await this.dataSource.transaction(async (manager) => {
+      const txDossierRepo = manager.getRepository(Dossier);
+      const dossier = await txDossierRepo
+        .createQueryBuilder('dossier')
+        .setLock('pessimistic_write')
+        .where('dossier.id = :id', { id })
+        .andWhere('dossier.organizationId = :organizationId', {
+          organizationId,
+        })
+        .getOne();
+
+      if (!dossier) {
+        throw new NotFoundException(`Không tìm thấy hồ sơ với ID "${id}"`);
+      }
+
+      if (dto.version !== undefined && dossier.version !== dto.version) {
+        throw new ConflictException(
+          'Hồ sơ đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
+        );
+      }
+
+      if (dossier.status === DossierStatus.LOCKED) {
+        throw new BadRequestException(
+          'Không thể chỉnh sửa mã hiển thị khi hồ sơ đã bị khóa',
+        );
+      }
+
+      const previousDisplayCode = dossier.displayCode ?? dossier.code;
+      if (
+        String(previousDisplayCode ?? '').trim().toUpperCase() ===
+        normalizedDisplayCode
+      ) {
+        throw new BadRequestException(
+          'Mã hiển thị mới phải khác mã hiển thị hiện tại',
+        );
+      }
+
+      await this.displayCodeService?.assertUniqueDisplayCode(
+        txDossierRepo,
+        'dossier',
+        organizationId,
+        normalizedDisplayCode,
+        id,
+        'Hồ sơ',
+      );
+
+      dossier.displayCode = normalizedDisplayCode;
+      try {
+        await txDossierRepo.save(dossier);
+      } catch (err) {
+        if (err instanceof OptimisticLockVersionMismatchError) {
+          throw new ConflictException(
+            'Hồ sơ đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
+          );
+        }
+        throw err;
+      }
+
+      await this.displayCodeService?.recordChange(manager, {
+        organizationId,
+        entityType: 'DOSSIER',
+        entityId: id,
+        oldDisplayCode: previousDisplayCode,
+        newDisplayCode: normalizedDisplayCode,
+        reason,
+        changedBy: user.id,
+        entityStatusAtChange: dossier.status,
+      });
+    });
+
+    return this.findOne(user, id, false);
+  }
+
+  async getDisplayCodeHistory(user: CurrentUserPayload, id: string) {
+    await this.findOne(user, id, false);
+    if (!this.displayCodeService) {
+      return { data: [] };
+    }
+    return this.displayCodeService.getHistory(
+      user.organizationId,
+      'DOSSIER',
+      id,
+    );
+  }
+
   private hasFieldChanged(
     incoming: string | null | undefined,
     current: string | null | undefined,
@@ -1019,6 +1161,7 @@ export class DossiersService {
   private auditSnapshot(dossier: Dossier): Record<string, unknown> {
     return {
       code: dossier.code,
+      displayCode: dossier.displayCode ?? dossier.code,
       name: dossier.name,
       customerId: dossier.customerId,
       customerName: dossier.customerName ?? null,

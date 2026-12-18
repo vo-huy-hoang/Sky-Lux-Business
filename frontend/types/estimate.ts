@@ -72,6 +72,9 @@ export interface EstimateItem {
   approvedBy?: string;
   submittedAt?: string;
   approvedAt?: string;
+  customerPhoneSnapshot?: string | null;
+  customerEmailSnapshot?: string | null;
+  contactSnapshotAt?: string | null;
   createdAt: string;
   updatedAt: string;
   revenueLines?: EstimateRevenueLine[];
@@ -86,9 +89,17 @@ export interface EstimateItem {
 
     id: string;
     code?: string;
+    displayCode?: string;
     name?: string;
     route?: string;
-    customer?: { id: string; code?: string; displayName?: string };
+    customer?: {
+      id: string;
+      code?: string;
+      displayCode?: string;
+      displayName?: string;
+      phone?: string | null;
+      email?: string | null;
+    };
   };
 }
 

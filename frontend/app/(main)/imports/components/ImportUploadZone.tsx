@@ -99,7 +99,7 @@ export function ImportUploadZone({
               return false;
             }}
             disabled={isUploading}
-            className="rounded-xl border border-dashed border-emerald-300 hover:border-emerald-500 bg-emerald-50/20 hover:bg-emerald-50/40 transition-colors cursor-pointer"
+            className="block [&_.ant-upload-drag]:!rounded-xl [&_.ant-upload-drag]:!border [&_.ant-upload-drag]:!border-dashed [&_.ant-upload-drag]:!border-emerald-300 [&_.ant-upload-drag:hover]:!border-emerald-500 [&_.ant-upload-drag]:!bg-emerald-50/20 [&_.ant-upload-drag:hover]:!bg-emerald-50/40 [&_.ant-upload-drag]:!transition-colors"
             style={{ padding: '14px 12px', background: 'transparent' }}
           >
             <div className="flex flex-col items-center justify-center text-center">

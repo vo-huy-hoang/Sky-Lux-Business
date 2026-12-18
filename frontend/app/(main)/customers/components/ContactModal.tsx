@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import { Modal, Form, Input, Switch, message } from 'antd';
+import { App, Modal, Form, Input, Switch } from 'antd';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { customersService } from '@/services/customers.service';
 import { queryKeys } from '@/lib/query-keys';
@@ -22,6 +22,7 @@ export const ContactModal: React.FC<ContactModalProps> = ({
   onCancel,
   onSuccess,
 }) => {
+  const { message } = App.useApp();
   const [form] = Form.useForm();
   const queryClient = useQueryClient();
   const isEditing = !!contact?.id;

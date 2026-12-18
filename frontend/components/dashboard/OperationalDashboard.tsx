@@ -156,8 +156,8 @@ export function OperationalDashboard() {
       width: 220,
       render: (_: unknown, record: DossierItem) => (
         <div className="flex flex-col min-w-0">
-          <Text strong className="truncate block" title={record.customer?.displayName || record.name}>
-            {record.customer?.displayName || record.name}
+          <Text strong className="truncate block" title={record.customer?.displayName || 'Chưa liên kết khách hàng'}>
+            {record.customer?.displayName || 'Chưa liên kết khách hàng'}
           </Text>
           <Text type="secondary" className="text-xs truncate block" title={record.route || '-'}>
             {record.route || '-'}

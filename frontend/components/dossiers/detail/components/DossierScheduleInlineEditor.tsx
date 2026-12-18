@@ -70,9 +70,8 @@ export const DossierScheduleInlineEditor: React.FC<
     return (
       <Button
         size="small"
-        type="link"
         icon={<EditOutlined />}
-        className={`px-0 text-xs font-medium ${compact ? 'h-auto' : ''}`}
+        className={`text-xs font-semibold border-emerald-600/60 text-emerald-800 hover:text-emerald-900 ${compact ? 'h-6 px-2' : ''}`}
         onClick={() => {
           setRange([
             parseScheduleDateInput(dossier.startDate),
