@@ -33,6 +33,7 @@ import { CustomerItem, CustomerContact } from '@/types/customer';
 import { DossierItem } from '@/types/dossier';
 import { ContactModal } from './ContactModal';
 import { queryKeys } from '@/lib/query-keys';
+import { getDisplayCode } from '@/lib/display-code';
 import {
   getCustomerTypeLabel,
   getCustomerTypeTagClassName,
@@ -194,9 +195,11 @@ export const CustomerDetailDrawer: React.FC<CustomerDetailDrawerProps> = ({
   const dossierColumns = [
     {
       title: 'Mã hồ sơ',
-      dataIndex: 'code',
+      dataIndex: 'displayCode',
       key: 'code',
-      render: (code: string) => <Text strong>{code}</Text>,
+      render: (_: string, record: DossierItem) => (
+        <Text strong>{getDisplayCode(record)}</Text>
+      ),
     },
     {
       title: 'Tên tour / Tuyến đường',
@@ -251,7 +254,7 @@ export const CustomerDetailDrawer: React.FC<CustomerDetailDrawerProps> = ({
         <Space>
           {isCorporateCustomerType(customer?.customerType) ? <BankOutlined /> : <UserOutlined />}
           <span>{customer?.displayName || 'Chi tiết khách hàng'}</span>
-          {customer?.code && <Tag className="skylux-status-info">{customer.code}</Tag>}
+          {customer && <Tag className="skylux-status-info">{getDisplayCode(customer)}</Tag>}
         </Space>
       }
       placement="right"
@@ -281,7 +284,7 @@ export const CustomerDetailDrawer: React.FC<CustomerDetailDrawerProps> = ({
               children: (
                 <Descriptions bordered column={2} size="small">
                   <Descriptions.Item label="Mã khách hàng">
-                    <Text strong>{customer.code}</Text>
+                    <Text strong>{getDisplayCode(customer)}</Text>
                   </Descriptions.Item>
                   <Descriptions.Item label="Loại khách hàng">
                     <Tag className={getCustomerTypeTagClassName(customer.customerType)}>
@@ -302,10 +305,22 @@ export const CustomerDetailDrawer: React.FC<CustomerDetailDrawerProps> = ({
                     </Tag>
                   </Descriptions.Item>
                   <Descriptions.Item label="Số điện thoại">
-                    {customer.phone || '-'}
+                    {customer.phone ? (
+                      <a href={`tel:${customer.phone}`} className="text-emerald-700 hover:underline">
+                        {customer.phone}
+                      </a>
+                    ) : (
+                      '-'
+                    )}
                   </Descriptions.Item>
                   <Descriptions.Item label="Email">
-                    {customer.email || '-'}
+                    {customer.email ? (
+                      <a href={`mailto:${customer.email}`} className="text-emerald-700 hover:underline">
+                        {customer.email}
+                      </a>
+                    ) : (
+                      '-'
+                    )}
                   </Descriptions.Item>
                   <Descriptions.Item label="Ngày sinh nhật">
                     {customer.dateOfBirth

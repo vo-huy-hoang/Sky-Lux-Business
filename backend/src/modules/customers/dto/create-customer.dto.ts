@@ -6,11 +6,14 @@ import {
   IsArray,
   MaxLength,
   ValidateNested,
+  ValidateIf,
+  Matches,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { CustomerType } from '../../../common/enums';
 import { CreateCustomerContactDto } from './create-customer-contact.dto';
+import { CUSTOMER_PHONE_FORMAT_REGEX } from '../../imports/customer-contact-policy';
 
 export class CreateCustomerDto {
   @ApiProperty({
@@ -20,6 +23,17 @@ export class CreateCustomerDto {
   @IsString({ message: 'Mã khách hàng phải là một chuỗi ký tự' })
   @MaxLength(50, { message: 'Mã khách hàng không được vượt quá 50 ký tự' })
   code: string;
+
+  @ApiPropertyOptional({
+    description: 'Mã hiển thị khách hàng (có thể tùy chỉnh theo quy tắc)',
+    example: 'MINH-HUY-01',
+  })
+  @IsString({ message: 'Mã hiển thị khách hàng phải là một chuỗi ký tự' })
+  @MaxLength(50, {
+    message: 'Mã hiển thị khách hàng không được vượt quá 50 ký tự',
+  })
+  @IsOptional()
+  displayCode?: string;
 
   @ApiProperty({
     description: 'Loại khách hàng (Cá nhân, Công ty, Tổ chức)',
@@ -50,8 +64,12 @@ export class CreateCustomerDto {
     description: 'Số điện thoại liên hệ chính',
     example: '0912345678',
   })
+  @ValidateIf((_, value) => value !== undefined && value !== null && value !== '')
   @IsString({ message: 'Số điện thoại phải là một chuỗi ký tự' })
   @MaxLength(20, { message: 'Số điện thoại không được vượt quá 20 ký tự' })
+  @Matches(CUSTOMER_PHONE_FORMAT_REGEX, {
+    message: 'Số điện thoại không đúng định dạng (8-20 ký tự số, dấu +, -, ., khoảng trắng)',
+  })
   @IsOptional()
   phone?: string;
 
@@ -59,6 +77,7 @@ export class CreateCustomerDto {
     description: 'Địa chỉ email chính',
     example: 'customer.a@gmail.com',
   })
+  @ValidateIf((_, value) => value !== undefined && value !== null && value !== '')
   @IsEmail({}, { message: 'Email không đúng định dạng' })
   @MaxLength(255, { message: 'Email không được vượt quá 255 ký tự' })
   @IsOptional()

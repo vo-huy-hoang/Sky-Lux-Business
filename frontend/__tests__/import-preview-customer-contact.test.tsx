@@ -259,7 +259,7 @@ describe('Ticket 02: Import Preview Customer Contact & Warnings UX', () => {
       { target: { value: 'invalid-email' } },
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Lưu & Validate lại/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Lưu & kiểm tra lại/i }));
 
     await waitFor(() => {
       expect(
@@ -279,7 +279,7 @@ describe('Ticket 02: Import Preview Customer Contact & Warnings UX', () => {
       { target: { value: 'HuyHoangDN2005@Gmail.com' } },
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Lưu & Validate lại/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Lưu & kiểm tra lại/i }));
 
     await waitFor(() => {
       expect(mockUpdateRowStaging).toHaveBeenCalledWith(

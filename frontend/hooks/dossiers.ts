@@ -11,6 +11,10 @@ import {
   DossierChangeRequestsResponse,
   RespondChangeRequestPayload,
 } from '@/types/dossier';
+import type {
+  DisplayCodeHistoryItem,
+  UpdateDisplayCodePayload,
+} from '@/lib/display-code';
 
 /**
  * Hook lấy danh sách hồ sơ phân trang và tìm kiếm
@@ -185,6 +189,47 @@ export function useRespondToDossierChangeRequest() {
       queryClient.invalidateQueries({
         queryKey: queryKeys.dossiers.detail(variables.dossierId),
       });
+    },
+  });
+}
+
+export function useDossierDisplayCodeHistory(
+  dossierId?: string,
+  options?: { enabled?: boolean },
+) {
+  return useQuery<{ data: DisplayCodeHistoryItem[] }>({
+    queryKey: queryKeys.dossiers.displayCodeHistory(dossierId),
+    queryFn: ({ signal }) =>
+      dossiersService.getDossierDisplayCodeHistory(dossierId!, { signal }),
+    enabled: Boolean(dossierId) && (options?.enabled ?? true),
+  });
+}
+
+export function useUpdateDossierDisplayCode() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: UpdateDisplayCodePayload;
+    }) => dossiersService.updateDossierDisplayCode(id, payload),
+    onSuccess: (data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.dossiers.detail(variables.id),
+      });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.dossiers.displayCodeHistory(variables.id),
+      });
+      queryClient.invalidateQueries({ queryKey: queryKeys.dossiers.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.all });
+      if (data?.id) {
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.estimates.dossierList(data.id),
+        });
+      }
     },
   });
 }

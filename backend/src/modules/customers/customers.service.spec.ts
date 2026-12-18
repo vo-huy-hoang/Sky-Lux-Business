@@ -778,5 +778,44 @@ describe('CustomersService', () => {
       expect(mockContactRepository.remove).not.toHaveBeenCalled();
       expect(mockCustomerRepository.save).not.toHaveBeenCalled();
     });
+
+    it('validates and normalizes phone and email on update, and updates displayCode with mandatory reason', async () => {
+      mockCustomerRepository.findOne.mockResolvedValue({
+        ...mockCustomer,
+        code: 'IMP-5F656CB4',
+        displayCode: 'IMP-5F656CB4',
+      });
+      mockCustomerRepository.save.mockImplementation((c) => Promise.resolve(c));
+
+      await expect(
+        service.update('org-uuid', 'cust-uuid', {
+          phone: 'invalid-phone-abc',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.update('org-uuid', 'cust-uuid', {
+          email: 'not-an-email',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      const updatedContact = await service.update('org-uuid', 'cust-uuid', {
+        phone: '+84 912 345 678',
+        email: '  KimChi@Example.COM ',
+      });
+      expect(updatedContact.phone).toBe('0912345678');
+      expect(updatedContact.email).toBe('kimchi@example.com');
+
+      const updatedCode = await service.updateDisplayCode(
+        'org-uuid',
+        'cust-uuid',
+        {
+          displayCode: 'kh-kim-chi-01',
+          reason: 'Chuẩn hóa mã khách hàng VIP',
+        },
+      );
+      expect(updatedCode.code).toBe('IMP-5F656CB4');
+      expect(updatedCode.displayCode).toBe('KH-KIM-CHI-01');
+    });
   });
 });

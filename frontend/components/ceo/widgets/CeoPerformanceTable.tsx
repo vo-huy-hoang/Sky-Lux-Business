@@ -114,9 +114,9 @@ export function CeoDossiersTable({
       render: (_: unknown, record: DossierItem) => (
         <span
           className="truncate block"
-          title={record.customer?.displayName || record.name}
+          title={record.customer?.displayName || 'Chưa liên kết khách hàng'}
         >
-          {record.customer?.displayName || record.name}
+          {record.customer?.displayName || 'Chưa liên kết khách hàng'}
         </span>
       ),
     },

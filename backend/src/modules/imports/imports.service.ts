@@ -75,6 +75,7 @@ import {
   toFiniteNumber,
 } from '../../common/utils/estimate-valuation.util';
 import { formatVnd, toIsoDateOnly } from '../../common/utils/formatters.util';
+import { buildInitialDisplayCode } from '../../common/utils/display-code.util';
 
 function calculateLinesGrossTotal(
   lines?: Array<ImportedRevenueLine | CustomerBudgetLine>,
@@ -493,6 +494,7 @@ export class ImportsService {
     const customer = manager.create(Customer, {
       organizationId,
       code,
+      displayCode: buildInitialDisplayCode(code),
       displayName,
       customerType: CustomerType.INDIVIDUAL,
       phone: normalizedPhone,
@@ -755,17 +757,33 @@ export class ImportsService {
           dossierFields.endDate ||
           dossierFields.startDate;
 
+        const generatedDossierCode = generateImportedDossierCode(
+          dossierFields.name,
+        );
+        const baseDisplayCode = buildInitialDisplayCode(generatedDossierCode);
+        let resolvedDossierDisplayCode = baseDisplayCode;
+        const existingWithDisplayCode =
+          await transactionalEntityManager.findOne(Dossier, {
+            where: {
+              organizationId,
+              displayCode: resolvedDossierDisplayCode,
+            },
+          });
+        if (existingWithDisplayCode) {
+          resolvedDossierDisplayCode = `${baseDisplayCode.slice(0, 32)}-${randomInt(1000, 9999)}`;
+        }
+
         // Map normalizedData directly to Dossier properties
         const dossierData = {
           ...dossierFields,
           ...(defaultRevenueRecognitionDate
             ? { revenueRecognitionDate: defaultRevenueRecognitionDate }
             : {}),
-          code: generateImportedDossierCode(dossierFields.name),
+          code: generatedDossierCode,
+          displayCode: resolvedDossierDisplayCode,
           organizationId,
           status: legacyTargetStatus,
           customerId: resolvedCustomerId,
-          ...(customerName ? { customerName } : {}),
           ...(businessLine ? { businessLineId: businessLine.id } : {}),
           ...(marketType ? { marketTypeId: marketType.id } : {}),
           ...(businessLineName ? { businessLineName } : {}),
@@ -954,6 +972,16 @@ export class ImportsService {
             }),
           );
 
+          const resolvedCustomer = resolvedCustomerId
+            ? await transactionalEntityManager.findOne(Customer, {
+                where: { id: resolvedCustomerId, organizationId },
+              })
+            : null;
+          const snapshotPhone =
+            normalizeCustomerPhone(resolvedCustomer?.phone ?? phone) || null;
+          const snapshotEmail =
+            normalizeCustomerEmail(resolvedCustomer?.email ?? email) || null;
+
           estimate = await transactionalEntityManager.save(
             Estimate,
             transactionalEntityManager.create(Estimate, {
@@ -969,6 +997,9 @@ export class ImportsService {
               sourceImportSessionId: id,
               currency: 'VND',
               createdBy: session.uploadedBy,
+              customerPhoneSnapshot: snapshotPhone,
+              customerEmailSnapshot: snapshotEmail,
+              contactSnapshotAt: new Date(),
               note: [
                 `Import từ: ${session.fileName}`,
                 sourceSummary?.totalRevenue !== undefined &&
@@ -1072,14 +1103,16 @@ export class ImportsService {
         const finalDossierId = savedDossier.id;
         const finalCode =
           savedDossier.code || generateImportedDossierCode(dossierFields.name);
+        const linkedCustomer = resolvedCustomerId
+          ? await transactionalEntityManager.findOne(Customer, {
+              where: { id: resolvedCustomerId, organizationId },
+            })
+          : null;
 
         createdDossiers.push({
           dossierId: finalDossierId,
           code: finalCode,
-          customerName:
-            customerName ||
-            savedDossier?.customerName ||
-            `Khách hàng ${finalCode}`,
+          customerName: linkedCustomer?.displayName || 'Chưa liên kết khách hàng',
           totalRevenue: Math.round(rowRevenue),
           totalCost: Math.round(rowCost),
           hasDuplicateWarning,

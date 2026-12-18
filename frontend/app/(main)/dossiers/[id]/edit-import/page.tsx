@@ -16,6 +16,7 @@ import { queryKeys } from '@/lib/query-keys';
 import {
   useEstimateEditorState,
   EstimateFileMetadataCard,
+  EstimateCustomerContactCard,
   EstimateOperationalCockpit,
   EstimateRevenueEditorTable,
   EstimateCostEditorTable,
@@ -23,6 +24,7 @@ import {
   IssueItem,
 } from '@/components/dossiers/edit-import';
 import { mapSuppliersToOptions } from '@/components/dossiers/edit-import/utils/supplier-options';
+import { getDisplayCode } from '@/lib/display-code';
 
 export default function EditImportDossierPage() {
   const { message } = App.useApp();
@@ -170,7 +172,7 @@ export default function EditImportDossierPage() {
             Chi tiết hồ sơ
           </Button>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight mb-0">
-            Chỉnh sửa dữ liệu nhập - {dossier.code}
+            Chỉnh sửa dữ liệu nhập - {getDisplayCode(dossier)}
           </h1>
         </div>
       </div>
@@ -196,6 +198,9 @@ export default function EditImportDossierPage() {
           costRows.filter((c) => c.status === 'ERROR').length
         }
       />
+
+      {/* 3b. Customer Contact Lookup & Point-in-time Snapshot */}
+      <EstimateCustomerContactCard dossier={dossier} estimate={estimate} />
 
       {/* 4. Top Operational Cockpit: Lỗi cần xử lý & Ghi chú của điều hành */}
       <EstimateOperationalCockpit

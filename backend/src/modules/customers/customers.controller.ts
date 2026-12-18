@@ -24,6 +24,7 @@ import { CustomerActivitiesService } from './customer-activities.service';
 import { QueryCustomerDto } from './dto/query-customer.dto';
 import { CreateCustomerDto } from './dto/create-customer.dto';
 import { UpdateCustomerDto } from './dto/update-customer.dto';
+import { UpdateDisplayCodeDto } from '../../common/dto/update-display-code.dto';
 import { CreateContactDto } from './dto/create-contact.dto';
 import { UpdateContactDto } from './dto/update-contact.dto';
 import { QueryDossierDto } from '../dossiers/dto/query-dossier.dto';
@@ -123,6 +124,40 @@ export class CustomersController {
       user.organizationId,
       id,
       updateCustomerDto,
+      user,
+    );
+  }
+
+  @Patch(':id/display-code')
+  @RequirePermissions('customer.manage')
+  @ApiOperation({ summary: 'Cập nhật mã hiển thị khách hàng có kiểm soát & lịch sử' })
+  @ApiParam({ name: 'id', description: 'Customer UUID' })
+  @ApiResponse({ status: 200, description: 'Cập nhật mã hiển thị thành công' })
+  updateDisplayCode(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateDisplayCodeDto,
+  ) {
+    return this.customersService.updateDisplayCode(
+      user.organizationId,
+      id,
+      dto,
+      user,
+    );
+  }
+
+  @Get(':id/display-code-history')
+  @ApiOperation({ summary: 'Lấy lịch sử thay đổi mã hiển thị khách hàng' })
+  @ApiParam({ name: 'id', description: 'Customer UUID' })
+  @ApiResponse({ status: 200, description: 'Lấy lịch sử mã hiển thị thành công' })
+  async getDisplayCodeHistory(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    this.checkReadPermission(user);
+    return this.customersService.getDisplayCodeHistory(
+      user.organizationId,
+      id,
       user,
     );
   }

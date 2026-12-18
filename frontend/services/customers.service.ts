@@ -11,6 +11,10 @@ import {
   CustomerActivityItem,
 } from '@/types/customer';
 import { DossierItem, QueryDossierParams, PaginatedDossiersResponse } from '@/types/dossier';
+import type {
+  DisplayCodeHistoryItem,
+  UpdateDisplayCodePayload,
+} from '@/lib/display-code';
 
 export const customersService = {
   /**
@@ -44,6 +48,23 @@ export const customersService = {
    */
   updateCustomer: (id: string, data: Partial<CustomerItem>): Promise<CustomerItem> => {
     return http.patch<CustomerItem>(`/customers/${id}`, data);
+  },
+
+  updateCustomerDisplayCode: (
+    id: string,
+    payload: UpdateDisplayCodePayload,
+  ): Promise<CustomerItem> => {
+    return http.patch<CustomerItem>(`/customers/${id}/display-code`, payload);
+  },
+
+  getCustomerDisplayCodeHistory: (
+    id: string,
+    options?: RequestOptions,
+  ): Promise<{ data: DisplayCodeHistoryItem[] }> => {
+    return http.get<{ data: DisplayCodeHistoryItem[] }>(
+      `/customers/${id}/display-code-history`,
+      { signal: options?.signal },
+    );
   },
 
   /**

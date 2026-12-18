@@ -820,7 +820,7 @@ describe("Phase 36, 37 & 38: Dossier Cost, Revenue, Workflow & Rapid Actions Int
       expect(screen.getByText("Tải file gốc")).toBeInTheDocument();
     });
 
-    it("DossierWorkflowActionBar render nút Sửa dự toán chuyển tiếp đến edit-import", () => {
+    it("DossierWorkflowActionBar không lặp nút Sửa dự toán ở thanh cố định cuối trang", () => {
       render(
         <DossierWorkflowActionBar
           dossierId="dossier-123"
@@ -834,11 +834,12 @@ describe("Phase 36, 37 & 38: Dossier Cost, Revenue, Workflow & Rapid Actions Int
           onOpenModal={jest.fn()}
         />,
       );
-      const editLink = screen.getByRole("link", { name: /Sửa dự toán/i });
-      expect(editLink).toHaveAttribute(
-        "href",
-        "/dossiers/dossier-123/edit-import",
-      );
+      expect(
+        screen.queryByRole("link", { name: /Sửa dự toán/i }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /Duyệt hồ sơ/i }),
+      ).toBeInTheDocument();
     });
 
     describe("calculateTourDuration (Tính thời lượng tour chuẩn hóa UTC)", () => {

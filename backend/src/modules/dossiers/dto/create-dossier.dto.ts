@@ -18,6 +18,15 @@ export class CreateDossierDto {
   @MaxLength(50, { message: 'Mã hồ sơ không được vượt quá 50 ký tự' })
   code: string;
 
+  @ApiPropertyOptional({
+    description: 'Mã hiển thị hồ sơ (có thể tùy chỉnh theo quy tắc)',
+    example: '203696-MINH-HUY',
+  })
+  @IsString({ message: 'Mã hiển thị phải là một chuỗi ký tự' })
+  @MaxLength(50, { message: 'Mã hiển thị không được vượt quá 50 ký tự' })
+  @IsOptional()
+  displayCode?: string;
+
   @ApiProperty({
     description: 'Tên hồ sơ vụ việc',
     example: 'Đoàn khách VIP tham quan Hạ Long',
@@ -32,15 +41,6 @@ export class CreateDossierDto {
   })
   @IsUUID('all', { message: 'ID khách hàng phải là định dạng UUID hợp lệ' })
   customerId: string;
-
-  @ApiPropertyOptional({
-    description: 'Tên khách hàng tại thời điểm tạo hồ sơ',
-    example: 'Nguyễn Văn A',
-  })
-  @IsString({ message: 'Tên khách hàng phải là một chuỗi ký tự' })
-  @MaxLength(255, { message: 'Tên khách hàng không được vượt quá 255 ký tự' })
-  @IsOptional()
-  customerName?: string;
 
   @ApiPropertyOptional({
     description: 'ID dòng nghiệp vụ',

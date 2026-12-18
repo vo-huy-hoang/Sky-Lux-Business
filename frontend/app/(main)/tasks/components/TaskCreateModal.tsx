@@ -173,7 +173,7 @@ export default function TaskCreateModal({
             options={dossiers.map((dossier) => ({
               value: dossier.id,
               label: `${dossier.code || 'Hồ sơ'} - ${
-                dossier.customer?.displayName || dossier.name
+                dossier.customer?.displayName || 'Chưa liên kết khách hàng'
               }`,
             }))}
           />

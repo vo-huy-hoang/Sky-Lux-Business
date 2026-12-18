@@ -29,6 +29,19 @@ import {
 import { CustomerType } from '../../common/enums';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { DisplayCodeService } from '../audit-logs/display-code.service';
+import { UpdateDisplayCodeDto } from '../../common/dto/update-display-code.dto';
+import {
+  buildInitialDisplayCode,
+  normalizeDisplayCodeReason,
+  validateDisplayCodeFormat,
+} from '../../common/utils/display-code.util';
+import {
+  isValidCustomerEmail,
+  isValidCustomerPhone,
+  normalizeCustomerEmail,
+  normalizeCustomerPhone,
+} from '../imports/customer-contact-policy';
 import {
   AuditAction,
   AuditEntityType,
@@ -75,6 +88,8 @@ export class CustomersService {
     private readonly customerAccessPolicy?: CustomerAccessPolicyService,
     @Optional()
     private readonly dataSource?: DataSource,
+    @Optional()
+    private readonly displayCodeService?: DisplayCodeService,
   ) {
     this.customerRepository = createTenantScopedRepository(customerRepository);
     this.contactRepository = createTenantScopedRepository(contactRepository);
@@ -130,7 +145,7 @@ export class CustomersService {
 
     if (search) {
       queryBuilder.andWhere(
-        '(customer.code ILIKE :search OR customer.displayName ILIKE :search OR customer.phone ILIKE :search OR customer.email ILIKE :search)',
+        '(customer.code ILIKE :search OR customer.displayCode ILIKE :search OR customer.displayName ILIKE :search OR customer.phone ILIKE :search OR customer.email ILIKE :search)',
         { search: `%${search}%` },
       );
     }
@@ -341,7 +356,8 @@ export class CustomersService {
     createCustomerDto: CreateCustomerDto,
     actorUserId?: string,
   ): Promise<Customer> {
-    const { code, contacts, ...customerData } = createCustomerDto;
+    const { code, displayCode, contacts, ...rawCustomerData } = createCustomerDto;
+    const customerData = this.normalizeAndValidateContactFields(rawCustomerData);
 
     await this.assertAssignedSalesInOrganization(
       organizationId,
@@ -358,6 +374,16 @@ export class CustomersService {
       );
     }
 
+    const resolvedDisplayCode = buildInitialDisplayCode(code, displayCode);
+    await this.displayCodeService?.assertUniqueDisplayCode(
+      this.customerRepository as unknown as Repository<Customer>,
+      'customer',
+      organizationId,
+      resolvedDisplayCode,
+      undefined,
+      'Khách hàng',
+    );
+
     // Map nested contacts
     let contactEntities: CustomerContact[] = [];
     if (contacts && contacts.length > 0) {
@@ -371,6 +397,7 @@ export class CustomersService {
     const customer = this.customerRepository.create({
       ...customerData,
       code,
+      displayCode: resolvedDisplayCode,
       organizationId,
       contacts: contactEntities,
     });
@@ -405,7 +432,17 @@ export class CustomersService {
     const previousStatus = customer.status;
     const previousAssignee = customer.assignedSalesId;
 
-    const { code, contacts, ...customerData } = updateCustomerDto;
+    const { code, displayCode, contacts, ...rawCustomerData } = updateCustomerDto;
+    const customerData = this.normalizeAndValidateContactFields(rawCustomerData);
+
+    if (
+      displayCode !== undefined &&
+      displayCode !== (customer.displayCode ?? customer.code)
+    ) {
+      throw new BadRequestException(
+        'Vui lòng sử dụng chức năng cập nhật mã hiển thị khách hàng kèm lý do thay đổi.',
+      );
+    }
 
     await this.assertAssignedSalesInOrganization(
       organizationId,
@@ -525,6 +562,83 @@ export class CustomersService {
     return updatedCustomer;
   }
 
+  async updateDisplayCode(
+    organizationId: string,
+    id: string,
+    dto: UpdateDisplayCodeDto,
+    userOrActorId?: string | CurrentUserPayload,
+  ): Promise<Customer> {
+    const { user, actorUserId } = this.resolveActorContext(userOrActorId);
+    const customer = await this.loadAuthorizedCustomer(
+      organizationId,
+      id,
+      user,
+      { contacts: true, assignedSales: true },
+    );
+    this.sanitizeAssignedSales(customer, organizationId);
+
+    const normalizedDisplayCode = validateDisplayCodeFormat(dto.displayCode);
+    const reason = normalizeDisplayCodeReason(dto.reason);
+    const previousDisplayCode = customer.displayCode ?? customer.code;
+
+    if (
+      String(previousDisplayCode ?? '').trim().toUpperCase() ===
+      normalizedDisplayCode
+    ) {
+      throw new BadRequestException(
+        'Mã hiển thị mới phải khác mã hiển thị hiện tại',
+      );
+    }
+
+    const executeCodeUpdate = async (
+      repo: Repository<Customer>,
+      manager?: any,
+    ): Promise<Customer> => {
+      await this.displayCodeService?.assertUniqueDisplayCode(
+        repo,
+        'customer',
+        organizationId,
+        normalizedDisplayCode,
+        id,
+        'Khách hàng',
+      );
+      customer.displayCode = normalizedDisplayCode;
+      const saved = await repo.save(customer);
+      await this.displayCodeService?.recordChange(manager, {
+        organizationId,
+        entityType: 'CUSTOMER',
+        entityId: id,
+        oldDisplayCode: previousDisplayCode,
+        newDisplayCode: normalizedDisplayCode,
+        reason,
+        changedBy: actorUserId ?? null,
+        entityStatusAtChange: customer.status,
+      });
+      return saved;
+    };
+
+    return typeof this.dataSource?.transaction === 'function'
+      ? this.dataSource.transaction((manager) =>
+          executeCodeUpdate(
+            createTenantScopedRepository(manager.getRepository(Customer)),
+            manager,
+          ),
+        )
+      : executeCodeUpdate(this.customerRepository);
+  }
+
+  async getDisplayCodeHistory(
+    organizationId: string,
+    id: string,
+    user?: CurrentUserPayload,
+  ) {
+    await this.loadAuthorizedCustomer(organizationId, id, user);
+    if (!this.displayCodeService) {
+      return { data: [] };
+    }
+    return this.displayCodeService.getHistory(organizationId, 'CUSTOMER', id);
+  }
+
   private async assertAssignedSalesInOrganization(
     organizationId: string,
     assignedSalesId?: string | null,
@@ -561,11 +675,45 @@ export class CustomersService {
     }
   }
 
+  private normalizeAndValidateContactFields<
+    T extends { phone?: string | null; email?: string | null },
+  >(data: T): T {
+    const result = { ...data };
+    if (result.phone !== undefined) {
+      const trimmedPhone = String(result.phone ?? '').trim();
+      if (!trimmedPhone) {
+        result.phone = null as unknown as string;
+      } else {
+        if (!isValidCustomerPhone(trimmedPhone)) {
+          throw new BadRequestException(
+            'Số điện thoại khách hàng không đúng định dạng hợp lệ',
+          );
+        }
+        result.phone = normalizeCustomerPhone(trimmedPhone) || trimmedPhone;
+      }
+    }
+    if (result.email !== undefined) {
+      const trimmedEmail = String(result.email ?? '').trim();
+      if (!trimmedEmail) {
+        result.email = null as unknown as string;
+      } else {
+        if (!isValidCustomerEmail(trimmedEmail)) {
+          throw new BadRequestException('Email khách hàng không đúng định dạng');
+        }
+        result.email = normalizeCustomerEmail(trimmedEmail);
+      }
+    }
+    return result;
+  }
+
   private auditSnapshot(customer: Customer): Record<string, unknown> {
     return {
       code: customer.code,
+      displayCode: customer.displayCode ?? customer.code,
       customerType: customer.customerType,
       displayName: customer.displayName,
+      phone: customer.phone ?? null,
+      email: customer.email ?? null,
       taxCode: customer.taxCode,
       assignedSalesId: customer.assignedSalesId ?? null,
       status: customer.status,
@@ -758,6 +906,11 @@ export class CustomersService {
     const queryBuilder = this.dossierRepository
       .createQueryBuilder('dossier')
       .leftJoinAndSelect(
+        'dossier.customer',
+        'customer',
+        'customer.organizationId = dossier.organizationId',
+      )
+      .leftJoinAndSelect(
         'dossier.salesUser',
         'salesUser',
         'salesUser.organizationId = dossier.organizationId',
@@ -799,7 +952,7 @@ export class CustomersService {
     if (search && search.trim()) {
       const keyword = `%${search.trim()}%`;
       queryBuilder.andWhere(
-        '(dossier.code ILIKE :keyword OR dossier.name ILIKE :keyword OR dossier.route ILIKE :keyword)',
+        '(dossier.code ILIKE :keyword OR dossier.displayCode ILIKE :keyword OR dossier.name ILIKE :keyword OR dossier.route ILIKE :keyword)',
         { keyword },
       );
     }

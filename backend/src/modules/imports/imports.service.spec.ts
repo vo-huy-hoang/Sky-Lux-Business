@@ -573,7 +573,7 @@ describe('ImportsService', () => {
       expect(transactionManager.save).toHaveBeenCalled();
     });
 
-    it('should snapshot the imported customer name without renaming the shared customer', async () => {
+    it('should link the dossier to the shared customer without duplicating or renaming its name', async () => {
       const mockSession = {
         id: 'session-id',
         organizationId: 'org-id',
@@ -622,7 +622,10 @@ describe('ImportsService', () => {
         createdDossiers: expect.any(Array),
       });
       expect(dossierRepository.create).toHaveBeenCalledWith(
-        expect.objectContaining({ customerName: 'Nguyễn Văn D' }),
+        expect.objectContaining({ customerId: 'customer-1' }),
+      );
+      expect(dossierRepository.create.mock.calls[0][0]).not.toHaveProperty(
+        'customerName',
       );
       expect(transactionManager.update).not.toHaveBeenCalled();
     });
@@ -669,11 +672,19 @@ describe('ImportsService', () => {
         importedRowsCount: 1,
         createdDossiers: expect.any(Array),
       });
-      expect(dossierRepository.create).toHaveBeenCalledWith(
+      expect(transactionManager.create).toHaveBeenCalledWith(
+        Customer,
         expect.objectContaining({
-          customerId: 'new-customer',
-          customerName: 'Nguyễn Văn D',
+          displayName: 'Nguyễn Văn D',
+          phone: '0900000000',
+          email: 'nguyenvand@example.com',
         }),
+      );
+      expect(dossierRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ customerId: 'new-customer' }),
+      );
+      expect(dossierRepository.create.mock.calls[0][0]).not.toHaveProperty(
+        'customerName',
       );
     });
 
@@ -804,10 +815,10 @@ describe('ImportsService', () => {
         }),
       );
       expect(dossierRepository.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          customerId: 'brand-new-cust',
-          customerName: 'Trần Thị Mới',
-        }),
+        expect.objectContaining({ customerId: 'brand-new-cust' }),
+      );
+      expect(dossierRepository.create.mock.calls[0][0]).not.toHaveProperty(
+        'customerName',
       );
       expect(transactionManager.update).not.toHaveBeenCalled();
     });
@@ -899,10 +910,7 @@ describe('ImportsService', () => {
       expect(createdCustomers).toHaveLength(1);
       expect(createdCustomers[0].displayName).toBe('Ms. Priya (SATGURU)');
       expect(dossierRepository.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          customerId: 'new-cust-1',
-          customerName: 'Ms. Priya (SATGURU)',
-        }),
+        expect.objectContaining({ customerId: 'new-cust-1' }),
       );
 
       // Row 2: Matching Name + Email -> reuses existing-partner-empty-phone with ZERO backfill to phone/dateOfBirth
@@ -910,9 +918,11 @@ describe('ImportsService', () => {
       expect(dossierRepository.create).toHaveBeenCalledWith(
         expect.objectContaining({
           customerId: 'existing-partner-empty-phone',
-          customerName: 'Partner Agency',
         }),
       );
+      dossierRepository.create.mock.calls.forEach(([createdDossier]) => {
+        expect(createdDossier).not.toHaveProperty('customerName');
+      });
     });
 
     it('should create suppliers and supplier types from imported cost lines', async () => {

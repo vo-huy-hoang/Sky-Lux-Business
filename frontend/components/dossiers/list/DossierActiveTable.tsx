@@ -8,6 +8,7 @@ import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
 import { UserContextForDelete } from '@/lib/dossier-delete-policy';
 import { compactDate, formatDate } from '@/lib/formatters';
 import { DossierItem } from '@/types/dossier';
+import { getDisplayCode } from '@/lib/display-code';
 import { DossierActiveRowActions } from './DossierRowActions';
 
 const { Text } = Typography;
@@ -47,19 +48,22 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
     const allColumns = [
       {
         title: 'Mã hồ sơ',
-        dataIndex: 'code',
+        dataIndex: 'displayCode',
         key: 'code',
         width: 280,
-        render: (code: string, record: DossierItem) => (
-          <Link href={`/dossiers/${record.id}`}>
-            <Space className="cursor-pointer whitespace-nowrap">
-              <FileExcelOutlined className="text-(--color-primary-700)" />
-              <span className="font-bold text-slate-900 hover:text-emerald-700 transition-colors">
-                {code}
-              </span>
-            </Space>
-          </Link>
-        ),
+        render: (_: string, record: DossierItem) => {
+          const displayCode = getDisplayCode(record);
+          return (
+            <Link href={`/dossiers/${record.id}`}>
+              <Space className="cursor-pointer whitespace-nowrap">
+                <FileExcelOutlined className="text-(--color-primary-700)" />
+                <span className="font-bold text-slate-900 hover:text-emerald-700 transition-colors">
+                  {displayCode}
+                </span>
+              </Space>
+            </Link>
+          );
+        },
       },
       {
         title: 'Sales phụ trách',
@@ -81,10 +85,10 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
         render: (_: unknown, record: DossierItem) => (
           <div className="flex flex-col">
             <Text strong>
-              {record.customerName || record.customer?.displayName || '-'}
+              {record.customer?.displayName || 'Chưa liên kết khách hàng'}
             </Text>
             <Text type="secondary" className="text-xs">
-              {record.customer?.code || record.customerId || '-'}
+              {getDisplayCode(record.customer) || '-'}
             </Text>
           </div>
         ),

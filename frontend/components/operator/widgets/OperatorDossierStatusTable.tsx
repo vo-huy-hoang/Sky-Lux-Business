@@ -48,7 +48,7 @@ export default function OperatorDossierStatusTable({
       key: 'customer',
       width: 180,
       render: (_: unknown, record: DossierItem) =>
-        record.customer?.displayName || record.name,
+        record.customer?.displayName || 'Chưa liên kết khách hàng',
     },
     {
       title: 'Khởi hành',

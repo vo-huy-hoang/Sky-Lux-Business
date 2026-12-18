@@ -66,6 +66,25 @@ export class Estimate extends BaseEntity {
   @Column({ name: 'approved_at', type: 'timestamptz', nullable: true })
   approvedAt?: Date | null;
 
+  @Column({
+    name: 'customer_phone_snapshot',
+    type: 'varchar',
+    length: 30,
+    nullable: true,
+  })
+  customerPhoneSnapshot?: string | null;
+
+  @Column({
+    name: 'customer_email_snapshot',
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+  })
+  customerEmailSnapshot?: string | null;
+
+  @Column({ name: 'contact_snapshot_at', type: 'timestamptz', nullable: true })
+  contactSnapshotAt?: Date | null;
+
   @ManyToOne(() => Organization, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'organization_id' })
   organization: Organization;

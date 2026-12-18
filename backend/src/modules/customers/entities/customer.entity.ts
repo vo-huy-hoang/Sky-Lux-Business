@@ -25,6 +25,9 @@ export class Customer extends BaseEntity {
   @Column({ type: 'varchar', length: 50 })
   code: string;
 
+  @Column({ name: 'display_code', type: 'varchar', length: 50, nullable: true })
+  displayCode?: string;
+
   @Column({
     name: 'customer_type',
     type: 'enum',

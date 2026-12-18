@@ -14,8 +14,6 @@ import {
   DossierStepsCard,
   DossierSummaryCards,
   DossierWorkflowActionBar,
-  DossierWorkflowTimeline,
-  OperatorNotesCard,
   useDossierWorkflowActions,
   useDossierActiveEstimate,
   useDossierFinancials,
@@ -149,29 +147,14 @@ export default function DossierDetailView({
         isDrawer={isDrawer}
       />
 
-      {/* 4. Khung 5 Tabs chi tiết & Timeline lịch sử */}
-      <div
-        className={`grid grid-cols-1 gap-4 ${
-          isDrawer ? "" : "xl:grid-cols-[minmax(0,1fr)_320px]"
-        }`}
-      >
-        <DossierDetailTabs
-          estimate={estimate}
-          estimateLoading={isLoadingEstimate}
-          dossierId={dossierId}
-          dossier={dossier}
-          isLocked={dossier?.status === "LOCKED"}
-        />
-
-        <aside className="space-y-4">
-          <OperatorNotesCard estimate={estimate} dossier={dossier} />
-          <DossierWorkflowTimeline
-            workflowHistory={workflowHistory}
-            estimate={estimate}
-            dossier={dossier}
-          />
-        </aside>
-      </div>
+      {/* 4. Khung Tabs chi tiết (Ghi chú điều hành, chi phí & lợi nhuận nằm trong tab tương ứng) */}
+      <DossierDetailTabs
+        estimate={estimate}
+        estimateLoading={isLoadingEstimate}
+        dossierId={dossierId}
+        dossier={dossier}
+        isLocked={dossier?.status === "LOCKED"}
+      />
 
       {/* 5. Thanh nút bấm thao tác cố định theo vai trò */}
       <DossierWorkflowActionBar

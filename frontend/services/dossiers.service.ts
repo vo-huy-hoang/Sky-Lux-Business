@@ -10,6 +10,10 @@ import {
   DossierChangeRequestsResponse,
   RespondChangeRequestPayload,
 } from '@/types/dossier';
+import type {
+  DisplayCodeHistoryItem,
+  UpdateDisplayCodePayload,
+} from '@/lib/display-code';
 
 function serializeDossierQueryParams(params?: QueryDossierParams) {
   if (!params?.statuses) return params;
@@ -39,6 +43,23 @@ export const dossiersService = {
    */
   updateDossier: (id: string, data: Partial<DossierItem>): Promise<DossierItem> => {
     return http.patch<DossierItem>(`/dossiers/${id}`, data);
+  },
+
+  updateDossierDisplayCode: (
+    id: string,
+    payload: UpdateDisplayCodePayload,
+  ): Promise<DossierItem> => {
+    return http.patch<DossierItem>(`/dossiers/${id}/display-code`, payload);
+  },
+
+  getDossierDisplayCodeHistory: (
+    id: string,
+    options?: RequestOptions,
+  ): Promise<{ data: DisplayCodeHistoryItem[] }> => {
+    return http.get<{ data: DisplayCodeHistoryItem[] }>(
+      `/dossiers/${id}/display-code-history`,
+      { signal: options?.signal },
+    );
   },
 
   /**

@@ -222,7 +222,7 @@ describe('DossiersService', () => {
 
       expect(repository.createQueryBuilder).toHaveBeenCalledWith('dossier');
       expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
-        '(dossier.code ILIKE :search OR dossier.name ILIKE :search OR dossier.route ILIKE :search OR dossier.customerName ILIKE :search OR customer.code ILIKE :search OR customer.displayName ILIKE :search OR customer.phone ILIKE :search OR customer.email ILIKE :search)',
+        '(dossier.code ILIKE :search OR dossier.displayCode ILIKE :search OR dossier.name ILIKE :search OR dossier.route ILIKE :search OR customer.code ILIKE :search OR customer.displayCode ILIKE :search OR customer.displayName ILIKE :search OR customer.phone ILIKE :search OR customer.email ILIKE :search)',
         { search: '%VIP%' },
       );
       expect(result).toEqual({
@@ -358,7 +358,7 @@ describe('DossiersService', () => {
         { userId: 'sales-scoped-1' },
       );
       expect(summaryQb.andWhere).toHaveBeenCalledWith(
-        '(dossier.code ILIKE :search OR dossier.name ILIKE :search OR dossier.route ILIKE :search OR dossier.customerName ILIKE :search OR customer.code ILIKE :search OR customer.displayName ILIKE :search OR customer.phone ILIKE :search OR customer.email ILIKE :search)',
+        '(dossier.code ILIKE :search OR dossier.displayCode ILIKE :search OR dossier.name ILIKE :search OR dossier.route ILIKE :search OR customer.code ILIKE :search OR customer.displayCode ILIKE :search OR customer.displayName ILIKE :search OR customer.phone ILIKE :search OR customer.email ILIKE :search)',
         { search: '%VIP%' },
       );
       expect((result.meta as any).summary).toEqual({
@@ -462,7 +462,6 @@ describe('DossiersService', () => {
         code: 'HS001',
         name: 'VIP Tour',
         customerId: 'cust-uuid',
-        customerName: 'Nguyễn Văn A',
         businessLineName: 'VÉ LẺ',
         marketTypeName: 'INBOUND',
       };
@@ -482,10 +481,12 @@ describe('DossiersService', () => {
       expect(repository.create).toHaveBeenCalled();
       expect(repository.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          customerName: 'Nguyễn Văn A',
           businessLineName: 'VÉ LẺ',
           marketTypeName: 'INBOUND',
         }),
+      );
+      expect(repository.create).not.toHaveBeenCalledWith(
+        expect.objectContaining({ customerName: expect.anything() }),
       );
       expect(repository.save).toHaveBeenCalled();
       expect(result.status).toEqual(DossierStatus.DRAFT);
@@ -1645,6 +1646,71 @@ describe('DossiersService', () => {
           entityId: 'dossier-clean-purge',
         }),
       );
+    });
+  });
+
+  describe('updateDisplayCode', () => {
+    it('allows authorized owner to update displayCode even when dossier is APPROVED, keeping system code immutable', async () => {
+      const approvedDossier = {
+        ...mockDossier,
+        code: 'IMP-203696',
+        displayCode: 'IMP-203696',
+        status: DossierStatus.APPROVED,
+        version: 2,
+      } as unknown as Dossier;
+
+      repository.findOne
+        .mockResolvedValueOnce(approvedDossier)
+        .mockResolvedValueOnce({
+          ...approvedDossier,
+          displayCode: '203696-MINH-HUY',
+        } as unknown as Dossier);
+      mockQueryBuilder.getOne.mockResolvedValueOnce({ ...approvedDossier });
+      repository.save.mockImplementation((entity) =>
+        Promise.resolve(entity as any),
+      );
+
+      const updated = await service.updateDisplayCode(
+        mockUserPayload,
+        'dossier-uuid',
+        {
+          displayCode: ' 203696-minh-huy ',
+          reason: 'Chốt mã hợp đồng theo yêu cầu kế toán',
+          version: 2,
+        },
+      );
+
+      expect(repository.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          code: 'IMP-203696',
+          displayCode: '203696-MINH-HUY',
+        }),
+      );
+      expect(updated.code).toBe('IMP-203696');
+      expect(updated.displayCode).toBe('203696-MINH-HUY');
+    });
+
+    it('rejects displayCode change when dossier is LOCKED or reason is missing', async () => {
+      const lockedDossier = {
+        ...mockDossier,
+        status: DossierStatus.LOCKED,
+      } as unknown as Dossier;
+      repository.findOne.mockResolvedValueOnce(lockedDossier);
+
+      await expect(
+        service.updateDisplayCode(mockUserPayload, 'dossier-uuid', {
+          displayCode: '203696-MINH-HUY',
+          reason: 'Test reason',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      repository.findOne.mockResolvedValueOnce({ ...mockDossier });
+      await expect(
+        service.updateDisplayCode(mockUserPayload, 'dossier-uuid', {
+          displayCode: '203696-MINH-HUY',
+          reason: '  ',
+        }),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 });

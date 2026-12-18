@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom';
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { DossierStepsCard } from '@/components/dossiers/detail/components/DossierStepsCard';
 import { buildDossierWorkflowSteps } from '@/components/dossiers/detail/utils/dossier-steps';
 import { DossierStatus, getDossierStatusMeta } from '@/lib/dossier-status-metadata';
@@ -62,7 +62,17 @@ describe('DossierStepsCard & buildDossierWorkflowSteps (4-step compact flow)', (
       />,
     );
 
-    expect(screen.getByText('Quy trình duyệt hồ sơ')).toBeInTheDocument();
+    expect(screen.getByText('Quy trình duyệt')).toBeInTheDocument();
+    expect(screen.getByText('Hiện tại:')).toBeInTheDocument();
+    expect(screen.getByText('Bước gần nhất:')).toBeInTheDocument();
+    expect(screen.getAllByText('Đã duyệt').length).toBeGreaterThanOrEqual(1);
+
+    // Full steps are collapsed by default until user expands
+    expect(screen.queryByText('Mới nhập')).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: /Xem toàn bộ quy trình & lịch sử/i }),
+    );
+
     expect(screen.getByText('Mới nhập')).toBeInTheDocument();
     expect(screen.getByText('Đã gửi điều hành')).toBeInTheDocument();
     expect(screen.getAllByText('Đã duyệt').length).toBeGreaterThanOrEqual(1);
@@ -81,6 +91,9 @@ describe('DossierStepsCard & buildDossierWorkflowSteps (4-step compact flow)', (
     );
 
     expect(screen.getAllByText('Mới nhập').length).toBeGreaterThanOrEqual(1);
+    fireEvent.click(
+      screen.getByRole('button', { name: /Xem toàn bộ quy trình & lịch sử/i }),
+    );
     expect(screen.getByText('Chờ điều hành duyệt')).toBeInTheDocument();
     expect(screen.getByText('Đã duyệt')).toBeInTheDocument();
     expect(screen.getByText('Đã khóa')).toBeInTheDocument();
