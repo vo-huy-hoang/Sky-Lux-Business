@@ -19,7 +19,10 @@ export interface DossierAccessSubject {
   createdBy?: string | null;
   status?: DossierStatus | string | null;
   salesUser?: { organizationId?: string; departmentId?: string | null } | null;
-  operatorUser?: { organizationId?: string; departmentId?: string | null } | null;
+  operatorUser?: {
+    organizationId?: string;
+    departmentId?: string | null;
+  } | null;
 }
 
 @Injectable()
@@ -163,7 +166,28 @@ export class DossierAccessPolicyService {
     }
 
     this.assertCanViewDossierEntity(user, accessSubject, dossierId);
-    return dossier!;
+    return accessSubject as Dossier;
+  }
+
+  /**
+   * Hydrates team relations once for an already-locked dossier and enforces
+   * mutation authorization inside a `FOR UPDATE` transaction.
+   */
+  async assertCanMutateLockedDossier(
+    user: CurrentUserPayload,
+    repository: Repository<Dossier>,
+    dossier: Dossier | null | undefined,
+    dossierId: string,
+    options?: { allowedPermissions?: string[]; allowFinanceRole?: boolean },
+  ): Promise<Dossier> {
+    const hydratedDossier = await this.assertCanViewLockedDossier(
+      user,
+      repository,
+      dossier,
+      dossierId,
+    );
+    this.assertCanMutate(user, hydratedDossier, dossierId, options);
+    return hydratedDossier;
   }
 
   assertCanMutate<T extends DossierAccessSubject>(
@@ -203,14 +227,11 @@ export class DossierAccessPolicyService {
     const isOperator = roles.includes('OPERATOR');
     const isAuthorizedFinance = Boolean(
       options?.allowFinanceRole &&
-        roles.includes('ACCOUNTANT') &&
-        hasPermission(permissions, 'finance.manage'),
+      roles.includes('ACCOUNTANT') &&
+      hasPermission(permissions, 'finance.manage'),
     );
 
-    if (
-      !hasUpdatePerm ||
-      (!isOwner && !isOperator && !isAuthorizedFinance)
-    ) {
+    if (!hasUpdatePerm || (!isOwner && !isOperator && !isAuthorizedFinance)) {
       throw new ForbiddenException('Bạn không có quyền chỉnh sửa hồ sơ này');
     }
 
@@ -323,7 +344,7 @@ export class DossierAccessPolicyService {
       );
     }
 
-    return dossier!;
+    return dossier;
   }
 
   applyVisibilityScope<T extends ObjectLiteral>(

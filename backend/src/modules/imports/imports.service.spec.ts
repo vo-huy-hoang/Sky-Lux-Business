@@ -2,7 +2,11 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { getQueueToken } from '@nestjs/bullmq';
 import { DataSource } from 'typeorm';
-import { NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  NotFoundException,
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
 import { ImportsService } from './imports.service';
 import { ImportSession } from './entities/import-session.entity';
 import { ImportRow } from './entities/import-row.entity';
@@ -10,8 +14,9 @@ import { ImportError } from './entities/import-error.entity';
 import { ImportTemplate } from './entities/import-template.entity';
 import { Dossier } from '../dossiers/entities/dossier.entity';
 import { Customer } from '../customers/entities/customer.entity';
+import { Estimate } from '../estimates/entities/estimate.entity';
 import { EstimateRevenueLine } from '../estimates/entities/estimate-revenue-line.entity';
-import { ImportSessionStatus } from '../../common/enums';
+import { DossierStatus, ImportSessionStatus } from '../../common/enums';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { CUSTOMER_BUDGET_FORMAT } from './customer-budget.parser';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -231,6 +236,128 @@ describe('ImportsService', () => {
       await expect(service.findOne(operator, 'session-id')).resolves.toEqual(
         ownedSession,
       );
+    });
+
+    it('hydrates live createdDossiers status, displayCode, customerName, and duplicate flags for CONFIRMED sessions', async () => {
+      sessionRepository.findOne.mockResolvedValue({
+        id: 'sess-confirmed',
+        organizationId: 'org-id',
+        status: ImportSessionStatus.CONFIRMED,
+        uploadedBy: 'sales-a',
+      });
+      const qb = {
+        withDeleted: jest.fn().mockReturnThis(),
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        addOrderBy: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([
+          {
+            id: 'est-1',
+            versionNo: 1,
+            dossier: {
+              id: 'dos-1',
+              code: 'IMP-ORIG',
+              displayCode: '229827-B-PRODUCTIONS',
+              status: DossierStatus.APPROVED,
+              customer: {
+                displayName: 'Nguyễn Quốc Vũ',
+              },
+            },
+            revenueLines: [{ grossAmount: 4266000 }],
+            costLines: [{ grossAmount: 4158000 }],
+          },
+        ]),
+      };
+      dataSource.getRepository = jest.fn((entity) =>
+        entity === Estimate
+          ? { createQueryBuilder: jest.fn().mockReturnValue(qb) }
+          : null,
+      );
+      rowRepository.find.mockResolvedValueOnce([
+        {
+          status: 'IMPORTED',
+          normalizedData: {
+            code: 'IMP-ORIG',
+            warnings: [{ type: 'DUPLICATE_ACTIVE_DOSSIER' }],
+          },
+        },
+      ]);
+
+      const result: any = await service.findOne('org-id', 'sess-confirmed');
+      expect(result.createdDossiers).toEqual([
+        {
+          dossierId: 'dos-1',
+          code: 'IMP-ORIG',
+          displayCode: '229827-B-PRODUCTIONS',
+          status: DossierStatus.APPROVED,
+          customerName: 'Nguyễn Quốc Vũ',
+          totalRevenue: 4266000,
+          totalCost: 4158000,
+          hasDuplicateWarning: true,
+        },
+      ]);
+    });
+
+    it('falls back to querying dossiers by summary.createdDossierIds (including deleted) when no estimates exist', async () => {
+      sessionRepository.findOne.mockResolvedValue({
+        id: 'sess-legacy-confirmed',
+        organizationId: 'org-id',
+        status: ImportSessionStatus.CONFIRMED,
+        uploadedBy: 'sales-a',
+        summary: { createdDossierIds: ['dos-deleted-1'] },
+      });
+      const estimateQb = {
+        withDeleted: jest.fn().mockReturnThis(),
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        addOrderBy: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([]),
+      };
+      dataSource.getRepository = jest.fn((entity) =>
+        entity === Estimate
+          ? { createQueryBuilder: jest.fn().mockReturnValue(estimateQb) }
+          : null,
+      );
+      dossierRepository.createQueryBuilder = jest.fn().mockReturnValue({
+        withDeleted: jest.fn().mockReturnThis(),
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([
+          {
+            id: 'dos-deleted-1',
+            code: 'TOUR-LEGACY',
+            displayCode: 'TOUR-LEGACY-NEW',
+            status: DossierStatus.APPROVED,
+            deletedAt: new Date('2026-12-19T00:00:00Z'),
+            totalRevenue: 1500000,
+            totalCost: 900000,
+            customer: { displayName: 'Khách Legacy' },
+          },
+        ]),
+      });
+      rowRepository.find.mockResolvedValueOnce([]);
+
+      const result: any = await service.findOne(
+        'org-id',
+        'sess-legacy-confirmed',
+      );
+      expect(result.createdDossiers).toEqual([
+        {
+          dossierId: 'dos-deleted-1',
+          code: 'TOUR-LEGACY',
+          displayCode: 'TOUR-LEGACY-NEW',
+          status: 'DELETED',
+          customerName: 'Khách Legacy',
+          totalRevenue: 1500000,
+          totalCost: 900000,
+          hasDuplicateWarning: false,
+        },
+      ]);
     });
   });
 
@@ -891,7 +1018,10 @@ describe('ImportsService', () => {
         findOne: jest.fn().mockResolvedValue(null),
         create: jest.fn((entityClass, data) => {
           if (entityClass === Customer) {
-            const c = { id: `new-cust-${createdCustomers.length + 1}`, ...data };
+            const c = {
+              id: `new-cust-${createdCustomers.length + 1}`,
+              ...data,
+            };
             createdCustomers.push(c);
             return c;
           }
@@ -1043,13 +1173,20 @@ describe('ImportsService', () => {
       ]);
       dossierRepository.create.mockImplementation((data) => data);
 
-      const savedCustomerEntity = { id: 'created-cust-uuid', code: 'KH-NEW-REGULAR' };
+      const savedCustomerEntity = {
+        id: 'created-cust-uuid',
+        code: 'KH-NEW-REGULAR',
+      };
       const transactionManager = {
         find: jest.fn().mockResolvedValue([]),
         findOne: jest.fn().mockResolvedValue(null), // Customer does not exist yet
-        create: jest.fn((entityClass, data) => ({ id: 'created-cust-uuid', ...data })),
+        create: jest.fn((entityClass, data) => ({
+          id: 'created-cust-uuid',
+          ...data,
+        })),
         save: jest.fn().mockImplementation((entityClass, data) => {
-          if (entityClass === Customer) return Promise.resolve(savedCustomerEntity);
+          if (entityClass === Customer)
+            return Promise.resolve(savedCustomerEntity);
           return Promise.resolve(data);
         }),
         update: jest.fn().mockResolvedValue({ affected: 1 }),
@@ -1058,7 +1195,10 @@ describe('ImportsService', () => {
         callback(transactionManager),
       );
 
-      const result = await service.confirm('org-id', 'session-regular-new-cust');
+      const result = await service.confirm(
+        'org-id',
+        'session-regular-new-cust',
+      );
 
       expect(result).toEqual({
         message: 'Nhập dữ liệu thành công',
@@ -1125,9 +1265,9 @@ describe('ImportsService', () => {
         callback(transactionManager),
       );
 
-      await expect(
-        service.confirm('org-id', 'session-fail'),
-      ).rejects.toThrow('Database disk error');
+      await expect(service.confirm('org-id', 'session-fail')).rejects.toThrow(
+        'Database disk error',
+      );
     });
 
     it('should preserve revenue line multiplier > 1 instead of hardcoding 1 during customer budget confirm', async () => {
@@ -1678,9 +1818,9 @@ describe('ImportsService', () => {
         cb(raceTxManager),
       );
 
-      await expect(
-        service.confirm('org-id', 'session-race'),
-      ).rejects.toThrow(ConflictException);
+      await expect(service.confirm('org-id', 'session-race')).rejects.toThrow(
+        ConflictException,
+      );
       expect(lockMock).toHaveBeenCalledWith('pessimistic_write');
       expect(raceTxManager.save).not.toHaveBeenCalled();
     });

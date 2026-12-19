@@ -13,6 +13,7 @@ import {
 import { useDebounce } from '@/hooks/use-debounce';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { DossierItem } from '@/types/dossier';
+import { getDisplayCode } from '@/lib/display-code';
 
 export interface DossierListSummary {
   total: number;
@@ -158,7 +159,7 @@ export function useDossiersListController() {
       try {
         setRestoringId(record.id);
         await restoreDossierMutation(record.id);
-        notify.success(`Đã khôi phục hồ sơ [${record.code}] thành công`);
+        notify.success(`Đã khôi phục hồ sơ [${getDisplayCode(record)}] thành công`);
         refetch();
         if (activeTab === 'archived') {
           refetchArchived();
@@ -183,7 +184,7 @@ export function useDossiersListController() {
     try {
       setPurgingId(purgeModalDossier.id);
       await purgeDossierMutation(purgeModalDossier.id);
-      notify.success(`Đã xóa vĩnh viễn hồ sơ [${purgeModalDossier.code}]`);
+      notify.success(`Đã xóa vĩnh viễn hồ sơ [${getDisplayCode(purgeModalDossier)}]`);
       setPurgeModalDossier(null);
       refetchArchived();
     } catch (err: any) {

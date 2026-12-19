@@ -65,6 +65,7 @@ const useWorkflowMutation = (
       queryClient.invalidateQueries({ queryKey: queryKeys.dossiers.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.approvals.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.imports.all });
     },
   });
 };

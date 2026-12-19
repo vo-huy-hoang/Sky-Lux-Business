@@ -11,6 +11,7 @@ import CalendarWeekGrid from './calendar/CalendarWeekGrid';
 import CalendarDayGrid from './calendar/CalendarDayGrid';
 import CalendarLegendBar from './calendar/CalendarLegendBar';
 import { ScheduleStatusBadge } from './calendar/ScheduleStatusBadge';
+import { getDisplayCode } from '@/lib/display-code';
 import {
   getDossierCustomerDisplayName,
   SCHEDULE_STATUS_LABELS_TEXT,
@@ -77,7 +78,7 @@ export default function CeoCalendarView() {
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                 <span className="max-w-full truncate font-mono font-semibold text-[var(--color-text-muted)]">
-                                  {dossier.code}
+                                  {getDisplayCode(dossier)}
                                 </span>
                                 <ScheduleStatusBadge
                                   status={dossier.status}

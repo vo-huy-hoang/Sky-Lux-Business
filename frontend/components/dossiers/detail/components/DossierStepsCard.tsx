@@ -86,12 +86,14 @@ export function DossierStepsCard({
     const activeStep =
       stepPlan.items[stepPlan.current] ||
       stepPlan.items[stepPlan.items.length - 1];
+    const stepContent =
+      typeof activeStep?.content === 'string' ? activeStep.content.trim() : '';
+    const looksLikeTimestamp = /^\d{2}:\d{2}\s+\d{2}\/\d{2}\/\d{4}$/.test(
+      stepContent,
+    );
     return {
       label: String(activeStep?.title || meta.label || 'Khởi tạo hồ sơ'),
-      time:
-        typeof activeStep?.content === 'string'
-          ? activeStep.content
-          : undefined,
+      time: looksLikeTimestamp ? stepContent : undefined,
       actor: undefined,
     };
   }, [workflowHistory, stepPlan, meta.label]);

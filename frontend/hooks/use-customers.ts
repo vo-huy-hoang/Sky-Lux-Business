@@ -116,7 +116,7 @@ export function useCustomerDisplayCodeHistory(
   customerId?: string | null,
   options?: { enabled?: boolean },
 ) {
-  return useQuery<{ data: DisplayCodeHistoryItem[] }>({
+  return useQuery<DisplayCodeHistoryItem[]>({
     queryKey: queryKeys.customers.displayCodeHistory(customerId || ''),
     queryFn: ({ signal }) =>
       customersService.getCustomerDisplayCodeHistory(customerId!, { signal }),
@@ -144,6 +144,11 @@ export function useUpdateCustomerDisplayCode() {
       });
       queryClient.invalidateQueries({ queryKey: queryKeys.customers.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.dossiers.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.estimates.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.imports.all });
     },
   });
 }

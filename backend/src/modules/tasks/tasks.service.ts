@@ -24,6 +24,7 @@ import { CreateTaskDto } from './dto/create-task.dto';
 import { UpdateTaskDto } from './dto/update-task.dto';
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { DossiersService } from '../dossiers/dossiers.service';
+import type { Dossier } from '../dossiers/entities/dossier.entity';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
 import { TaskAccessPolicyService } from './task-access-policy.service';
 import { PaginatedResponse } from '../../common/interfaces/api-response.interface';
@@ -108,6 +109,11 @@ export class TasksService {
     const queryBuilder = this.taskRepository
       .createQueryBuilder('task')
       .leftJoinAndSelect('task.dossier', 'dossier')
+      .leftJoinAndSelect(
+        'dossier.customer',
+        'dossierCustomer',
+        'dossierCustomer.organizationId = dossier.organizationId',
+      )
       .leftJoinAndSelect('task.assignee', 'assignee')
       .leftJoinAndSelect('task.creator', 'creator')
       .leftJoinAndSelect('task.kpiTarget', 'kpiTarget')
@@ -161,7 +167,7 @@ export class TasksService {
 
     if (search) {
       queryBuilder.andWhere(
-        '(task.title ILIKE :search OR task.description ILIKE :search)',
+        '(task.title ILIKE :search OR task.description ILIKE :search OR dossier.displayCode ILIKE :search OR dossier.code ILIKE :search OR dossierCustomer.displayName ILIKE :search)',
         { search: `%${search}%` },
       );
     }
@@ -206,7 +212,7 @@ export class TasksService {
     const task = await this.taskRepository.findOne({
       where: { id, organizationId },
       relations: {
-        dossier: true,
+        dossier: { customer: true },
         assignee: true,
         creator: true,
         checklistItems: true,
@@ -249,8 +255,13 @@ export class TasksService {
     } = createTaskDto;
     const organizationId = user.organizationId;
 
+    let createdTaskDossier: Dossier | undefined;
     if (dossierId) {
-      await this.dossiersService.findOne(user, dossierId, false);
+      createdTaskDossier = await this.dossiersService.findOne(
+        user,
+        dossierId,
+        false,
+      );
     }
     const isExecutiveActor =
       Boolean(
@@ -333,6 +344,9 @@ export class TasksService {
         // Không để lỗi gửi thông báo làm gián đoạn việc lưu công việc
       }
     }
+    if (createdTaskDossier) {
+      savedTask.dossier = createdTaskDossier;
+    }
     return {
       data: this.toTaskResponseDto(savedTask, user),
       meta: {},
@@ -347,7 +361,7 @@ export class TasksService {
     const task = await this.taskRepository.findOne({
       where: { id, organizationId: user.organizationId },
       relations: {
-        dossier: true,
+        dossier: { customer: true },
         assignee: true,
         creator: true,
         checklistItems: true,
@@ -393,8 +407,17 @@ export class TasksService {
       }
     }
 
-    if (updateData.dossierId !== undefined && updateData.dossierId !== null) {
-      await this.dossiersService.findOne(user, updateData.dossierId, false);
+    let reloadedDossier: Dossier | undefined;
+    if (updateData.dossierId !== undefined) {
+      if (updateData.dossierId !== null) {
+        reloadedDossier = await this.dossiersService.findOne(
+          user,
+          updateData.dossierId,
+          false,
+        );
+      } else {
+        mutableTask.dossier = undefined;
+      }
     }
     await this.assertAssignedUserInOrganization(
       user.organizationId,
@@ -435,6 +458,10 @@ export class TasksService {
     if (status !== undefined) mutableTask.status = status;
 
     Object.assign(mutableTask, updateData);
+    if (updateData.dossierId !== undefined) {
+      mutableTask.dossier =
+        updateData.dossierId === null ? undefined : reloadedDossier;
+    }
 
     await this.assertCanSyncKpiOnTaskCompleted(
       user,
@@ -604,7 +631,7 @@ export class TasksService {
     const task = await this.taskRepository.findOne({
       where: { id, organizationId: user.organizationId },
       relations: {
-        dossier: true,
+        dossier: { customer: true },
         assignee: true,
         creator: true,
         checklistItems: true,
@@ -642,7 +669,7 @@ export class TasksService {
     const task = await this.taskRepository.findOne({
       where: { id, organizationId: user.organizationId },
       relations: {
-        dossier: true,
+        dossier: { customer: true },
         assignee: true,
         creator: true,
         checklistItems: true,
@@ -840,7 +867,7 @@ export class TasksService {
     const task = await this.taskRepository.findOne({
       where: { id, organizationId: user.organizationId },
       relations: {
-        dossier: true,
+        dossier: { customer: true },
         assignee: true,
         creator: true,
         checklistItems: true,
@@ -909,7 +936,7 @@ export class TasksService {
     const task = await this.taskRepository.findOne({
       where: { id: taskId, organizationId },
       relations: {
-        dossier: true,
+        dossier: { customer: true },
         assignee: true,
         creator: true,
         checklistItems: true,
@@ -958,7 +985,7 @@ export class TasksService {
     const task = await this.taskRepository.findOne({
       where: { id: taskId, organizationId },
       relations: {
-        dossier: true,
+        dossier: { customer: true },
         assignee: true,
         creator: true,
         checklistItems: true,
@@ -1082,7 +1109,21 @@ export class TasksService {
             id: task.dossier!.id,
             name: task.dossier!.name,
             code: task.dossier!.code,
+            displayCode: task.dossier!.displayCode ?? task.dossier!.code,
             status: task.dossier!.status,
+            customer:
+              task.dossier!.customer &&
+              (!task.dossier!.customer.organizationId ||
+                task.dossier!.customer.organizationId === task.organizationId)
+                ? {
+                    id: task.dossier!.customer.id,
+                    code: task.dossier!.customer.code,
+                    displayCode:
+                      task.dossier!.customer.displayCode ??
+                      task.dossier!.customer.code,
+                    displayName: task.dossier!.customer.displayName,
+                  }
+                : undefined,
           }
         : undefined,
       checklistItems: task.checklistItems?.map((item) => ({

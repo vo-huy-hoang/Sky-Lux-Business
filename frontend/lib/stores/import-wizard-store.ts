@@ -20,7 +20,16 @@ export const useImportWizardStore = create<ImportWizardState>()(
   persist(
     (set) => ({
       currentSessionId: null,
-      setCurrentSessionId: (sessionId) => set({ currentSessionId: sessionId }),
+      setCurrentSessionId: (sessionId) =>
+        set((state) =>
+          state.currentSessionId === sessionId
+            ? state
+            : {
+                currentSessionId: sessionId,
+                confirmedResult: null,
+                page: 1,
+              },
+        ),
       confirmedResult: null,
       setConfirmedResult: (result) => set({ confirmedResult: result }),
       activeFilterTab: 'ALL',

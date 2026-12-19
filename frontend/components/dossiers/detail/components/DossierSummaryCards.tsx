@@ -192,9 +192,9 @@ export interface DossierSummaryCardsProps {
   estimate: any;
   currentEstimate: any;
   revenue: number;
-  cost: number;
-  profit: number;
-  margin: string;
+  cost?: number;
+  profit?: number;
+  margin?: string;
   meta: { label: string; className: string; step: number };
   isDrawer?: boolean;
 }

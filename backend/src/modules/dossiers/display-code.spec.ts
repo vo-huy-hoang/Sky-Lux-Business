@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import {
   buildInitialDisplayCode,
   normalizeDisplayCodeReason,
+  rethrowIfDisplayCodeUniqueViolation,
   validateDisplayCodeFormat,
 } from '../../common/utils/display-code.util';
 import { DisplayCodeService } from '../audit-logs/display-code.service';
@@ -17,7 +18,9 @@ describe('Display Code Rules & History Governance (Part 1)', () => {
     });
 
     it('rejects too-short, too-long, spaced, or special-character codes', () => {
-      expect(() => validateDisplayCodeFormat('AB')).toThrow(BadRequestException);
+      expect(() => validateDisplayCodeFormat('AB')).toThrow(
+        BadRequestException,
+      );
       expect(() => validateDisplayCodeFormat('A'.repeat(41))).toThrow(
         BadRequestException,
       );
@@ -46,11 +49,32 @@ describe('Display Code Rules & History Governance (Part 1)', () => {
   });
 
   describe('buildInitialDisplayCode', () => {
-    it('sanitizes system code when explicit display code is omitted', () => {
+    it('sanitizes system code when explicit display code is omitted and rejects whitespace-only explicit code', () => {
       expect(buildInitialDisplayCode('imp 5f656cb4')).toBe('IMP-5F656CB4');
       expect(buildInitialDisplayCode('IMP-5F656CB4', 'minh-huy-01')).toBe(
         'MINH-HUY-01',
       );
+      expect(() => buildInitialDisplayCode('IMP-5F656CB4', '   ')).toThrow(
+        BadRequestException,
+      );
+      expect(
+        buildInitialDisplayCode('A'.repeat(60)).length,
+      ).toBeLessThanOrEqual(40);
+    });
+
+    it('maps PostgreSQL 23505 display_code unique constraint violations to ConflictException', () => {
+      expect(() =>
+        rethrowIfDisplayCodeUniqueViolation(
+          {
+            driverError: {
+              code: '23505',
+              constraint: 'idx_dossiers_org_display_code_partial',
+            },
+          },
+          '203696-MINH-HUY',
+          'Hồ sơ',
+        ),
+      ).toThrow(ConflictException);
     });
   });
 
@@ -62,7 +86,11 @@ describe('Display Code Rules & History Governance (Part 1)', () => {
         getOne: jest.fn().mockResolvedValue({ id: 'existing-id' }),
       };
       const repo = { createQueryBuilder: jest.fn(() => qb) } as any;
-      const historyRepo = { create: jest.fn(), save: jest.fn(), find: jest.fn() } as any;
+      const historyRepo = {
+        create: jest.fn(),
+        save: jest.fn(),
+        find: jest.fn(),
+      } as any;
       const auditService = { record: jest.fn() } as any;
       const service = new DisplayCodeService(historyRepo, auditService);
 
@@ -87,7 +115,9 @@ describe('Display Code Rules & History Governance (Part 1)', () => {
       const manager = {
         getRepository: jest.fn(() => txHistoryRepo),
       } as any;
-      const auditService = { record: jest.fn().mockResolvedValue(undefined) } as any;
+      const auditService = {
+        record: jest.fn().mockResolvedValue(undefined),
+      } as any;
       const service = new DisplayCodeService({} as any, auditService);
 
       const res = await service.recordChange(manager, {
@@ -124,6 +154,45 @@ describe('Display Code Rules & History Governance (Part 1)', () => {
           },
         }),
       );
+    });
+
+    it('projects only safe public user fields in getHistory', async () => {
+      const historyRepo = {
+        find: jest.fn().mockResolvedValue([
+          {
+            id: 'hist-1',
+            organizationId: 'org-1',
+            entityType: 'DOSSIER',
+            entityId: 'dos-1',
+            oldDisplayCode: 'IMP-1',
+            newDisplayCode: 'NEW-1',
+            reason: 'Đồng bộ mã hợp đồng',
+            changedBy: 'usr-1',
+            changedByUser: {
+              id: 'usr-1',
+              fullName: 'Nguyễn Văn A',
+              email: 'a@skylux.vn',
+              avatarUrl: '/avatar.png',
+              phone: '0909123456',
+              passwordHash: 'secret',
+            },
+            entityStatusAtChange: 'APPROVED',
+            createdAt: new Date('2026-12-16T08:00:00Z'),
+          },
+        ]),
+      } as any;
+      const service = new DisplayCodeService(historyRepo, {
+        record: jest.fn(),
+      } as any);
+
+      const history = await service.getHistory('org-1', 'DOSSIER', 'dos-1');
+      expect(history.data).toHaveLength(1);
+      expect(history.data[0].changedByUser).toEqual({
+        id: 'usr-1',
+        fullName: 'Nguyễn Văn A',
+        email: 'a@skylux.vn',
+        avatarUrl: '/avatar.png',
+      });
     });
   });
 });

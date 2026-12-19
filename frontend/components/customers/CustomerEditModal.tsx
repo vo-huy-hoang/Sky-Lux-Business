@@ -60,6 +60,9 @@ export const CustomerEditModal: React.FC<CustomerEditModalProps> = ({
       queryClient.invalidateQueries({ queryKey: queryKeys.customers.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.dossiers.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.estimates.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.all });
       onSuccess?.(updated);
       onClose();
     },
@@ -77,13 +80,13 @@ export const CustomerEditModal: React.FC<CustomerEditModalProps> = ({
     const values = await form.validateFields();
     const payload: Partial<CustomerItem> = {
       displayName: values.displayName?.trim(),
-      phone: values.phone?.trim() ? values.phone.trim() : ('' as any),
-      email: values.email?.trim() ? values.email.trim().toLowerCase() : ('' as any),
-      address: values.address?.trim() || undefined,
-      taxCode: values.taxCode?.trim() || undefined,
+      phone: values.phone?.trim() || '',
+      email: values.email?.trim() ? values.email.trim().toLowerCase() : '',
+      address: values.address?.trim() || '',
+      taxCode: values.taxCode?.trim() || '',
       dateOfBirth: values.dateOfBirth
         ? values.dateOfBirth.format('YYYY-MM-DD')
-        : undefined,
+        : '',
       status: values.status,
     };
     await updateMutation.mutateAsync({ customerId: customer.id, payload });

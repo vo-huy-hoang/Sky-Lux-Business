@@ -18,7 +18,7 @@ export function DossierWorkflowTimeline({
   dossier,
 }: DossierWorkflowTimelineProps) {
   return (
-    <Card className="ceo-card" title="Lịch sử workflow xử lý">
+    <Card className="ceo-card" title="Lịch sử trạng thái">
       {workflowHistory.length > 0 ? (
         <Timeline
           items={workflowHistory.map((item) => {

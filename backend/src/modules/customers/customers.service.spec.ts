@@ -1,6 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
+import {
+  NotFoundException,
+  ConflictException,
+  BadRequestException,
+} from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { CustomersService } from './customers.service';
 import { Customer } from './entities/customer.entity';
@@ -68,9 +72,18 @@ describe('CustomersService', () => {
       providers: [
         CustomersService,
         FinancialReadModelService,
-        { provide: getRepositoryToken(Estimate), useValue: { createQueryBuilder: jest.fn() } },
-        { provide: getRepositoryToken(EstimateRevenueLine), useValue: { createQueryBuilder: jest.fn() } },
-        { provide: getRepositoryToken(EstimateCostLine), useValue: { createQueryBuilder: jest.fn() } },
+        {
+          provide: getRepositoryToken(Estimate),
+          useValue: { createQueryBuilder: jest.fn() },
+        },
+        {
+          provide: getRepositoryToken(EstimateRevenueLine),
+          useValue: { createQueryBuilder: jest.fn() },
+        },
+        {
+          provide: getRepositoryToken(EstimateCostLine),
+          useValue: { createQueryBuilder: jest.fn() },
+        },
         {
           provide: getRepositoryToken(Customer),
           useValue: mockCustomerRepository,
@@ -223,7 +236,9 @@ describe('CustomersService', () => {
       );
 
       expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
-        expect.stringContaining('customer.assignedSalesId = :scopedSalesUserId'),
+        expect.stringContaining(
+          'customer.assignedSalesId = :scopedSalesUserId',
+        ),
         { scopedSalesUserId: 'sales-a', scopedOrgId: 'org-uuid' },
       );
       expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
@@ -495,7 +510,12 @@ describe('CustomersService', () => {
         { customerId: 'cust-uuid' },
       );
       expect(result.data).toEqual([
-        { id: 'dossier-uuid', code: 'DOS001', name: 'Tour Han Quoc', totalRevenue: 0 },
+        {
+          id: 'dossier-uuid',
+          code: 'DOS001',
+          name: 'Tour Han Quoc',
+          totalRevenue: 0,
+        },
       ]);
       expect(result.meta).toEqual({
         page: 1,
@@ -556,8 +576,12 @@ describe('CustomersService', () => {
       // Latest APPROVED (est-v2) is sorted to estimates[0] so legacy UI reading estimates[0] gets v2
       expect((result.data[0] as any).totalRevenue).toBe(100_000_000);
       expect((result.data[0] as any).estimates[0].id).toBe('est-v2');
-      expect((result.data[0] as any).estimates[0].totalRevenue).toBe(100_000_000);
-      expect((result.data[0] as any).estimates[0].revenueGross).toBe(108_000_000);
+      expect((result.data[0] as any).estimates[0].totalRevenue).toBe(
+        100_000_000,
+      );
+      expect((result.data[0] as any).estimates[0].revenueGross).toBe(
+        108_000_000,
+      );
     });
 
     it('returns totalRevenue = 0 for dossiers with only unapproved or soft-deleted estimates', async () => {
@@ -572,14 +596,28 @@ describe('CustomersService', () => {
               id: 'est-draft',
               versionNo: 2,
               status: 'DRAFT',
-              revenueLines: [{ quantity: 1, multiplier: 1, unitPrice: 108_000_000, vatRate: 8 }],
+              revenueLines: [
+                {
+                  quantity: 1,
+                  multiplier: 1,
+                  unitPrice: 108_000_000,
+                  vatRate: 8,
+                },
+              ],
             },
             {
               id: 'est-deleted-approved',
               versionNo: 1,
               status: 'APPROVED',
               deletedAt: new Date('2026-11-01T00:00:00Z'),
-              revenueLines: [{ quantity: 1, multiplier: 1, unitPrice: 54_000_000, vatRate: 8 }],
+              revenueLines: [
+                {
+                  quantity: 1,
+                  multiplier: 1,
+                  unitPrice: 54_000_000,
+                  vatRate: 8,
+                },
+              ],
             },
           ],
         },
@@ -617,7 +655,10 @@ describe('CustomersService', () => {
           passwordHash: '$2b$10$supersecretpasswordhash2',
         },
       };
-      mockQueryBuilder.getManyAndCount.mockResolvedValue([[mockDossierWithSensitive], 1]);
+      mockQueryBuilder.getManyAndCount.mockResolvedValue([
+        [mockDossierWithSensitive],
+        1,
+      ]);
 
       const testUser = {
         id: 'user-1',
@@ -681,7 +722,12 @@ describe('CustomersService', () => {
       ).rejects.toThrow(NotFoundException);
 
       await expect(
-        service.update('org-uuid', 'cust-b', { displayName: 'Hijacked' }, salesA),
+        service.update(
+          'org-uuid',
+          'cust-b',
+          { displayName: 'Hijacked' },
+          salesA,
+        ),
       ).rejects.toThrow(NotFoundException);
       expect(mockCustomerRepository.save).not.toHaveBeenCalled();
 
@@ -750,10 +796,17 @@ describe('CustomersService', () => {
       const customerWithContacts = {
         ...mockCustomer,
         contacts: [
-          { id: 'own-contact-1', name: 'Own Contact', organizationId: 'org-uuid', customerId: 'cust-uuid' },
+          {
+            id: 'own-contact-1',
+            name: 'Own Contact',
+            organizationId: 'org-uuid',
+            customerId: 'cust-uuid',
+          },
         ],
       } as unknown as Customer;
-      mockCustomerRepository.findOne.mockResolvedValueOnce(customerWithContacts);
+      mockCustomerRepository.findOne.mockResolvedValueOnce(
+        customerWithContacts,
+      );
       mockContactRepository.remove.mockClear();
       mockCustomerRepository.save.mockClear();
 
@@ -802,9 +855,15 @@ describe('CustomersService', () => {
       const updatedContact = await service.update('org-uuid', 'cust-uuid', {
         phone: '+84 912 345 678',
         email: '  KimChi@Example.COM ',
+        address: '   ',
+        taxCode: '',
+        dateOfBirth: '',
       });
       expect(updatedContact.phone).toBe('0912345678');
       expect(updatedContact.email).toBe('kimchi@example.com');
+      expect(updatedContact.address).toBeNull();
+      expect(updatedContact.taxCode).toBeNull();
+      expect(updatedContact.dateOfBirth).toBeNull();
 
       const updatedCode = await service.updateDisplayCode(
         'org-uuid',
@@ -816,6 +875,45 @@ describe('CustomersService', () => {
       );
       expect(updatedCode.code).toBe('IMP-5F656CB4');
       expect(updatedCode.displayCode).toBe('KH-KIM-CHI-01');
+
+      mockCustomerRepository.save.mockRejectedValueOnce({
+        driverError: {
+          code: '23505',
+          constraint: 'idx_customers_org_display_code_partial',
+        },
+      });
+      await expect(
+        service.updateDisplayCode('org-uuid', 'cust-uuid', {
+          displayCode: 'KH-DUPLICATE-01',
+          reason: 'Kiểm tra xung đột 23505',
+        }),
+      ).rejects.toThrow(ConflictException);
+
+      await expect(
+        service.update('org-uuid', 'cust-uuid', {
+          code: 'KH-MUTATED-99',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      const idempotentSameCode = await service.update('org-uuid', 'cust-uuid', {
+        code: ' imp-5f656cb4 ',
+        displayName: 'Kim Chi VIP',
+      });
+      expect(idempotentSameCode.code).toBe('IMP-5F656CB4');
+
+      mockCustomerRepository.findOne.mockResolvedValueOnce({
+        ...mockCustomer,
+        code: 'IMP-5F656CB4',
+        displayCode: 'IMP-5F656CB4',
+        version: 2,
+      });
+      await expect(
+        service.updateDisplayCode('org-uuid', 'cust-uuid', {
+          displayCode: 'KH-STALE-VERSION',
+          reason: 'Kiểm tra xung đột version',
+          version: 1,
+        }),
+      ).rejects.toThrow(ConflictException);
     });
   });
 });

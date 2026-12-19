@@ -16,9 +16,13 @@ export interface TaskChecklistItem {
 export interface TaskDossier {
   id: string;
   code?: string;
+  displayCode?: string;
   name?: string;
   route?: string;
   customer?: {
+    id?: string;
+    code?: string;
+    displayCode?: string;
     displayName?: string;
   };
 }

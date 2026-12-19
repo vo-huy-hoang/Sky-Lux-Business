@@ -126,6 +126,11 @@ export class EstimatesService {
         'dossier',
         'dossier.organizationId = estimate.organizationId',
       )
+      .leftJoinAndSelect(
+        'dossier.customer',
+        'customer',
+        'customer.organizationId = dossier.organizationId',
+      )
       .where('estimate.organizationId = :organizationId', { organizationId })
       .andWhere('dossier.organizationId = :organizationId', { organizationId });
 
@@ -842,7 +847,9 @@ export class EstimatesService {
         .getOne();
 
       if (!lockedEstimate) {
-        throw new NotFoundException(`Không tìm thấy bản báo giá với ID "${id}"`);
+        throw new NotFoundException(
+          `Không tìm thấy bản báo giá với ID "${id}"`,
+        );
       }
 
       if (
@@ -877,9 +884,10 @@ export class EstimatesService {
     customerEmailSnapshot: string | null;
     contactSnapshotAt: Date;
   }> {
-    let customer = dossierWithCustomer?.customer;
-    const customerId = lockedDossier?.customerId ?? dossierWithCustomer?.customerId;
-    if (!customer && customerId && typeof manager?.getRepository === 'function') {
+    const customerId =
+      lockedDossier?.customerId ?? dossierWithCustomer?.customerId;
+    let customer: Customer | undefined;
+    if (customerId && typeof manager?.getRepository === 'function') {
       const txCustomerRepo = manager.getRepository(Customer);
       if (typeof txCustomerRepo?.findOne === 'function') {
         customer =
@@ -887,6 +895,9 @@ export class EstimatesService {
             where: { id: customerId, organizationId },
           })) ?? undefined;
       }
+    }
+    if (!customer) {
+      customer = dossierWithCustomer?.customer;
     }
     return {
       customerPhoneSnapshot: normalizeCustomerPhone(customer?.phone) || null,
@@ -951,7 +962,10 @@ export class EstimatesService {
     }
 
     const isApprovedEstimate = currentStatus === EstimateStatus.APPROVED;
-    if (currentDossierStatus === DossierStatus.COMPLETED && !isApprovedEstimate) {
+    if (
+      currentDossierStatus === DossierStatus.COMPLETED &&
+      !isApprovedEstimate
+    ) {
       throw new BadRequestException(
         'Hồ sơ đã hoàn thành, không thể chỉnh sửa bản dự toán chưa được duyệt',
       );
@@ -974,8 +988,10 @@ export class EstimatesService {
       : requestedStatus;
 
     if (nextStatus !== currentStatus) {
-      if (!(isApprovedEstimate && nextStatus === EstimateStatus.EDITING) &&
-          !(isApprovedEstimate && nextStatus === EstimateStatus.SUBMITTED)) {
+      if (
+        !(isApprovedEstimate && nextStatus === EstimateStatus.EDITING) &&
+        !(isApprovedEstimate && nextStatus === EstimateStatus.SUBMITTED)
+      ) {
         this.validateStatusTransition(currentStatus, nextStatus);
       }
     }

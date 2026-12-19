@@ -7,7 +7,17 @@ import {
 } from './entities/display-code-history.entity';
 import { AuditLogsService } from './audit-logs.service';
 import { AuditAction, AuditEntityType } from './audit-event.constants';
-import { toPublicUser } from '../../common/utils/public-user';
+
+export interface DisplayCodeChangeParams {
+  organizationId: string;
+  entityType: DisplayCodeEntityType;
+  entityId: string;
+  oldDisplayCode?: string | null;
+  newDisplayCode: string;
+  reason: string;
+  changedBy?: string | null;
+  entityStatusAtChange?: string | null;
+}
 
 @Injectable()
 export class DisplayCodeService {
@@ -50,16 +60,8 @@ export class DisplayCodeService {
 
   async recordChange(
     manager: EntityManager | undefined,
-    params: {
-      organizationId: string;
-      entityType: DisplayCodeEntityType;
-      entityId: string;
-      oldDisplayCode?: string | null;
-      newDisplayCode: string;
-      reason: string;
-      changedBy?: string | null;
-      entityStatusAtChange?: string | null;
-    },
+    params: DisplayCodeChangeParams,
+    options?: { skipAudit?: boolean },
   ): Promise<DisplayCodeHistory> {
     const repo = manager
       ? manager.getRepository(DisplayCodeHistory)
@@ -78,6 +80,14 @@ export class DisplayCodeService {
 
     const saved = await repo.save(entry);
 
+    if (!options?.skipAudit) {
+      await this.recordAuditLog(params);
+    }
+
+    return saved;
+  }
+
+  async recordAuditLog(params: DisplayCodeChangeParams): Promise<void> {
     await this.auditLogsService.record({
       organizationId: params.organizationId,
       actorUserId: params.changedBy ?? undefined,
@@ -99,8 +109,6 @@ export class DisplayCodeService {
         entityStatusAtChange: params.entityStatusAtChange ?? null,
       },
     });
-
-    return saved;
   }
 
   async getHistory(
@@ -125,7 +133,12 @@ export class DisplayCodeService {
         reason: item.reason,
         changedBy: item.changedBy ?? null,
         changedByUser: item.changedByUser
-          ? toPublicUser(item.changedByUser)
+          ? {
+              id: item.changedByUser.id,
+              fullName: item.changedByUser.fullName,
+              email: item.changedByUser.email,
+              avatarUrl: item.changedByUser.avatarUrl ?? null,
+            }
           : null,
         entityStatusAtChange: item.entityStatusAtChange ?? null,
         createdAt: item.createdAt,

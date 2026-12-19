@@ -29,7 +29,7 @@ export interface DossierWorkflowActionBarProps {
 }
 
 export function DossierWorkflowActionBar({
-  dossierId,
+  dossierId: _dossierId,
   dossierStatus,
   isDrawer = false,
   canOperate,

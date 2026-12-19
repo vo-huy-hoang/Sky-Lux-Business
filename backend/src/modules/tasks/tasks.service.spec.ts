@@ -245,7 +245,7 @@ describe('TasksService', () => {
       expect(taskRepository.findOne).toHaveBeenCalledWith({
         where: { id: 'task-uuid', organizationId: 'org-uuid' },
         relations: {
-          dossier: true,
+          dossier: { customer: true },
           assignee: true,
           creator: true,
           checklistItems: true,
@@ -275,6 +275,107 @@ describe('TasksService', () => {
 
       expect(result.data.dossierId).toBeUndefined();
       expect(result.data.dossier).toBeUndefined();
+    });
+
+    it('exposes dossier displayCode and same-org customer displayName while stripping cross-org customer', async () => {
+      const sameOrgTask = {
+        ...mockTask,
+        dossierId: 'dos-1',
+        dossier: {
+          id: 'dos-1',
+          organizationId: 'org-uuid',
+          code: 'IMP-001',
+          displayCode: 'VIP-TOUR-01',
+          name: 'Tour VIP',
+          status: 'DRAFT',
+          customer: {
+            id: 'cust-1',
+            organizationId: 'org-uuid',
+            code: 'KH-001',
+            displayCode: 'KH-VIP',
+            displayName: 'Công ty Ánh Dương',
+          },
+        },
+      } as unknown as Task;
+      taskRepository.findOne.mockResolvedValueOnce(sameOrgTask);
+      dossierAccessPolicy.canViewDossier.mockReturnValueOnce(true);
+
+      const resSame = await service.findOne(mockUserPayload, 'task-uuid');
+      expect(resSame.data.dossier).toEqual({
+        id: 'dos-1',
+        name: 'Tour VIP',
+        code: 'IMP-001',
+        displayCode: 'VIP-TOUR-01',
+        status: 'DRAFT',
+        customer: {
+          id: 'cust-1',
+          code: 'KH-001',
+          displayCode: 'KH-VIP',
+          displayName: 'Công ty Ánh Dương',
+        },
+      });
+
+      const crossOrgCustomerTask = {
+        ...sameOrgTask,
+        dossier: {
+          ...sameOrgTask.dossier,
+          customer: {
+            id: 'cust-other',
+            organizationId: 'other-org',
+            code: 'KH-999',
+            displayName: 'Leaked Corp',
+          },
+        },
+      } as unknown as Task;
+      taskRepository.findOne.mockResolvedValueOnce(crossOrgCustomerTask);
+      dossierAccessPolicy.canViewDossier.mockReturnValueOnce(true);
+
+      const resCross = await service.findOne(mockUserPayload, 'task-uuid');
+      expect(resCross.data.dossier.customer).toBeUndefined();
+
+      taskRepository.findOne.mockResolvedValueOnce({ ...sameOrgTask });
+      taskRepository.save.mockImplementationOnce((entity) =>
+        Promise.resolve(entity as any),
+      );
+      dossiersService.findOne.mockResolvedValueOnce({
+        id: 'dos-2',
+        organizationId: 'org-uuid',
+        code: 'IMP-002',
+        displayCode: 'VIP-TOUR-02',
+        name: 'Tour Mới',
+        status: 'APPROVED',
+        customer: {
+          id: 'cust-2',
+          organizationId: 'org-uuid',
+          code: 'KH-002',
+          displayName: 'Khách Mới',
+        },
+      } as any);
+      dossierAccessPolicy.canViewDossier.mockReturnValue(true);
+
+      const updatedDossierTask = await service.update(
+        mockUserPayload,
+        'task-uuid',
+        { dossierId: 'dos-2' },
+      );
+      expect(updatedDossierTask.data.dossier.displayCode).toBe('VIP-TOUR-02');
+      expect(updatedDossierTask.data.dossier.customer.displayName).toBe(
+        'Khách Mới',
+      );
+
+      taskRepository.findOne.mockResolvedValueOnce({
+        ...sameOrgTask,
+        dossierId: 'dos-2',
+      });
+      taskRepository.save.mockImplementationOnce((entity) =>
+        Promise.resolve(entity as any),
+      );
+      const clearedDossierTask = await service.update(
+        mockUserPayload,
+        'task-uuid',
+        { dossierId: null as any },
+      );
+      expect(clearedDossierTask.data.dossier).toBeUndefined();
     });
 
     it('should throw NotFoundException if not found', async () => {

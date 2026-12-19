@@ -3,6 +3,7 @@
 import React from 'react';
 import { Button, Empty, Progress, Skeleton, Tag, Typography } from 'antd';
 import { TaskItem } from '@/types/task';
+import { getDisplayCode } from '@/lib/display-code';
 import { formatShortDate, getDossierLabel, statusMeta } from '../helpers';
 import { themeTokens } from '@/lib/theme/tokens.config';
 
@@ -90,7 +91,7 @@ export default function TaskSidePanel({
             >
               <div className="flex items-center justify-between gap-3">
                 <span className="truncate text-sm font-semibold text-slate-700">
-                  {task.dossier?.code || 'Hồ sơ liên quan'}
+                  {getDisplayCode(task.dossier) || 'Hồ sơ liên quan'}
                 </span>
                 <Tag className={statusMeta[task.status]?.tagClass}>
                   {statusMeta[task.status]?.label || task.status}

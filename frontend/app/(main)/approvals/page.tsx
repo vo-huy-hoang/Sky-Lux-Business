@@ -31,6 +31,7 @@ import { EstimateItem, EstimateStatus } from '@/types/estimate';
 import { themeTokens } from '@/lib/theme/tokens.config';
 import { queryKeys } from '@/lib/query-keys';
 import { formatCurrency } from '@/lib/financial-calculations';
+import { getDisplayCode } from '@/lib/display-code';
 import { ExecutiveApprovalModal } from './components';
 
 
@@ -84,7 +85,14 @@ export default function ApprovalsPage() {
       .filter((item) => {
         const keyword = search.trim().toLocaleLowerCase('vi-VN');
         if (!keyword) return true;
-        return [item.dossier?.code, item.dossier?.name, item.dossier?.route, item.note]
+        return [
+          getDisplayCode(item.dossier),
+          item.dossier?.code,
+          item.dossier?.customer?.displayName,
+          item.dossier?.name,
+          item.dossier?.route,
+          item.note,
+        ]
           .filter(Boolean)
           .some((value) => String(value).toLocaleLowerCase('vi-VN').includes(keyword));
       })
@@ -107,7 +115,7 @@ export default function ApprovalsPage() {
       title: 'Mã hồ sơ', width: 135,
       render: (_: unknown, item: EstimateItem) => (
         <Link href={`/dossiers/${item.dossierId}`} className="font-semibold text-[var(--color-primary-700)]">
-          {item.dossier?.code || item.dossierId.slice(0, 8)}
+          {getDisplayCode(item.dossier) || item.dossierId.slice(0, 8)}
         </Link>
       ),
     },
@@ -178,7 +186,7 @@ export default function ApprovalsPage() {
             <div className="space-y-2">
               {estimates.slice(0, 5).map((item) => (
                 <Link key={item.id} href={`/dossiers/${item.dossierId}`} className="block rounded-md border border-[var(--color-divider)] p-3 transition-colors hover:border-[var(--color-primary-700)]">
-                  <div className="flex items-start justify-between gap-3"><Text strong>{item.dossier?.code || item.dossierId.slice(0, 8)}</Text><ArrowLink /></div>
+                  <div className="flex items-start justify-between gap-3"><Text strong>{getDisplayCode(item.dossier) || item.dossierId.slice(0, 8)}</Text><ArrowLink /></div>
                   <div className="mt-1 truncate text-xs text-[var(--color-text-muted)]">{item.dossier?.name || item.dossier?.route || 'Hồ sơ dự toán'}</div>
                   <div className="mt-2 text-xs font-semibold text-[var(--color-warning)]">{waitingTime(item.submittedAt || item.createdAt)}</div>
                 </Link>

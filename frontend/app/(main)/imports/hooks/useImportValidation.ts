@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import {
+  CustomerContactMissingField,
   FinancialReconciliation,
   ImportRow,
   ImportRowWarningType,
@@ -8,6 +9,156 @@ import {
 } from "@/types/import";
 
 export type { ImportRowWarningType };
+
+const CUSTOMER_MISSING_FIELD_LABELS: Record<
+  CustomerContactMissingField,
+  string
+> = {
+  customerName: "Tên khách hàng",
+  phone: "Số điện thoại",
+  email: "Email",
+};
+
+export interface ImportRowWarningEntry {
+  rowNumber?: number;
+  warning: any;
+  rowId?: string;
+}
+
+export interface MissingCustomerFieldsResult {
+  missingName: boolean;
+  missingPhone: boolean;
+  missingEmail: boolean;
+  labels: string[];
+}
+
+export interface ImportHeaderWarningsSummary {
+  duplicateWarnings: ImportRowWarningEntry[];
+  duplicateWarningCount: number;
+  primaryDuplicateWarning?: any;
+  missingScheduleWarnings: ImportRowWarningEntry[];
+  contactConflictWarnings: ImportRowWarningEntry[];
+  missingContactWarnings: ImportRowWarningEntry[];
+  lookupWarnings: ImportRowWarningEntry[];
+  missingCustomerInfo: MissingCustomerFieldsResult;
+  hasMissingCustomerWarning: boolean;
+  missingCustomerDescription: string;
+  issueGroupCount: number;
+}
+
+const EMPTY_MISSING_CUSTOMER: MissingCustomerFieldsResult = {
+  missingName: false,
+  missingPhone: false,
+  missingEmail: false,
+  labels: [],
+};
+
+export function getMissingCustomerFields(metadata?: {
+  customerName?: string | null;
+  phone?: string | null;
+  email?: string | null;
+}): MissingCustomerFieldsResult {
+  const isBlank = (value?: string | null) => {
+    const trimmed = String(value ?? "").trim();
+    return !trimmed || trimmed === "-";
+  };
+
+  const missingName = isBlank(metadata?.customerName);
+  const missingPhone = isBlank(metadata?.phone);
+  const missingEmail = isBlank(metadata?.email);
+  const labels: string[] = [];
+  if (missingName) labels.push(CUSTOMER_MISSING_FIELD_LABELS.customerName);
+  if (missingPhone) labels.push(CUSTOMER_MISSING_FIELD_LABELS.phone);
+  if (missingEmail) labels.push(CUSTOMER_MISSING_FIELD_LABELS.email);
+
+  return { missingName, missingPhone, missingEmail, labels };
+}
+
+function buildMissingCustomerDescription(
+  missingContactWarnings: ImportRowWarningEntry[],
+  missingCustomerInfo: MissingCustomerFieldsResult,
+): string {
+  const primaryWarning = missingContactWarnings[0]?.warning;
+  if (primaryWarning?.message) {
+    const includesCustomerName = Array.isArray(primaryWarning.missingFields)
+      ? primaryWarning.missingFields.includes("customerName")
+      : false;
+    if (missingCustomerInfo.missingName && !includesCustomerName) {
+      return `Thiếu Tên khách hàng (bắt buộc). ${primaryWarning.message}`;
+    }
+    return primaryWarning.message;
+  }
+
+  if (missingCustomerInfo.labels.length > 0) {
+    const fieldList = missingCustomerInfo.labels
+      .map((label) => label.toLowerCase())
+      .join(", ");
+    const actionHint = missingCustomerInfo.missingName
+      ? " Vui lòng bổ sung Tên khách hàng trước khi xác nhận import."
+      : " Bạn vẫn có thể xác nhận hoặc bổ sung trước khi tạo hồ sơ.";
+    return `Khách hàng chưa có ${fieldList}.${actionHint}`;
+  }
+
+  return "Khách hàng chưa có số điện thoại và email. Bạn vẫn có thể xác nhận hoặc bổ sung trước khi tạo hồ sơ.";
+}
+
+export function analyzeImportHeaderWarnings(params: {
+  rows?: ImportRow[];
+  rawRow?: ImportRow;
+  isCustomerBudget: boolean;
+  metadata: BudgetMetadata;
+  session?: ImportSession;
+}): ImportHeaderWarningsSummary {
+  const { rows, rawRow, isCustomerBudget, metadata, session } = params;
+  const duplicateWarnings = collectImportRowWarnings(
+    rows,
+    "DUPLICATE_ACTIVE_DOSSIER",
+  );
+  const missingScheduleWarnings = collectImportRowWarnings(
+    rows,
+    "MISSING_SCHEDULE_DATE",
+  );
+  const contactConflictWarnings = collectImportRowWarnings(
+    rows,
+    "CUSTOMER_IDENTITY_CONFLICT",
+  );
+  const missingContactWarnings = collectImportRowWarnings(
+    rows,
+    "MISSING_CUSTOMER_CONTACT",
+  );
+  const lookupWarnings = collectLookupWarnings(rows);
+  const duplicateWarningCount = getDuplicateWarningCount(session, rows);
+  const missingCustomerInfo =
+    rawRow && isCustomerBudget
+      ? getMissingCustomerFields(metadata)
+      : EMPTY_MISSING_CUSTOMER;
+  const hasMissingCustomerWarning =
+    missingContactWarnings.length > 0 || missingCustomerInfo.labels.length > 0;
+  const missingCustomerDescription = buildMissingCustomerDescription(
+    missingContactWarnings,
+    missingCustomerInfo,
+  );
+  const issueGroupCount =
+    (duplicateWarningCount > 0 ? 1 : 0) +
+    (missingScheduleWarnings.length > 0 ? 1 : 0) +
+    (contactConflictWarnings.length > 0 ? 1 : 0) +
+    (hasMissingCustomerWarning ? 1 : 0) +
+    (lookupWarnings.length > 0 ? 1 : 0);
+
+  return {
+    duplicateWarnings,
+    duplicateWarningCount,
+    primaryDuplicateWarning: duplicateWarnings[0]?.warning,
+    missingScheduleWarnings,
+    contactConflictWarnings,
+    missingContactWarnings,
+    lookupWarnings,
+    missingCustomerInfo,
+    hasMissingCustomerWarning,
+    missingCustomerDescription,
+    issueGroupCount,
+  };
+}
 
 export function collectImportRowWarnings(
   rows: ImportRow[] | undefined,
@@ -128,17 +279,6 @@ function classificationLabel(value: unknown, fallback: string): string {
   return text;
 }
 
-function amountOf(line: ValidatedLine): number {
-  const sourceAmount = Number(line.sourceAmount);
-  if (Number.isFinite(sourceAmount)) return sourceAmount;
-
-  return (
-    Number(line.quantity ?? 0) *
-    Number(line.multiplier ?? 1) *
-    Number(line.unitPrice ?? 0)
-  );
-}
-
 /**
  * Tổng hợp khớp công thức trong sheet DỰ TOÁN của file Excel mẫu.
  * Nhóm có VAT chia 1.08; nhóm chưa VAT giữ nguyên.
@@ -182,7 +322,10 @@ export function calculateImportSummary(
   };
 }
 
-export function useImportValidation(previewData?: PaginatedImportRowsResponse) {
+export function useImportValidation(
+  previewData?: PaginatedImportRowsResponse,
+  session?: ImportSession,
+) {
   return useMemo(() => {
     let validCount = 0;
     let errorCount = 0;
@@ -462,6 +605,13 @@ export function useImportValidation(previewData?: PaginatedImportRowsResponse) {
     }
 
     const summary = calculateImportSummary(revenues, costs);
+    const headerWarnings = analyzeImportHeaderWarnings({
+      rows: previewData?.data,
+      rawRow,
+      isCustomerBudget,
+      metadata,
+      session,
+    });
 
     return {
       validCount,
@@ -483,6 +633,7 @@ export function useImportValidation(previewData?: PaginatedImportRowsResponse) {
       metadata,
       financialReconciliation,
       supplierResolutionMap,
+      headerWarnings,
     };
-  }, [previewData]);
+  }, [previewData, session]);
 }

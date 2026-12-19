@@ -130,7 +130,9 @@ export class CustomersController {
 
   @Patch(':id/display-code')
   @RequirePermissions('customer.manage')
-  @ApiOperation({ summary: 'Cập nhật mã hiển thị khách hàng có kiểm soát & lịch sử' })
+  @ApiOperation({
+    summary: 'Cập nhật mã hiển thị khách hàng có kiểm soát & lịch sử',
+  })
   @ApiParam({ name: 'id', description: 'Customer UUID' })
   @ApiResponse({ status: 200, description: 'Cập nhật mã hiển thị thành công' })
   updateDisplayCode(
@@ -149,7 +151,10 @@ export class CustomersController {
   @Get(':id/display-code-history')
   @ApiOperation({ summary: 'Lấy lịch sử thay đổi mã hiển thị khách hàng' })
   @ApiParam({ name: 'id', description: 'Customer UUID' })
-  @ApiResponse({ status: 200, description: 'Lấy lịch sử mã hiển thị thành công' })
+  @ApiResponse({
+    status: 200,
+    description: 'Lấy lịch sử mã hiển thị thành công',
+  })
   async getDisplayCodeHistory(
     @CurrentUser() user: CurrentUserPayload,
     @Param('id', ParseUUIDPipe) id: string,

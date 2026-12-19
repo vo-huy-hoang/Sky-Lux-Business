@@ -32,8 +32,10 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { DisplayCodeService } from '../audit-logs/display-code.service';
 import { UpdateDisplayCodeDto } from '../../common/dto/update-display-code.dto';
 import {
+  assertImmutableSystemCodeUnchanged,
   buildInitialDisplayCode,
   normalizeDisplayCodeReason,
+  rethrowIfDisplayCodeUniqueViolation,
   validateDisplayCodeFormat,
 } from '../../common/utils/display-code.util';
 import {
@@ -46,7 +48,10 @@ import {
   AuditAction,
   AuditEntityType,
 } from '../audit-logs/audit-event.constants';
-import { createTenantScopedRepository, TenantScopedRepositoryType } from '../../common/tenant';
+import {
+  createTenantScopedRepository,
+  TenantScopedRepositoryType,
+} from '../../common/tenant';
 
 export interface CustomerSummaryMetrics {
   total: number;
@@ -278,9 +283,10 @@ export class CustomersService {
     return counts;
   }
 
-  private resolveActorContext(
-    userOrActorId?: string | CurrentUserPayload,
-  ): { user?: CurrentUserPayload; actorUserId?: string } {
+  private resolveActorContext(userOrActorId?: string | CurrentUserPayload): {
+    user?: CurrentUserPayload;
+    actorUserId?: string;
+  } {
     if (typeof userOrActorId === 'object' && userOrActorId !== null) {
       return { user: userOrActorId, actorUserId: userOrActorId.id };
     }
@@ -313,7 +319,10 @@ export class CustomersService {
     return customer;
   }
 
-  private sanitizeAssignedSales(customer: Customer, organizationId: string): void {
+  private sanitizeAssignedSales(
+    customer: Customer,
+    organizationId: string,
+  ): void {
     if (customer.assignedSales?.organizationId !== organizationId) {
       customer.assignedSales = undefined;
     }
@@ -329,10 +338,15 @@ export class CustomersService {
     userOrActorId?: string | CurrentUserPayload,
   ): Promise<Customer> {
     const { user, actorUserId } = this.resolveActorContext(userOrActorId);
-    const customer = await this.loadAuthorizedCustomer(organizationId, id, user, {
-      contacts: true,
-      assignedSales: true,
-    });
+    const customer = await this.loadAuthorizedCustomer(
+      organizationId,
+      id,
+      user,
+      {
+        contacts: true,
+        assignedSales: true,
+      },
+    );
 
     this.sanitizeAssignedSales(customer, organizationId);
 
@@ -356,8 +370,10 @@ export class CustomersService {
     createCustomerDto: CreateCustomerDto,
     actorUserId?: string,
   ): Promise<Customer> {
-    const { code, displayCode, contacts, ...rawCustomerData } = createCustomerDto;
-    const customerData = this.normalizeAndValidateContactFields(rawCustomerData);
+    const { code, displayCode, contacts, ...rawCustomerData } =
+      createCustomerDto;
+    const customerData =
+      this.normalizeAndValidateContactFields(rawCustomerData);
 
     await this.assertAssignedSalesInOrganization(
       organizationId,
@@ -376,7 +392,7 @@ export class CustomersService {
 
     const resolvedDisplayCode = buildInitialDisplayCode(code, displayCode);
     await this.displayCodeService?.assertUniqueDisplayCode(
-      this.customerRepository as unknown as Repository<Customer>,
+      this.customerRepository,
       'customer',
       organizationId,
       resolvedDisplayCode,
@@ -402,7 +418,17 @@ export class CustomersService {
       contacts: contactEntities,
     });
 
-    const savedCustomer = await this.customerRepository.save(customer);
+    let savedCustomer: Customer;
+    try {
+      savedCustomer = await this.customerRepository.save(customer);
+    } catch (err) {
+      rethrowIfDisplayCodeUniqueViolation(
+        err,
+        resolvedDisplayCode,
+        'Khách hàng',
+      );
+      throw err;
+    }
     if (actorUserId) {
       await this.auditLogsService.record({
         organizationId,
@@ -423,21 +449,33 @@ export class CustomersService {
     userOrActorId?: string | CurrentUserPayload,
   ): Promise<Customer> {
     const { user, actorUserId } = this.resolveActorContext(userOrActorId);
-    const customer = await this.loadAuthorizedCustomer(organizationId, id, user, {
-      contacts: true,
-      assignedSales: true,
-    });
+    const customer = await this.loadAuthorizedCustomer(
+      organizationId,
+      id,
+      user,
+      {
+        contacts: true,
+        assignedSales: true,
+      },
+    );
     this.sanitizeAssignedSales(customer, organizationId);
     const beforeData = this.auditSnapshot(customer);
     const previousStatus = customer.status;
     const previousAssignee = customer.assignedSalesId;
 
-    const { code, displayCode, contacts, ...rawCustomerData } = updateCustomerDto;
-    const customerData = this.normalizeAndValidateContactFields(rawCustomerData);
+    const { code, displayCode, contacts, ...rawCustomerData } =
+      updateCustomerDto;
+    const customerData =
+      this.normalizeAndValidateContactFields(rawCustomerData);
+
+    assertImmutableSystemCodeUnchanged(code, customer.code);
 
     if (
       displayCode !== undefined &&
-      displayCode !== (customer.displayCode ?? customer.code)
+      String(displayCode).trim().toUpperCase() !==
+        String(customer.displayCode ?? customer.code ?? '')
+          .trim()
+          .toUpperCase()
     ) {
       throw new BadRequestException(
         'Vui lòng sử dụng chức năng cập nhật mã hiển thị khách hàng kèm lý do thay đổi.',
@@ -488,17 +526,7 @@ export class CustomersService {
       customerRepo: Repository<Customer>,
       contactRepo: Repository<CustomerContact>,
     ): Promise<Customer> => {
-      if (code && code !== customer.code) {
-        const existingCustomer = await customerRepo.findOne({
-          where: { code, organizationId },
-        });
-        if (existingCustomer) {
-          throw new ConflictException(
-            `Mã khách hàng "${code}" đã tồn tại trong doanh nghiệp của bạn`,
-          );
-        }
-        customer.code = code;
-      }
+      assertImmutableSystemCodeUnchanged(code, customer.code);
 
       if (contactsToDelete.length > 0) {
         await contactRepo.remove(contactsToDelete);
@@ -509,7 +537,16 @@ export class CustomersService {
       }
 
       Object.assign(customer, customerData);
-      return customerRepo.save(customer);
+      try {
+        return await customerRepo.save(customer);
+      } catch (err) {
+        rethrowIfDisplayCodeUniqueViolation(
+          err,
+          customer.displayCode ?? customer.code,
+          'Khách hàng',
+        );
+        throw err;
+      }
     };
 
     const updatedCustomer =
@@ -569,31 +606,81 @@ export class CustomersService {
     userOrActorId?: string | CurrentUserPayload,
   ): Promise<Customer> {
     const { user, actorUserId } = this.resolveActorContext(userOrActorId);
-    const customer = await this.loadAuthorizedCustomer(
+    const initialCustomer = await this.loadAuthorizedCustomer(
       organizationId,
       id,
       user,
       { contacts: true, assignedSales: true },
     );
-    this.sanitizeAssignedSales(customer, organizationId);
+    this.sanitizeAssignedSales(initialCustomer, organizationId);
 
     const normalizedDisplayCode = validateDisplayCodeFormat(dto.displayCode);
     const reason = normalizeDisplayCodeReason(dto.reason);
-    const previousDisplayCode = customer.displayCode ?? customer.code;
-
-    if (
-      String(previousDisplayCode ?? '').trim().toUpperCase() ===
-      normalizedDisplayCode
-    ) {
-      throw new BadRequestException(
-        'Mã hiển thị mới phải khác mã hiển thị hiện tại',
-      );
-    }
 
     const executeCodeUpdate = async (
       repo: Repository<Customer>,
       manager?: any,
-    ): Promise<Customer> => {
+      useRowLock = false,
+    ) => {
+      let targetCustomer = initialCustomer;
+      if (useRowLock && typeof repo.createQueryBuilder === 'function') {
+        const lockedCustomer = await repo
+          .createQueryBuilder('customer')
+          .setLock('pessimistic_write')
+          .where('customer.id = :id', { id })
+          .andWhere('customer.organizationId = :organizationId', {
+            organizationId,
+          })
+          .getOne();
+        if (!lockedCustomer) {
+          throw new NotFoundException(
+            `Không tìm thấy khách hàng với ID "${id}" trong doanh nghiệp của bạn`,
+          );
+        }
+        if (user && this.customerAccessPolicy) {
+          await this.customerAccessPolicy.assertCanAccessCustomerEntity(
+            user,
+            lockedCustomer,
+            id,
+            manager?.getRepository?.(Dossier),
+          );
+        }
+        if (
+          initialCustomer.updatedAt &&
+          lockedCustomer.updatedAt &&
+          new Date(initialCustomer.updatedAt).getTime() !==
+            new Date(lockedCustomer.updatedAt).getTime()
+        ) {
+          throw new ConflictException(
+            'Thông tin khách hàng đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
+          );
+        }
+        targetCustomer = lockedCustomer;
+      }
+
+      const customerVersion = (targetCustomer as { version?: number }).version;
+      if (
+        dto.version !== undefined &&
+        typeof customerVersion === 'number' &&
+        customerVersion !== dto.version
+      ) {
+        throw new ConflictException(
+          'Thông tin khách hàng đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
+        );
+      }
+
+      const previousDisplayCode =
+        targetCustomer.displayCode ?? targetCustomer.code;
+      if (
+        String(previousDisplayCode ?? '')
+          .trim()
+          .toUpperCase() === normalizedDisplayCode
+      ) {
+        throw new BadRequestException(
+          'Mã hiển thị mới phải khác mã hiển thị hiện tại',
+        );
+      }
+
       await this.displayCodeService?.assertUniqueDisplayCode(
         repo,
         'customer',
@@ -602,29 +689,57 @@ export class CustomersService {
         id,
         'Khách hàng',
       );
-      customer.displayCode = normalizedDisplayCode;
-      const saved = await repo.save(customer);
-      await this.displayCodeService?.recordChange(manager, {
+      targetCustomer.displayCode = normalizedDisplayCode;
+
+      let saved: Customer;
+      try {
+        saved = await repo.save(targetCustomer);
+      } catch (err) {
+        rethrowIfDisplayCodeUniqueViolation(
+          err,
+          normalizedDisplayCode,
+          'Khách hàng',
+        );
+        throw err;
+      }
+
+      const auditPayload = {
         organizationId,
-        entityType: 'CUSTOMER',
+        entityType: 'CUSTOMER' as const,
         entityId: id,
         oldDisplayCode: previousDisplayCode,
         newDisplayCode: normalizedDisplayCode,
         reason,
         changedBy: actorUserId ?? null,
-        entityStatusAtChange: customer.status,
+        entityStatusAtChange: targetCustomer.status,
+      };
+      await this.displayCodeService?.recordChange(manager, auditPayload, {
+        skipAudit: true,
       });
-      return saved;
+
+      return { saved, auditPayload };
     };
 
-    return typeof this.dataSource?.transaction === 'function'
-      ? this.dataSource.transaction((manager) =>
-          executeCodeUpdate(
-            createTenantScopedRepository(manager.getRepository(Customer)),
-            manager,
-          ),
-        )
-      : executeCodeUpdate(this.customerRepository);
+    const result =
+      typeof this.dataSource?.transaction === 'function'
+        ? await this.dataSource.transaction((manager) =>
+            executeCodeUpdate(
+              createTenantScopedRepository(manager.getRepository(Customer)),
+              manager,
+              true,
+            ),
+          )
+        : await executeCodeUpdate(this.customerRepository);
+
+    await this.displayCodeService?.recordAuditLog(result.auditPayload);
+
+    if (user) {
+      return this.loadAuthorizedCustomer(organizationId, id, user, {
+        contacts: true,
+        assignedSales: true,
+      });
+    }
+    return result.saved;
   }
 
   async getDisplayCodeHistory(
@@ -676,13 +791,19 @@ export class CustomersService {
   }
 
   private normalizeAndValidateContactFields<
-    T extends { phone?: string | null; email?: string | null },
+    T extends {
+      phone?: string | null;
+      email?: string | null;
+      address?: string | null;
+      taxCode?: string | null;
+      dateOfBirth?: string | null;
+    },
   >(data: T): T {
-    const result = { ...data };
+    const result: T = { ...data };
     if (result.phone !== undefined) {
       const trimmedPhone = String(result.phone ?? '').trim();
       if (!trimmedPhone) {
-        result.phone = null as unknown as string;
+        result.phone = null;
       } else {
         if (!isValidCustomerPhone(trimmedPhone)) {
           throw new BadRequestException(
@@ -695,13 +816,27 @@ export class CustomersService {
     if (result.email !== undefined) {
       const trimmedEmail = String(result.email ?? '').trim();
       if (!trimmedEmail) {
-        result.email = null as unknown as string;
+        result.email = null;
       } else {
         if (!isValidCustomerEmail(trimmedEmail)) {
-          throw new BadRequestException('Email khách hàng không đúng định dạng');
+          throw new BadRequestException(
+            'Email khách hàng không đúng định dạng',
+          );
         }
         result.email = normalizeCustomerEmail(trimmedEmail);
       }
+    }
+    if (result.address !== undefined) {
+      const trimmedAddress = String(result.address ?? '').trim();
+      result.address = trimmedAddress || null;
+    }
+    if (result.taxCode !== undefined) {
+      const trimmedTaxCode = String(result.taxCode ?? '').trim();
+      result.taxCode = trimmedTaxCode || null;
+    }
+    if (result.dateOfBirth !== undefined) {
+      const trimmedDob = String(result.dateOfBirth ?? '').trim();
+      result.dateOfBirth = trimmedDob || null;
     }
     return result;
   }

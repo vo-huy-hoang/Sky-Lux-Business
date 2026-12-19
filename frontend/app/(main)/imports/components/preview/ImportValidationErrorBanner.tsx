@@ -10,6 +10,7 @@ export interface ImportValidationErrorBannerProps {
   warningCount: number;
   errorCount: number;
   importErrorRowCount: number;
+  headerIssueGroupCount?: number;
   statusFilter: PreviewStatusFilter;
   onStatusFilterChange: (nextFilter: PreviewStatusFilter) => void;
 }
@@ -22,6 +23,7 @@ export const ImportValidationErrorBanner: React.FC<
   warningCount,
   errorCount,
   importErrorRowCount,
+  headerIssueGroupCount = 0,
   statusFilter,
   onStatusFilterChange,
 }) => {
@@ -48,8 +50,13 @@ export const ImportValidationErrorBanner: React.FC<
             bạn dễ kiểm tra.
           </div>
           {importErrorRowCount > 0 && (
-            <div className="text-[11px] text-rose-700 mt-1 font-medium">
-              Hồ sơ có {importErrorRowCount} lỗi cần xử lý riêng.
+            <div className="text-[11px] text-[var(--color-danger)] mt-1 font-medium">
+              Hồ sơ có {importErrorRowCount} lỗi thông tin chung cần xử lý trước khi xác nhận.
+            </div>
+          )}
+          {headerIssueGroupCount > 0 && (
+            <div className="text-[11px] text-[var(--color-warning-strong)] mt-0.5 font-medium">
+              Hồ sơ có {headerIssueGroupCount} nhóm cảnh báo thông tin chung (khách hàng / lịch trình / trùng lặp) ở Thẻ 1.
             </div>
           )}
         </div>
