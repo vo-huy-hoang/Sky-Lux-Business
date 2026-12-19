@@ -19,9 +19,6 @@ import {
 import { useImportStagingMutation } from "../hooks/useImportFlow";
 import {
   calculateImportSummary,
-  collectImportRowWarnings,
-  collectLookupWarnings,
-  getDuplicateWarningCount,
   useImportValidation,
 } from "../hooks/useImportValidation";
 import {
@@ -111,9 +108,11 @@ export function ImportPreviewTable({
     totalPax,
     sourceSummary,
     rawRow,
+    isCustomerBudget,
     metadata,
     financialReconciliation: hookReconciliation,
-  } = useImportValidation(previewData);
+    headerWarnings,
+  } = useImportValidation(previewData, session);
 
   const costsWithOverrides = useMemo(
     () =>
@@ -125,38 +124,7 @@ export function ImportPreviewTable({
     [allCosts, vatOverrides],
   );
 
-  const duplicateWarnings = useMemo(
-    () => collectImportRowWarnings(previewData?.data, "DUPLICATE_ACTIVE_DOSSIER"),
-    [previewData?.data],
-  );
-
-  const missingScheduleWarnings = useMemo(
-    () => collectImportRowWarnings(previewData?.data, "MISSING_SCHEDULE_DATE"),
-    [previewData?.data],
-  );
-
-  const contactConflictWarnings = useMemo(
-    () =>
-      collectImportRowWarnings(previewData?.data, "CUSTOMER_IDENTITY_CONFLICT"),
-    [previewData?.data],
-  );
-
-  const missingContactWarnings = useMemo(
-    () =>
-      collectImportRowWarnings(previewData?.data, "MISSING_CUSTOMER_CONTACT"),
-    [previewData?.data],
-  );
-
-  const lookupWarnings = useMemo(
-    () => collectLookupWarnings(previewData?.data),
-    [previewData?.data],
-  );
-
-  const duplicateWarningCount = getDuplicateWarningCount(
-    session,
-    previewData?.data,
-  );
-  const primaryDuplicateWarning = duplicateWarnings[0]?.warning;
+  const { lookupWarnings, primaryDuplicateWarning } = headerWarnings;
 
   const summary = useMemo(
     () => calculateImportSummary(allRevenues, costsWithOverrides),
@@ -422,12 +390,8 @@ export function ImportPreviewTable({
         costCount={allCosts.length}
         rawRow={rawRow}
         allRows={previewData?.data}
-        duplicateWarningCount={duplicateWarningCount}
-        duplicateWarnings={duplicateWarnings}
-        missingScheduleWarnings={missingScheduleWarnings}
-        contactConflictWarnings={contactConflictWarnings}
-        missingContactWarnings={missingContactWarnings}
-        primaryDuplicateWarning={primaryDuplicateWarning}
+        isCustomerBudget={isCustomerBudget}
+        headerWarnings={headerWarnings}
         onEditMetadata={onEditMetadata}
       />
 
@@ -437,6 +401,7 @@ export function ImportPreviewTable({
         warningCount={warningCount}
         errorCount={errorCount}
         importErrorRowCount={session?.errorRows ?? 0}
+        headerIssueGroupCount={headerWarnings.issueGroupCount}
         statusFilter={statusFilter}
         onStatusFilterChange={setStatusFilter}
       />

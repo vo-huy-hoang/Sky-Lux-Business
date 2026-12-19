@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Card, Table, Tag, Typography } from 'antd';
 import { RightOutlined } from '@ant-design/icons';
 import { DossierItem } from '@/types/dossier';
+import { getDisplayCode } from '@/lib/display-code';
 import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
 import { formatDate } from '@/lib/formatters';
 
@@ -26,13 +27,13 @@ export default function OperatorDossierStatusTable({
   const dossierColumns = [
     {
       title: 'Mã hồ sơ',
-      dataIndex: 'code',
+      dataIndex: 'displayCode',
       key: 'code',
       width: 280,
-      render: (value: string, record: DossierItem) => (
+      render: (_: unknown, record: DossierItem) => (
         <Link href={`/dossiers/${record.id}`}>
           <Text strong className="text-[var(--color-primary-900)] hover:underline whitespace-nowrap">
-            {value}
+            {getDisplayCode(record)}
           </Text>
         </Link>
       ),
@@ -48,7 +49,7 @@ export default function OperatorDossierStatusTable({
       key: 'customer',
       width: 180,
       render: (_: unknown, record: DossierItem) =>
-        record.customer?.displayName || record.name,
+        record.customer?.displayName || 'Chưa liên kết khách hàng',
     },
     {
       title: 'Khởi hành',

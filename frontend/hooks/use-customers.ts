@@ -6,6 +6,10 @@ import {
   QueryCustomerParams,
   QueryCustomerActivityParams,
 } from '@/types/customer';
+import type {
+  DisplayCodeHistoryItem,
+  UpdateDisplayCodePayload,
+} from '@/lib/display-code';
 import { message } from 'antd';
 
 /**
@@ -106,4 +110,45 @@ export function useCustomerMutations() {
     deleteCustomer: deleteMutation.mutateAsync,
     isDeleting: deleteMutation.isPending,
   };
+}
+
+export function useCustomerDisplayCodeHistory(
+  customerId?: string | null,
+  options?: { enabled?: boolean },
+) {
+  return useQuery<DisplayCodeHistoryItem[]>({
+    queryKey: queryKeys.customers.displayCodeHistory(customerId || ''),
+    queryFn: ({ signal }) =>
+      customersService.getCustomerDisplayCodeHistory(customerId!, { signal }),
+    enabled: Boolean(customerId) && (options?.enabled ?? true),
+  });
+}
+
+export function useUpdateCustomerDisplayCode() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: UpdateDisplayCodePayload;
+    }) => customersService.updateCustomerDisplayCode(id, payload),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.customers.detail(variables.id),
+      });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.customers.displayCodeHistory(variables.id),
+      });
+      queryClient.invalidateQueries({ queryKey: queryKeys.customers.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.dossiers.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.estimates.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.imports.all });
+    },
+  });
 }

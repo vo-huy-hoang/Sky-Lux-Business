@@ -37,7 +37,16 @@ import {
 } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { customersService } from '@/services/customers.service';
-import { useCustomerActivities } from '@/hooks/use-customers';
+import {
+  useCustomerActivities,
+  useCustomerDisplayCodeHistory,
+  useUpdateCustomerDisplayCode,
+} from '@/hooks/use-customers';
+import { useAuthStore } from '@/lib/stores/auth-store';
+import { canManageCustomers } from '@/lib/authorization-policy';
+import { getDisplayCode } from '@/lib/display-code';
+import { CustomerEditModal } from '@/components/customers/CustomerEditModal';
+import { DisplayCodeEditModal } from '@/components/common/DisplayCodeEditModal';
 import {
   CustomerItem,
   CustomerContact,
@@ -124,6 +133,11 @@ export default function CustomerDetailPage() {
   const [dossierStatusFilter, setDossierStatusFilter] = useState<string>('ALL');
   const [contactModalVisible, setContactModalVisible] = useState(false);
   const [selectedContact, setSelectedContact] = useState<CustomerContact | null>(null);
+  const [editCustomerModalOpen, setEditCustomerModalOpen] = useState(false);
+  const [displayCodeModalOpen, setDisplayCodeModalOpen] = useState(false);
+
+  const currentUser = useAuthStore((state) => state.user);
+  const canManageCustomer = canManageCustomers(currentUser);
 
   // 1. Fetch Customer Detail
   const {
@@ -154,7 +168,13 @@ export default function CustomerDetailPage() {
       limit: 20,
     });
 
-  // 4. Delete Contact Mutation
+  // 4. Display code history (lazy loaded when modal opens) & mutation
+  const displayCodeHistoryQuery = useCustomerDisplayCodeHistory(customerId, {
+    enabled: displayCodeModalOpen && Boolean(customer) && !isCustomerError,
+  });
+  const updateDisplayCodeMutation = useUpdateCustomerDisplayCode();
+
+  // 5. Delete Contact Mutation
   const deleteContactMutation = useMutation({
     mutationFn: (contactId: string) =>
       customersService.deleteContact(customerId, contactId),
@@ -327,15 +347,15 @@ export default function CustomerDetailPage() {
   const dossierColumns: ColumnsType<DossierItem> = [
     {
       title: 'Mã hồ sơ',
-      dataIndex: 'code',
+      dataIndex: 'displayCode',
       key: 'code',
-      width: 100,
-      render: (code: string, record) => (
+      width: 140,
+      render: (_: string, record) => (
         <span
           onClick={() => router.push(`/dossiers/${record.id}`)}
           className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer"
         >
-          {code}
+          {getDisplayCode(record)}
         </span>
       ),
     },
@@ -440,16 +460,28 @@ export default function CustomerDetailPage() {
   return (
     <div className="space-y-5 pb-12">
       {/* 1. Header with Back Button and Title */}
-      <div className="flex items-center gap-3">
-        <button
-          onClick={() => router.push('/customers')}
-          className="h-9 w-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700 transition-colors shadow-sm cursor-pointer"
-        >
-          <ArrowLeftOutlined className="text-sm" />
-        </button>
-        <h1 className="text-xl font-bold text-slate-900 tracking-tight mb-0">
-          Chi tiết khách hàng - {customerTitle}
-        </h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => router.push('/customers')}
+            className="h-9 w-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700 transition-colors shadow-sm cursor-pointer"
+          >
+            <ArrowLeftOutlined className="text-sm" />
+          </button>
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight mb-0">
+            Chi tiết khách hàng - {customerTitle}
+          </h1>
+        </div>
+
+        {canManageCustomer && (
+          <Button
+            icon={<EditOutlined />}
+            onClick={() => setEditCustomerModalOpen(true)}
+            className="border-emerald-600 text-emerald-800 hover:text-emerald-900 font-semibold"
+          >
+            Chỉnh sửa thông tin
+          </Button>
+        )}
       </div>
 
       {/* 2. Top Overview Section: Left Info Card + Right 4 KPI Stat Cards */}
@@ -490,8 +522,28 @@ export default function CustomerDetailPage() {
             <div className="flex items-center gap-2">
               <IdcardOutlined className="text-slate-400 text-sm shrink-0" />
               <span className="text-slate-500">Mã khách hàng:</span>
-              <span className="font-semibold text-slate-900 ml-auto">
-                {customer.code}
+              <span className="ml-auto flex items-center gap-2">
+                <span className="font-semibold text-slate-900 font-mono">
+                  {getDisplayCode(customer)}
+                </span>
+                {customer.displayCode &&
+                  customer.code &&
+                  customer.displayCode.trim().toUpperCase() !==
+                    customer.code.trim().toUpperCase() && (
+                    <Tooltip title={`Mã hệ thống gốc: ${customer.code}`}>
+                      <Tag className="m-0 text-[10px] font-mono">
+                        Gốc: {customer.code}
+                      </Tag>
+                    </Tooltip>
+                  )}
+                <Button
+                  size="small"
+                  icon={<EditOutlined />}
+                  className="border-[var(--color-primary-700)] text-[var(--color-primary-900)] hover:text-[var(--color-primary-950)] font-semibold"
+                  onClick={() => setDisplayCodeModalOpen(true)}
+                >
+                  {canManageCustomer ? 'Đổi mã' : 'Lịch sử mã'}
+                </Button>
               </span>
             </div>
 
@@ -511,15 +563,34 @@ export default function CustomerDetailPage() {
               <PhoneOutlined className="text-slate-400 text-sm shrink-0" />
               <span className="text-slate-500">Điện thoại:</span>
               <span className="font-mono font-medium text-slate-800 ml-auto">
-                {customer.phone || primaryContact?.phone || '-'}
+                {customer.phone || primaryContact?.phone ? (
+                  <a
+                    href={`tel:${customer.phone || primaryContact?.phone}`}
+                    className="text-emerald-700 hover:underline"
+                  >
+                    {customer.phone || primaryContact?.phone}
+                  </a>
+                ) : (
+                  '-'
+                )}
               </span>
             </div>
 
             <div className="flex items-center gap-2">
               <MailOutlined className="text-slate-400 text-sm shrink-0" />
               <span className="text-slate-500">Email:</span>
-              <span className="font-medium text-slate-800 ml-auto truncate max-w-[140px]">
-                {customer.email || primaryContact?.email || '-'}
+              <span className="font-medium text-slate-800 ml-auto truncate max-w-[200px]">
+                {customer.email || primaryContact?.email ? (
+                  <a
+                    href={`mailto:${customer.email || primaryContact?.email}`}
+                    className="text-emerald-700 hover:underline"
+                    title={customer.email || primaryContact?.email}
+                  >
+                    {customer.email || primaryContact?.email}
+                  </a>
+                ) : (
+                  '-'
+                )}
               </span>
             </div>
 
@@ -595,7 +666,7 @@ export default function CustomerDetailPage() {
               </div>
               <div className="text-[11px] text-slate-500 font-normal mt-1 truncate">
                 {latestDossier
-                  ? `${latestDossier.code} - ${getDossierStatusMeta(latestDossier.status).label || latestDossier.status}`
+                  ? `${getDisplayCode(latestDossier)} - ${getDossierStatusMeta(latestDossier.status).label || latestDossier.status}`
                   : 'Chưa có hồ sơ'}
               </div>
             </div>
@@ -862,6 +933,49 @@ export default function CustomerDetailPage() {
           setSelectedContact(null);
         }}
       />
+
+      {/* Customer Master Edit Modal (Email, SĐT, Tên, Địa chỉ...) */}
+      {editCustomerModalOpen && (
+        <CustomerEditModal
+          key={customerId}
+          open={editCustomerModalOpen}
+          customer={customer?.id === customerId ? customer : null}
+          onClose={() => setEditCustomerModalOpen(false)}
+        />
+      )}
+
+      {/* Display Code Edit & History Modal */}
+      {displayCodeModalOpen && (
+        <DisplayCodeEditModal
+          open={displayCodeModalOpen}
+          entityType="CUSTOMER"
+          entityId={customer.id}
+          systemCode={customer.code}
+          currentDisplayCode={getDisplayCode(customer)}
+          entityStatus={customer.status}
+          canEdit={canManageCustomer}
+          isSubmitting={updateDisplayCodeMutation.isPending}
+          history={displayCodeHistoryQuery.data || []}
+          isLoadingHistory={displayCodeHistoryQuery.isLoading}
+          onClose={() => setDisplayCodeModalOpen(false)}
+          onSubmit={async (values) => {
+            try {
+              await updateDisplayCodeMutation.mutateAsync({
+                id: customer.id,
+                payload: values,
+              });
+              message.success('Đã cập nhật mã hiển thị khách hàng');
+              setDisplayCodeModalOpen(false);
+            } catch (err: any) {
+              message.error(
+                err?.response?.data?.message ||
+                  err?.message ||
+                  'Không thể cập nhật mã hiển thị khách hàng',
+              );
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

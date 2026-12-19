@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { tasksService } from '@/services/tasks.service';
 import { queryKeys } from '@/lib/query-keys';
 import { CreateTaskInput, TaskPriority, TaskStatus } from '@/types/task';
+import { getDisplayCode } from '@/lib/display-code';
 import { usersService } from '@/services/users.service';
 import type { UserItem } from '@/types/user';
 import { useAuthStore } from '@/lib/stores/auth-store';
@@ -172,8 +173,8 @@ export default function TaskCreateModal({
             placeholder="Chọn hồ sơ"
             options={dossiers.map((dossier) => ({
               value: dossier.id,
-              label: `${dossier.code || 'Hồ sơ'} - ${
-                dossier.customer?.displayName || dossier.name
+              label: `${getDisplayCode(dossier) || 'Hồ sơ'} - ${
+                dossier.customer?.displayName || 'Chưa liên kết khách hàng'
               }`,
             }))}
           />

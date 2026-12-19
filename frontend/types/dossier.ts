@@ -73,6 +73,7 @@ export interface QueryCommentParams {
 export interface DossierItem {
   id: string;
   code: string;
+  displayCode?: string;
   name: string;
   customerId: string;
   customerName?: string;
@@ -105,6 +106,7 @@ export interface DossierItem {
   customer?: {
     id: string;
     code: string;
+    displayCode?: string;
     displayName: string;
     phone?: string | null;
     email?: string | null;

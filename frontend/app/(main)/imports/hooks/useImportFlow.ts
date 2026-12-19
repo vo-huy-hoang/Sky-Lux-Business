@@ -93,6 +93,7 @@ export function useImportFlow() {
     queryKey: queryKeys.imports.session(currentSessionId || undefined),
     queryFn: ({ signal }) => importsService.getSession(currentSessionId!, { signal }),
     enabled: !!currentSessionId,
+    refetchOnMount: 'always',
     retry: shouldRetrySessionQuery,
     refetchInterval: (query) => {
       if (query.state.status === 'error') return false;

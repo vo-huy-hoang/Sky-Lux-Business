@@ -46,7 +46,12 @@ describe('DossiersService', () => {
   const mockUserPayload = {
     id: 'user-uuid',
     organizationId: 'org-uuid',
-    permissions: ['dossier.view.all', 'dossier.create', 'dossier.update', 'customer.view'],
+    permissions: [
+      'dossier.view.all',
+      'dossier.create',
+      'dossier.update',
+      'customer.view',
+    ],
     roles: [],
   } as unknown as CurrentUserPayload;
 
@@ -104,7 +109,9 @@ describe('DossiersService', () => {
     find: jest.fn(),
     findOne: jest.fn(),
     softRemove: jest.fn(),
-    recover: jest.fn(async (entityOrTarget, entities) => entities || entityOrTarget),
+    recover: jest.fn(
+      async (entityOrTarget, entities) => entities || entityOrTarget,
+    ),
     delete: jest.fn().mockResolvedValue({ affected: 1 }),
     update: jest.fn().mockResolvedValue({ affected: 1 }),
     createQueryBuilder: jest.fn(() => mockQueryBuilder),
@@ -154,7 +161,9 @@ describe('DossiersService', () => {
       mockDossierRepository.findOne(),
     );
     mockEntityManager.find.mockResolvedValue([]);
-    mockEntityManager.softRemove.mockImplementation(async (entityOrTarget, entities) => entities || entityOrTarget);
+    mockEntityManager.softRemove.mockImplementation(
+      async (entityOrTarget, entities) => entities || entityOrTarget,
+    );
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -222,7 +231,7 @@ describe('DossiersService', () => {
 
       expect(repository.createQueryBuilder).toHaveBeenCalledWith('dossier');
       expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
-        '(dossier.code ILIKE :search OR dossier.name ILIKE :search OR dossier.route ILIKE :search OR dossier.customerName ILIKE :search OR customer.code ILIKE :search OR customer.displayName ILIKE :search OR customer.phone ILIKE :search OR customer.email ILIKE :search)',
+        '(dossier.code ILIKE :search OR dossier.displayCode ILIKE :search OR dossier.name ILIKE :search OR dossier.route ILIKE :search OR customer.code ILIKE :search OR customer.displayCode ILIKE :search OR customer.displayName ILIKE :search OR customer.phone ILIKE :search OR customer.email ILIKE :search)',
         { search: '%VIP%' },
       );
       expect(result).toEqual({
@@ -257,10 +266,17 @@ describe('DossiersService', () => {
       ]);
       mockPaymentRepository.find.mockResolvedValueOnce([
         { dossierId: 'dos-paid', amount: 1500000, status: PaymentStatus.PAID },
-        { dossierId: 'dos-cancelled', amount: 2000000, status: PaymentStatus.CANCELLED },
+        {
+          dossierId: 'dos-cancelled',
+          amount: 2000000,
+          status: PaymentStatus.CANCELLED,
+        },
       ]);
 
-      const result = await service.findAll(mockUserPayload, { page: 1, limit: 20 });
+      const result = await service.findAll(mockUserPayload, {
+        page: 1,
+        limit: 20,
+      });
 
       expect((result.data[0] as any).hasPayments).toBe(true);
       expect((result.data[1] as any).hasPayments).toBe(false);
@@ -333,7 +349,7 @@ describe('DossiersService', () => {
         id: 'sales-scoped-1',
         permissions: ['dossier.view.own'],
         roles: ['SALES'],
-      } as unknown as CurrentUserPayload;
+      };
 
       const result = await service.findAll(salesUser, {
         page: 1,
@@ -358,7 +374,7 @@ describe('DossiersService', () => {
         { userId: 'sales-scoped-1' },
       );
       expect(summaryQb.andWhere).toHaveBeenCalledWith(
-        '(dossier.code ILIKE :search OR dossier.name ILIKE :search OR dossier.route ILIKE :search OR dossier.customerName ILIKE :search OR customer.code ILIKE :search OR customer.displayName ILIKE :search OR customer.phone ILIKE :search OR customer.email ILIKE :search)',
+        '(dossier.code ILIKE :search OR dossier.displayCode ILIKE :search OR dossier.name ILIKE :search OR dossier.route ILIKE :search OR customer.code ILIKE :search OR customer.displayCode ILIKE :search OR customer.displayName ILIKE :search OR customer.phone ILIKE :search OR customer.email ILIKE :search)',
         { search: '%VIP%' },
       );
       expect((result.meta as any).summary).toEqual({
@@ -378,7 +394,10 @@ describe('DossiersService', () => {
       });
       const errors = await validate(dto);
       expect(errors).toHaveLength(0);
-      expect(dto.statuses).toEqual([DossierStatus.COMPLETED, DossierStatus.LOCKED]);
+      expect(dto.statuses).toEqual([
+        DossierStatus.COMPLETED,
+        DossierStatus.LOCKED,
+      ]);
       expect(dto.unscheduledOnly).toBe(true);
 
       const invalidDto = plainToInstance(QueryDossierDto, {
@@ -462,7 +481,6 @@ describe('DossiersService', () => {
         code: 'HS001',
         name: 'VIP Tour',
         customerId: 'cust-uuid',
-        customerName: 'Nguyễn Văn A',
         businessLineName: 'VÉ LẺ',
         marketTypeName: 'INBOUND',
       };
@@ -482,10 +500,12 @@ describe('DossiersService', () => {
       expect(repository.create).toHaveBeenCalled();
       expect(repository.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          customerName: 'Nguyễn Văn A',
           businessLineName: 'VÉ LẺ',
           marketTypeName: 'INBOUND',
         }),
+      );
+      expect(repository.create).not.toHaveBeenCalledWith(
+        expect.objectContaining({ customerName: expect.anything() }),
       );
       expect(repository.save).toHaveBeenCalled();
       expect(result.status).toEqual(DossierStatus.DRAFT);
@@ -529,7 +549,7 @@ describe('DossiersService', () => {
         id: 'sales-a',
         roles: ['SALES'],
         permissions: ['dossier.create', 'customer.view'],
-      } as unknown as CurrentUserPayload;
+      };
       repository.findOne.mockResolvedValue(null);
       mockCustomerRepository.findOne.mockResolvedValueOnce({
         id: 'private-cust-b',
@@ -573,17 +593,67 @@ describe('DossiersService', () => {
   });
 
   describe('update', () => {
-    it('should throw ConflictException if code is changed to an existing code', async () => {
-      repository.findOne
-        .mockResolvedValueOnce(mockDossier) // findOne by ID
-        .mockResolvedValueOnce({ id: 'other-id' } as any); // code existence check
+    it('should throw BadRequestException if attempting to mutate immutable system code', async () => {
+      repository.findOne.mockResolvedValueOnce(mockDossier);
       mockQueryBuilder.getOne.mockResolvedValueOnce({ ...mockDossier });
 
       const updateDto: UpdateDossierDto = { code: 'HS_DUPLICATE' };
 
       await expect(
         service.update(mockUserPayload, 'dossier-uuid', updateDto),
-      ).rejects.toThrow(ConflictException);
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should allow idempotent update when code equals current system code and sync catalog names on ID change', async () => {
+      const existingDossier = {
+        ...mockDossier,
+        businessLineId: 'bl-old',
+        businessLineName: 'Old Line',
+        marketTypeId: 'mt-old',
+        marketTypeName: 'Old Market',
+      } as unknown as Dossier;
+      repository.findOne.mockResolvedValue(existingDossier);
+      mockQueryBuilder.getOne.mockResolvedValueOnce({ ...existingDossier });
+      mockBusinessLineRepository.findOne.mockResolvedValueOnce({
+        id: 'bl-new',
+        name: 'MICE Doanh Nghiệp',
+        status: 'ACTIVE',
+      });
+      mockMarketTypeRepository.findOne.mockResolvedValueOnce({
+        id: 'mt-new',
+        name: 'Outbound Châu Âu',
+        status: 'ACTIVE',
+      });
+      repository.save.mockImplementation((entity) =>
+        Promise.resolve(entity as any),
+      );
+
+      const updated = await service.update(mockUserPayload, 'dossier-uuid', {
+        code: ' hs001 ',
+        businessLineId: 'bl-new',
+        marketTypeId: 'mt-new',
+      });
+
+      expect(updated.code).toBe('HS001');
+      expect(updated.businessLineName).toBe('MICE Doanh Nghiệp');
+      expect(updated.marketTypeName).toBe('Outbound Châu Âu');
+
+      const clearedInput = {
+        ...existingDossier,
+        businessLineId: 'bl-new',
+        businessLineName: 'MICE Doanh Nghiệp',
+        marketTypeId: 'mt-new',
+        marketTypeName: 'Outbound Châu Âu',
+      } as unknown as Dossier;
+      repository.findOne.mockResolvedValueOnce(clearedInput);
+      mockQueryBuilder.getOne.mockResolvedValueOnce({ ...clearedInput });
+
+      const cleared = await service.update(mockUserPayload, 'dossier-uuid', {
+        businessLineId: null as unknown as string,
+        marketTypeId: null as unknown as string,
+      });
+      expect(cleared.businessLineName).toBeNull();
+      expect(cleared.marketTypeName).toBeNull();
     });
 
     it('should throw BadRequestException if updated customerId does not belong to organization', async () => {
@@ -646,13 +716,13 @@ describe('DossiersService', () => {
       repository.findOne.mockResolvedValue({
         ...mockDossier,
         version: 4,
-      } as Dossier);
+      });
 
       await expect(
         service.update(mockUserPayload, 'dossier-uuid', {
           name: 'Stale Name',
           version: 3,
-        } as UpdateDossierDto),
+        }),
       ).rejects.toThrow(ConflictException);
       expect(repository.save).not.toHaveBeenCalled();
     });
@@ -661,7 +731,7 @@ describe('DossiersService', () => {
       repository.findOne.mockResolvedValue({
         ...mockDossier,
         version: 2,
-      } as Dossier);
+      });
       repository.save.mockRejectedValue(
         new OptimisticLockVersionMismatchError('Dossier', 2, 3),
       );
@@ -670,7 +740,7 @@ describe('DossiersService', () => {
         service.update(mockUserPayload, 'dossier-uuid', {
           name: 'Concurrent Name',
           version: 2,
-        } as UpdateDossierDto),
+        }),
       ).rejects.toThrow(ConflictException);
     });
 
@@ -679,7 +749,7 @@ describe('DossiersService', () => {
         ...mockUserPayload,
         roles: ['CEO_ADMIN'],
         permissions: ['*'],
-      } as unknown as CurrentUserPayload;
+      };
       const completedNoDates = {
         ...mockDossier,
         status: DossierStatus.COMPLETED,
@@ -709,7 +779,7 @@ describe('DossiersService', () => {
         ...mockUserPayload,
         roles: ['CEO_ADMIN'],
         permissions: ['*'],
-      } as unknown as CurrentUserPayload;
+      };
       const dossierWithDefaultRecog = {
         ...mockDossier,
         status: DossierStatus.COMPLETED,
@@ -719,7 +789,9 @@ describe('DossiersService', () => {
       } as unknown as Dossier;
 
       repository.findOne.mockResolvedValue(dossierWithDefaultRecog);
-      mockQueryBuilder.getOne.mockResolvedValueOnce({ ...dossierWithDefaultRecog });
+      mockQueryBuilder.getOne.mockResolvedValueOnce({
+        ...dossierWithDefaultRecog,
+      });
       repository.save.mockImplementation((entity) =>
         Promise.resolve(entity as any),
       );
@@ -739,7 +811,9 @@ describe('DossiersService', () => {
       } as unknown as Dossier;
 
       repository.findOne.mockResolvedValue(dossierWithCustomRecog);
-      mockQueryBuilder.getOne.mockResolvedValueOnce({ ...dossierWithCustomRecog });
+      mockQueryBuilder.getOne.mockResolvedValueOnce({
+        ...dossierWithCustomRecog,
+      });
 
       const preserved = await service.update(ceoUser, 'dossier-uuid', {
         startDate: '2026-12-10',
@@ -848,11 +922,11 @@ describe('DossiersService', () => {
         ...mockUserPayload,
         roles: ['CEO_ADMIN'],
         permissions: ['*'],
-      } as unknown as CurrentUserPayload;
+      };
       const activeDossier = {
         ...mockDossier,
         status: DossierStatus.COMPLETED,
-      } as unknown as Dossier;
+      };
       repository.findOne.mockResolvedValue(activeDossier);
       mockQueryBuilder.getOne.mockResolvedValueOnce({ ...activeDossier });
 
@@ -866,7 +940,7 @@ describe('DossiersService', () => {
       const lockedDossier = {
         ...mockDossier,
         status: DossierStatus.LOCKED,
-      } as unknown as Dossier;
+      };
       repository.findOne.mockResolvedValue(lockedDossier);
 
       await expect(
@@ -910,7 +984,11 @@ describe('DossiersService', () => {
         salesUserId: mockUserPayload.id,
       });
 
-      await service.remove(mockUserPayload, 'dossier-uuid', 'Xóa hồ sơ cần chỉnh sửa');
+      await service.remove(
+        mockUserPayload,
+        'dossier-uuid',
+        'Xóa hồ sơ cần chỉnh sửa',
+      );
 
       expect(mockEntityManager.softRemove).toHaveBeenCalledWith(
         Dossier,
@@ -945,7 +1023,11 @@ describe('DossiersService', () => {
         roles: ['OPERATOR'],
       };
 
-      await service.remove(operatorPayload, 'dossier-uuid', 'Điều hành dọn dẹp nháp');
+      await service.remove(
+        operatorPayload,
+        'dossier-uuid',
+        'Điều hành dọn dẹp nháp',
+      );
 
       expect(mockEntityManager.softRemove).toHaveBeenCalledWith(
         Dossier,
@@ -1086,7 +1168,11 @@ describe('DossiersService', () => {
         roles: ['CEO_ADMIN'],
       };
 
-      await service.remove(ceoPayload, 'dossier-uuid', 'Dọn dẹp hồ sơ khóa chưa phát sinh thu');
+      await service.remove(
+        ceoPayload,
+        'dossier-uuid',
+        'Dọn dẹp hồ sơ khóa chưa phát sinh thu',
+      );
 
       expect(mockEntityManager.softRemove).toHaveBeenCalledWith(
         Dossier,
@@ -1377,23 +1463,35 @@ describe('DossiersService', () => {
         id: 'archived-id-1',
         deletedAt: new Date(),
       };
-      mockQueryBuilder.getManyAndCount.mockResolvedValue([[archivedDossier], 1]);
+      mockQueryBuilder.getManyAndCount.mockResolvedValue([
+        [archivedDossier],
+        1,
+      ]);
       mockAuditLogRepository.find.mockResolvedValue([
         {
           entityId: 'archived-id-1',
-          actor: { id: 'admin-id', fullName: 'Admin User', employeeCode: 'EMP001' },
+          actor: {
+            id: 'admin-id',
+            fullName: 'Admin User',
+            employeeCode: 'EMP001',
+          },
           beforeData: { deletionReason: 'Hủy kế hoạch đoàn' },
         },
       ]);
 
-      const result = await service.findArchived(mockUserPayload, new QueryArchivedDossierDto());
+      const result = await service.findArchived(
+        mockUserPayload,
+        new QueryArchivedDossierDto(),
+      );
 
       expect(mockQueryBuilder.withDeleted).toHaveBeenCalled();
       expect(mockQueryBuilder.where).toHaveBeenCalledWith(
         'dossier.organizationId = :organizationId',
         { organizationId: 'org-uuid' },
       );
-      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith('dossier.deletedAt IS NOT NULL');
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+        'dossier.deletedAt IS NOT NULL',
+      );
       expect(result.data).toHaveLength(1);
       expect((result.data[0] as any).deletionReason).toBe('Hủy kế hoạch đoàn');
       expect((result.data[0] as any).deletedByUser.fullName).toBe('Admin User');
@@ -1512,7 +1610,9 @@ describe('DossiersService', () => {
       };
       mockQueryBuilder.getOne.mockResolvedValue(softDeletedDossier);
       mockEntityManager.findOne.mockResolvedValue(null); // No collision
-      mockQueryBuilder.getMany.mockResolvedValue([{ id: 'est-1', deletedAt: new Date() }]);
+      mockQueryBuilder.getMany.mockResolvedValue([
+        { id: 'est-1', deletedAt: new Date() },
+      ]);
       repository.findOne.mockResolvedValue(softDeletedDossier);
 
       const result = await service.restore(salesUser, 'dossier-to-restore');
@@ -1631,20 +1731,167 @@ describe('DossiersService', () => {
 
       await service.purge(adminUser, 'dossier-clean-purge');
 
-      expect(mockEntityManager.delete).toHaveBeenCalledWith(
-        Dossier,
-        { id: 'dossier-clean-purge', organizationId: 'org-uuid' },
-      );
-      expect(mockEntityManager.delete).toHaveBeenCalledWith(
-        Estimate,
-        { dossierId: 'dossier-clean-purge', organizationId: 'org-uuid' },
-      );
+      expect(mockEntityManager.delete).toHaveBeenCalledWith(Dossier, {
+        id: 'dossier-clean-purge',
+        organizationId: 'org-uuid',
+      });
+      expect(mockEntityManager.delete).toHaveBeenCalledWith(Estimate, {
+        dossierId: 'dossier-clean-purge',
+        organizationId: 'org-uuid',
+      });
       expect(mockAuditLogsService.record).toHaveBeenCalledWith(
         expect.objectContaining({
           action: AuditAction.DOSSIER_PURGED,
           entityId: 'dossier-clean-purge',
         }),
       );
+    });
+  });
+
+  describe('updateDisplayCode', () => {
+    it('allows authorized owner to update displayCode even when dossier is APPROVED, keeping system code immutable', async () => {
+      const approvedDossier = {
+        ...mockDossier,
+        code: 'IMP-203696',
+        displayCode: 'IMP-203696',
+        status: DossierStatus.APPROVED,
+        version: 2,
+      } as unknown as Dossier;
+
+      repository.findOne
+        .mockResolvedValueOnce(approvedDossier)
+        .mockResolvedValueOnce({
+          ...approvedDossier,
+          displayCode: '203696-MINH-HUY',
+        });
+      mockQueryBuilder.getOne.mockResolvedValueOnce({ ...approvedDossier });
+      repository.save.mockImplementation((entity) =>
+        Promise.resolve(entity as any),
+      );
+
+      const updated = await service.updateDisplayCode(
+        mockUserPayload,
+        'dossier-uuid',
+        {
+          displayCode: ' 203696-minh-huy ',
+          reason: 'Chốt mã hợp đồng theo yêu cầu kế toán',
+          version: 2,
+        },
+      );
+
+      expect(repository.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          code: 'IMP-203696',
+          displayCode: '203696-MINH-HUY',
+        }),
+      );
+      expect(updated.code).toBe('IMP-203696');
+      expect(updated.displayCode).toBe('203696-MINH-HUY');
+    });
+
+    it('rejects displayCode change when dossier is LOCKED or reason is missing', async () => {
+      const lockedDossier = {
+        ...mockDossier,
+        status: DossierStatus.LOCKED,
+      };
+      repository.findOne.mockResolvedValueOnce(lockedDossier);
+
+      await expect(
+        service.updateDisplayCode(mockUserPayload, 'dossier-uuid', {
+          displayCode: '203696-MINH-HUY',
+          reason: 'Test reason',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      repository.findOne.mockResolvedValueOnce({ ...mockDossier });
+      await expect(
+        service.updateDisplayCode(mockUserPayload, 'dossier-uuid', {
+          displayCode: '203696-MINH-HUY',
+          reason: '  ',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('throws ConflictException when version shifts before lock or PostgreSQL raises 23505 on display_code', async () => {
+      repository.findOne.mockResolvedValueOnce({
+        ...mockDossier,
+        version: 1,
+      });
+      mockQueryBuilder.getOne.mockResolvedValueOnce({
+        ...mockDossier,
+        version: 2,
+      });
+
+      await expect(
+        service.updateDisplayCode(mockUserPayload, 'dossier-uuid', {
+          displayCode: '203696-MINH-HUY',
+          reason: 'Kiểm tra race version khi bỏ qua dto.version',
+        }),
+      ).rejects.toThrow(ConflictException);
+
+      repository.findOne.mockResolvedValueOnce({
+        ...mockDossier,
+        version: 3,
+      });
+      mockQueryBuilder.getOne.mockResolvedValueOnce({
+        ...mockDossier,
+        version: 3,
+      });
+      repository.save.mockRejectedValueOnce({
+        driverError: {
+          code: '23505',
+          constraint: 'idx_dossiers_org_display_code_partial',
+        },
+      });
+
+      await expect(
+        service.updateDisplayCode(mockUserPayload, 'dossier-uuid', {
+          displayCode: '203696-CONFLICT',
+          reason: 'Kiểm tra trùng unique index 23505',
+          version: 3,
+        }),
+      ).rejects.toThrow(ConflictException);
+    });
+  });
+
+  describe('restore displayCode collision', () => {
+    it('deduplicates dossier.displayCode when restoring a soft-deleted dossier whose displayCode collides with an active dossier', async () => {
+      const deletedDossier = {
+        ...mockDossier,
+        id: 'dossier-restored-1',
+        code: 'IMP-ORIG',
+        displayCode: '203696-MINH-HUY',
+        deletedAt: new Date(),
+      } as unknown as Dossier;
+      const adminUser = {
+        id: 'admin-1',
+        organizationId: 'org-uuid',
+        roles: ['CEO_ADMIN'],
+        permissions: ['*'],
+      } as unknown as CurrentUserPayload;
+
+      mockQueryBuilder.getOne
+        .mockResolvedValueOnce(deletedDossier)
+        .mockResolvedValueOnce({
+          ...deletedDossier,
+          deletedAt: null,
+        });
+      mockEntityManager.findOne
+        .mockResolvedValueOnce(null) // active code collision
+        .mockResolvedValueOnce({ id: 'other-active-dossier' }) // active displayCode collision
+        .mockResolvedValueOnce(null); // suffixed displayCode is free
+      mockEntityManager.find.mockResolvedValueOnce([]);
+
+      await service.restore(adminUser, 'dossier-restored-1');
+
+      expect(mockEntityManager.update).toHaveBeenCalledWith(
+        Dossier,
+        { id: 'dossier-restored-1' },
+        {
+          displayCode: expect.stringMatching(/^203696-MINH-HUY-\d{4}$/),
+        },
+      );
+      expect(mockEntityManager.recover).toHaveBeenCalled();
     });
   });
 });

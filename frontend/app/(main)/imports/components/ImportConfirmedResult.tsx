@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useContext, useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { QueryClientContext } from '@tanstack/react-query';
 import {
@@ -32,8 +32,17 @@ import {
 } from '@/types/import';
 import { workflowService } from '@/services/workflow.service';
 import { formatVND } from '@/lib/formatters';
+import { getDisplayCode } from '@/lib/display-code';
+import { DossierStatus } from '@/lib/dossier-status-metadata';
 import { queryKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/lib/stores/auth-store';
+import {
+  getConfirmedDossierStatusMeta,
+  mergeConfirmedDossiers,
+  resolveEffectiveDossierStatus,
+  resolveMultiConfirmedDossiersViewModel,
+  resolveSingleConfirmedDossierViewModel,
+} from './confirmed-result-view-model';
 
 const { Text, Title } = Typography;
 
@@ -67,13 +76,38 @@ export function ImportConfirmedResult({
 
   const authUser = useAuthStore((state) => state.user);
   const isSales = useAuthStore((state) => state.isSales());
-  const isDraftCreated =
+  const canSubmitDraft =
     !confirmedResult?.sentToOperations &&
     !confirmedResult?.underReview &&
     (!authUser || isSales);
 
-  const renderDraftSubmitAction = (dossierId: string, size: 'small' | 'large') => {
-    if (!isDraftCreated) return null;
+  const createdDossiers: CreatedDossierMetadata[] = useMemo(
+    () => mergeConfirmedDossiers(confirmedResult, session),
+    [confirmedResult, session],
+  );
+
+  const getEffectiveStatus = (record: CreatedDossierMetadata): string =>
+    resolveEffectiveDossierStatus(record, { submittedIds, confirmedResult });
+
+  const renderStatusTag = (status: string) => {
+    const meta = getConfirmedDossierStatusMeta(status);
+    return <Tag className={`${meta.className} m-0`}>{meta.label}</Tag>;
+  };
+
+  const isRowDraft = (record: CreatedDossierMetadata) => {
+    const status = getEffectiveStatus(record);
+    return (
+      (status === DossierStatus.DRAFT || status === DossierStatus.EDITING) &&
+      canSubmitDraft
+    );
+  };
+
+  const renderDraftSubmitAction = (
+    record: CreatedDossierMetadata,
+    size: 'small' | 'large',
+  ) => {
+    const dossierId = record.dossierId;
+    const effectiveStatus = getEffectiveStatus(record);
     if (submittedIds[dossierId]) {
       return (
         <Tag
@@ -88,6 +122,7 @@ export function ImportConfirmedResult({
         </Tag>
       );
     }
+    if (effectiveStatus !== DossierStatus.DRAFT || !canSubmitDraft) return null;
     return (
       <Button
         type="primary"
@@ -148,40 +183,41 @@ export function ImportConfirmedResult({
     }, 2500);
   };
 
-  const createdDossiers: CreatedDossierMetadata[] =
-    confirmedResult?.createdDossiers || [];
   const importedCount =
     confirmedResult?.importedRowsCount ?? session?.validRows ?? 0;
 
   const columns = [
     {
       title: 'Mã hồ sơ',
-      dataIndex: 'code',
+      dataIndex: 'displayCode',
       key: 'code',
-      render: (code: string, _record: CreatedDossierMetadata) => (
-        <Space orientation="horizontal" size="small">
-          <Text strong className="font-mono text-slate-800">
-            {code}
-          </Text>
-          <Tooltip
-            title={copiedCode === code ? 'Đã sao chép!' : 'Sao chép mã'}
-          >
-            <Button
-              size="small"
-              type="text"
-              icon={
-                copiedCode === code ? (
-                  <CheckCircleOutlined className="text-emerald-500" />
-                ) : (
-                  <CopyOutlined />
-                )
-              }
-              onClick={() => handleCopyCode(code)}
-              aria-label={`Sao chép mã ${code}`}
-            />
-          </Tooltip>
-        </Space>
-      ),
+      render: (_: unknown, record: CreatedDossierMetadata) => {
+        const displayCode = getDisplayCode(record);
+        return (
+          <Space orientation="horizontal" size="small">
+            <Text strong className="font-mono text-[var(--color-text)]">
+              {displayCode}
+            </Text>
+            <Tooltip
+              title={copiedCode === displayCode ? 'Đã sao chép!' : 'Sao chép mã'}
+            >
+              <Button
+                size="small"
+                type="text"
+                icon={
+                  copiedCode === displayCode ? (
+                    <CheckCircleOutlined className="text-[var(--color-primary-600)]" />
+                  ) : (
+                    <CopyOutlined />
+                  )
+                }
+                onClick={() => handleCopyCode(displayCode)}
+                aria-label={`Sao chép mã ${displayCode}`}
+              />
+            </Tooltip>
+          </Space>
+        );
+      },
     },
     {
       title: 'Khách hàng',
@@ -201,7 +237,7 @@ export function ImportConfirmedResult({
       dataIndex: 'totalRevenue',
       key: 'totalRevenue',
       render: (rev?: number) => (
-        <Text strong className="text-emerald-600 font-mono tabular-nums">
+        <Text strong className="text-[var(--color-primary-700)] font-mono tabular-nums">
           {formatVND(rev)}
         </Text>
       ),
@@ -215,7 +251,13 @@ export function ImportConfirmedResult({
       ),
     },
     {
-      title: 'Trạng thái / Cảnh báo',
+      title: 'Trạng thái hồ sơ',
+      key: 'dossierStatus',
+      render: (_: unknown, record: CreatedDossierMetadata) =>
+        renderStatusTag(getEffectiveStatus(record)),
+    },
+    {
+      title: 'Cảnh báo import',
       key: 'warnings',
       render: (_: unknown, record: CreatedDossierMetadata) =>
         record.hasDuplicateWarning ? (
@@ -231,46 +273,65 @@ export function ImportConfirmedResult({
     {
       title: 'Thao tác',
       key: 'actions',
-      render: (_: unknown, record: CreatedDossierMetadata) => (
-        <Space size="small" wrap>
-          {renderDraftSubmitAction(record.dossierId, 'small')}
-          <Button
-            type={
-              isDraftCreated && !submittedIds[record.dossierId]
-                ? 'default'
-                : 'primary'
-            }
-            size="small"
-            className={
-              isDraftCreated && !submittedIds[record.dossierId]
-                ? 'border-[var(--color-border)] text-[var(--color-text)]'
-                : 'skylux-primary-button'
-            }
-            icon={<ArrowRightOutlined />}
-            onClick={() => router.push(`/dossiers/${record.dossierId}`)}
-          >
-            Vào xem Tour
-          </Button>
-        </Space>
-      ),
+      render: (_: unknown, record: CreatedDossierMetadata) => {
+        const draftReady = isRowDraft(record);
+        const isDeleted = getEffectiveStatus(record) === 'DELETED';
+        return (
+          <Space size="small" wrap>
+            {renderDraftSubmitAction(record, 'small')}
+            <Button
+              type={draftReady ? 'default' : 'primary'}
+              size="small"
+              className={
+                draftReady
+                  ? 'border-[var(--color-border)] text-[var(--color-text)]'
+                  : 'skylux-primary-button'
+              }
+              icon={<ArrowRightOutlined />}
+              onClick={() =>
+                router.push(
+                  isDeleted
+                    ? '/dossiers?tab=archived'
+                    : `/dossiers/${record.dossierId}`,
+                )
+              }
+            >
+              {isDeleted ? 'Mở thùng rác' : 'Vào xem Tour'}
+            </Button>
+          </Space>
+        );
+      },
     },
   ];
 
   // Case 1: Single Tour Created - Actionable Tour Hub
   if (createdDossiers.length === 1) {
     const singleDossier = createdDossiers[0];
+    const vm = resolveSingleConfirmedDossierViewModel(singleDossier, {
+      submittedIds,
+      confirmedResult,
+    });
+    const {
+      displayCode: singleDisplayCode,
+      effectiveStatus,
+      isDraft,
+      heroTitle,
+      heroSubtitle,
+      primaryCtaLabel,
+      targetRoute,
+    } = vm;
 
     return (
-      <Card className="skylux-card border border-emerald-200 shadow-sm">
-        <div className="text-center pb-2">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-emerald-50 text-emerald-600 text-3xl mb-3">
-            <CheckCircleOutlined />
+      <Card className="skylux-card border border-[var(--color-border)] shadow-xs">
+        <div className="text-center pb-3">
+          <div className="mb-2 flex justify-center">
+            <CheckCircleOutlined className="text-[28px] text-[var(--color-primary-700)]" />
           </div>
-          <Title level={3} className="text-slate-900 !mb-1">
-            Nhập dữ liệu dự toán thành công!
+          <Title level={3} className="text-[var(--color-text)] !mb-1">
+            {heroTitle}
           </Title>
           <Text type="secondary" className="text-sm">
-            Hồ sơ tour du lịch đã được tạo thành công từ file Excel với đầy đủ dự toán và khách hàng.
+            {heroSubtitle}
           </Text>
         </div>
 
@@ -278,29 +339,40 @@ export function ImportConfirmedResult({
         {singleDossier.hasDuplicateWarning && (
           <div className="mt-4 mb-4">
             <Alert
-              type="warning"
+              type={isDraft ? 'warning' : 'info'}
               showIcon
               icon={<WarningOutlined />}
-              title="Lưu ý cảnh báo trùng lặp"
-              description="Hồ sơ này có thông tin trùng lặp với tour đã tồn tại trong hệ thống (cùng khách hàng, tuyến hoặc thời gian). Vui lòng kiểm tra kỹ chi tiết trước khi gửi duyệt."
+              title={
+                isDraft
+                  ? 'Lưu ý cảnh báo trùng lặp'
+                  : 'Ghi nhận trùng lặp lúc nhập liệu'
+              }
+              description={
+                isDraft
+                  ? 'Hồ sơ này có thông tin trùng lặp với tour đã tồn tại trong hệ thống (cùng khách hàng, tuyến hoặc thời gian). Vui lòng kiểm tra kỹ chi tiết trước khi gửi duyệt.'
+                  : 'Hệ thống từng ghi nhận cảnh báo trùng lặp thông tin khi nhập dữ liệu từ Excel cho hồ sơ này.'
+              }
             />
           </div>
         )}
 
-        {/* Actionable Tour Summary Hub */}
-        <div className="mt-4 p-5 bg-slate-50 rounded-xl border border-slate-200">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        {/* Actionable Tour Summary Section */}
+        <div className="mt-4 pt-5 border-t border-[var(--color-divider)]">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[var(--color-surface-muted)] p-5 rounded-xl">
             <div className="space-y-1.5">
-              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Mã Tour vừa tạo
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+                  Mã Tour vừa tạo
+                </span>
+                {renderStatusTag(effectiveStatus)}
               </div>
-              <div className="flexorientation-horizontal flex orientation-horizontal items-center gap-2">
-                <span className="font-mono text-2xl font-bold text-slate-900">
-                  {singleDossier.code}
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-2xl font-bold text-[var(--color-text)]">
+                  {singleDisplayCode}
                 </span>
                 <Tooltip
                   title={
-                    copiedCode === singleDossier.code
+                    copiedCode === singleDisplayCode
                       ? 'Đã sao chép!'
                       : 'Sao chép mã tour'
                   }
@@ -308,13 +380,13 @@ export function ImportConfirmedResult({
                   <Button
                     size="middle"
                     icon={
-                      copiedCode === singleDossier.code ? (
-                        <CheckCircleOutlined className="text-emerald-500" />
+                      copiedCode === singleDisplayCode ? (
+                        <CheckCircleOutlined className="text-[var(--color-primary-600)]" />
                       ) : (
                         <CopyOutlined />
                       )
                     }
-                    onClick={() => handleCopyCode(singleDossier.code)}
+                    onClick={() => handleCopyCode(singleDisplayCode)}
                     aria-label="Sao chép mã tour"
                   />
                 </Tooltip>
@@ -330,15 +402,14 @@ export function ImportConfirmedResult({
             </div>
 
             {/* Financial indicators */}
-            <div className="flex flex-wrap gap-4 items-center bg-[var(--color-surface)] p-3.5 rounded-lg border border-[var(--color-border)] shadow-xs">
+            <div className="flex flex-wrap gap-5 items-center divide-x divide-[var(--color-divider)]">
               <div className="text-right">
                 <div className="text-xs text-[var(--color-text-muted)]">Doanh thu dự kiến</div>
-                <div className="text-base font-bold text-emerald-600 font-mono tabular-nums">
+                <div className="text-base font-bold text-[var(--color-primary-700)] font-mono tabular-nums">
                   {formatVND(singleDossier.totalRevenue)}
                 </div>
               </div>
-              <div className="h-8 w-px bg-[var(--color-border)]" />
-              <div className="text-right">
+              <div className="text-right pl-5">
                 <div className="text-xs text-[var(--color-text-muted)]">Chi phí ước tính</div>
                 <div className="text-base font-bold text-[var(--color-text)] font-mono tabular-nums">
                   {formatVND(singleDossier.totalCost)}
@@ -348,26 +419,22 @@ export function ImportConfirmedResult({
           </div>
 
           {/* Primary High-Visibility Deep Link & Direct Submit Actions */}
-          <div className="mt-6 pt-4 border-t border-[var(--color-border)] flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="mt-5 pt-4 border-t border-[var(--color-divider)] flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-              {renderDraftSubmitAction(singleDossier.dossierId, 'large')}
+              {renderDraftSubmitAction(singleDossier, 'large')}
 
               <Button
-                type={
-                  isDraftCreated && !submittedIds[singleDossier.dossierId]
-                    ? 'default'
-                    : 'primary'
-                }
+                type={isRowDraft(singleDossier) ? 'default' : 'primary'}
                 size="large"
                 icon={<ArrowRightOutlined />}
                 className={
-                  isDraftCreated && !submittedIds[singleDossier.dossierId]
+                  isRowDraft(singleDossier)
                     ? 'w-full sm:w-auto text-sm font-semibold px-5 py-2 h-auto border-[var(--color-border)] text-[var(--color-text)]'
                     : 'skylux-primary-button w-full sm:w-auto text-base font-semibold px-6 py-2 h-auto'
                 }
-                onClick={() => router.push(`/dossiers/${singleDossier.dossierId}`)}
+                onClick={() => router.push(targetRoute)}
               >
-                Vào xem & gửi duyệt Tour ngay: {singleDossier.code}
+                {primaryCtaLabel}
               </Button>
             </div>
 
@@ -390,15 +457,20 @@ export function ImportConfirmedResult({
 
   // Case 2: Multi-Tour Import Result
   if (createdDossiers.length > 1) {
+    const multiVm = resolveMultiConfirmedDossiersViewModel(
+      createdDossiers,
+      importedCount,
+      { submittedIds, confirmedResult },
+    );
     return (
-      <Card className="skylux-card border border-emerald-200 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-slate-200">
+      <Card className="skylux-card border border-[var(--color-border)] shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-[var(--color-divider)]">
           <div>
-            <Title level={4} className="text-slate-900 !mb-0.5">
-              Nhập dữ liệu thành công ({createdDossiers.length} tour đã tạo)
+            <Title level={4} className="text-[var(--color-text)] !mb-0.5">
+              {multiVm.title}
             </Title>
             <Text type="secondary" className="text-xs">
-              Tất cả {importedCount} dòng dữ liệu đã được tổng hợp thành các tour tương ứng. Nhấp vào tour bên dưới để xem chi tiết.
+              {multiVm.subtitle}
             </Text>
           </div>
           <Space wrap>

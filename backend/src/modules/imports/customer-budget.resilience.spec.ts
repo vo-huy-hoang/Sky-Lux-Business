@@ -1011,7 +1011,7 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     const dossiers = savedEntities.get('Dossier') || [];
     expect(dossiers).toHaveLength(1);
     expect(dossiers[0].customerId).toBe(createdCustomers[0].id);
-    expect(dossiers[0].customerName).toBe('Ms. Priya (SATGURU)');
+    expect(dossiers[0]).not.toHaveProperty('customerName');
     expect(dossiers[0].startDate).toBe('2026-12-11');
     expect(dossiers[0].endDate).toBe('2026-12-14');
     expect(dossiers[0].salesUserId).toBe('sales-1');

@@ -75,6 +75,11 @@ import {
   toFiniteNumber,
 } from '../../common/utils/estimate-valuation.util';
 import { formatVnd, toIsoDateOnly } from '../../common/utils/formatters.util';
+import {
+  buildInitialDisplayCode,
+  resolveUniqueDisplayCodeInManager,
+  rethrowIfDisplayCodeUniqueViolation,
+} from '../../common/utils/display-code.util';
 
 function calculateLinesGrossTotal(
   lines?: Array<ImportedRevenueLine | CustomerBudgetLine>,
@@ -139,6 +144,17 @@ function generateImportedDossierCode(name?: unknown): string {
   return `${randomNumber}-${nameSlug || 'DOSSIER'}`.slice(0, 50);
 }
 
+export interface ConfirmedDossierSummary {
+  dossierId: string;
+  code: string;
+  displayCode: string;
+  status: string;
+  customerName: string;
+  totalRevenue: number;
+  totalCost: number;
+  hasDuplicateWarning: boolean;
+}
+
 @Injectable()
 export class ImportsService {
   private readonly uploadDir = path.join(process.cwd(), 'uploads', 'imports');
@@ -165,6 +181,9 @@ export class ImportsService {
     private readonly dossierWorkflowService?: DossierWorkflowService,
     @Optional()
     private readonly importAccessPolicyService?: ImportAccessPolicyService,
+    @Optional()
+    @InjectRepository(Estimate)
+    private readonly estimateRepository?: Repository<Estimate>,
   ) {
     // Ensure upload directory exists
     if (!fs.existsSync(this.uploadDir)) {
@@ -257,10 +276,7 @@ export class ImportsService {
     return this.importAccessPolicyService ?? this.fallbackAccessPolicy;
   }
 
-  async findOne(
-    organizationIdOrUser: string | CurrentUserPayload,
-    id: string,
-  ) {
+  async findOne(organizationIdOrUser: string | CurrentUserPayload, id: string) {
     const isUserContext = typeof organizationIdOrUser !== 'string';
     const organizationId = isUserContext
       ? organizationIdOrUser.organizationId
@@ -271,21 +287,221 @@ export class ImportsService {
       relations: { template: true, uploader: true },
     });
 
-    if (isUserContext) {
-      return this.getAccessPolicy().assertCanAccessSession(
-        organizationIdOrUser,
-        session,
-        id,
-      );
-    }
+    const authorizedSession = isUserContext
+      ? this.getAccessPolicy().assertCanAccessSession(
+          organizationIdOrUser,
+          session,
+          id,
+        )
+      : session;
 
-    if (!session) {
+    if (!authorizedSession) {
       throw new NotFoundException(
         `Không tìm thấy phiên nhập dữ liệu với ID: ${id}`,
       );
     }
 
-    return session;
+    if (authorizedSession.status === ImportSessionStatus.CONFIRMED) {
+      const createdDossiers = await this.resolveConfirmedSessionDossiers(
+        organizationId,
+        id,
+        authorizedSession.summary,
+      );
+      if (createdDossiers.length > 0) {
+        return {
+          ...authorizedSession,
+          createdDossiers,
+        };
+      }
+    }
+
+    return authorizedSession;
+  }
+
+  private async resolveConfirmedSessionDossiers(
+    organizationId: string,
+    sessionId: string,
+    sessionSummary?: Record<string, any> | null,
+  ): Promise<ConfirmedDossierSummary[]> {
+    const estimateRepo =
+      this.estimateRepository ??
+      (typeof this.dataSource?.getRepository === 'function'
+        ? this.dataSource.getRepository(Estimate)
+        : null);
+    const estimates =
+      estimateRepo && typeof estimateRepo.createQueryBuilder === 'function'
+        ? await estimateRepo
+            .createQueryBuilder('estimate')
+            .withDeleted()
+            .leftJoinAndSelect(
+              'estimate.dossier',
+              'dossier',
+              'dossier.organizationId = estimate.organizationId',
+            )
+            .leftJoinAndSelect(
+              'dossier.customer',
+              'customer',
+              'customer.organizationId = dossier.organizationId',
+            )
+            .leftJoinAndSelect('estimate.revenueLines', 'revenueLines')
+            .leftJoinAndSelect('estimate.costLines', 'costLines')
+            .where('estimate.organizationId = :organizationId', {
+              organizationId,
+            })
+            .andWhere('estimate.sourceImportSessionId = :sessionId', {
+              sessionId,
+            })
+            .andWhere('estimate.deletedAt IS NULL')
+            .orderBy('estimate.createdAt', 'ASC')
+            .addOrderBy('estimate.versionNo', 'DESC')
+            .getMany()
+        : [];
+
+    const fallbackDossierIds: string[] = Array.isArray(
+      sessionSummary?.createdDossierIds,
+    )
+      ? sessionSummary.createdDossierIds.filter(
+          (item: unknown): item is string =>
+            typeof item === 'string' && item.length > 0,
+        )
+      : [];
+
+    if (
+      (!estimates || estimates.length === 0) &&
+      fallbackDossierIds.length === 0
+    ) {
+      return [];
+    }
+
+    const duplicateCodes = new Set<string>();
+    let anyRowDuplicate = false;
+    if (typeof this.rowRepository?.find === 'function') {
+      const rows = await this.rowRepository.find({
+        where: { sessionId, status: 'IMPORTED' },
+      });
+      for (const row of rows || []) {
+        const hasDup = Boolean(
+          row.normalizedData?.warnings?.some(
+            (w: { type?: string }) => w?.type === 'DUPLICATE_ACTIVE_DOSSIER',
+          ),
+        );
+        if (hasDup) {
+          anyRowDuplicate = true;
+          const rowCode = String(row.normalizedData?.code ?? '')
+            .trim()
+            .toUpperCase();
+          if (rowCode) {
+            duplicateCodes.add(rowCode);
+          }
+        }
+      }
+    }
+
+    const byDossierId = new Map<string, ConfirmedDossierSummary>();
+    const pushDossierSummary = (
+      dossier: Dossier,
+      totalRevenue: number,
+      totalCost: number,
+      totalCountHint: number,
+    ) => {
+      if (byDossierId.has(dossier.id)) return;
+      const normalizedCode = String(dossier.code ?? '')
+        .trim()
+        .toUpperCase();
+      byDossierId.set(dossier.id, {
+        dossierId: dossier.id,
+        code: dossier.code,
+        displayCode: dossier.displayCode ?? dossier.code,
+        status: dossier.deletedAt ? 'DELETED' : dossier.status,
+        customerName:
+          dossier.customer?.displayName || 'Chưa liên kết khách hàng',
+        totalRevenue: Math.round(totalRevenue),
+        totalCost: Math.round(totalCost),
+        hasDuplicateWarning:
+          duplicateCodes.has(normalizedCode) ||
+          (totalCountHint === 1 && anyRowDuplicate),
+      });
+    };
+
+    for (const estimate of estimates || []) {
+      const dossier = estimate.dossier;
+      if (!dossier) continue;
+
+      const revenueGross = (estimate.revenueLines || []).reduce(
+        (sum, line) => sum + toFiniteNumber(line.grossAmount, 0),
+        0,
+      );
+      const costGross = (estimate.costLines || []).reduce(
+        (sum, line) => sum + toFiniteNumber(line.grossAmount, 0),
+        0,
+      );
+      const resolvedRevenue =
+        revenueGross ||
+        toFiniteNumber(
+          (estimate as { totalRevenue?: unknown }).totalRevenue,
+          toFiniteNumber(
+            (dossier as { totalRevenue?: unknown }).totalRevenue,
+            0,
+          ),
+        );
+      const resolvedCost =
+        costGross ||
+        toFiniteNumber(
+          (estimate as { totalCost?: unknown }).totalCost,
+          toFiniteNumber((dossier as { totalCost?: unknown }).totalCost, 0),
+        );
+
+      pushDossierSummary(
+        dossier,
+        resolvedRevenue,
+        resolvedCost,
+        estimates?.length ?? 0,
+      );
+    }
+
+    if (byDossierId.size === 0 && fallbackDossierIds.length > 0) {
+      const dossierRepo =
+        this.dossierRepository ??
+        (typeof this.dataSource?.getRepository === 'function'
+          ? this.dataSource.getRepository(Dossier)
+          : null);
+      if (dossierRepo && typeof dossierRepo.createQueryBuilder === 'function') {
+        const dossiers = await dossierRepo
+          .createQueryBuilder('dossier')
+          .withDeleted()
+          .leftJoinAndSelect(
+            'dossier.customer',
+            'customer',
+            'customer.organizationId = dossier.organizationId',
+          )
+          .where('dossier.organizationId = :organizationId', {
+            organizationId,
+          })
+          .andWhere('dossier.id IN (:...dossierIds)', {
+            dossierIds: fallbackDossierIds,
+          })
+          .getMany();
+
+        const dossierMap = new Map<string, Dossier>(
+          (dossiers || []).map((d: Dossier) => [d.id, d]),
+        );
+        for (const dossierId of fallbackDossierIds) {
+          const dossier = dossierMap.get(dossierId);
+          if (!dossier) continue;
+          pushDossierSummary(
+            dossier,
+            toFiniteNumber(
+              (dossier as { totalRevenue?: unknown }).totalRevenue,
+              0,
+            ),
+            toFiniteNumber((dossier as { totalCost?: unknown }).totalCost, 0),
+            fallbackDossierIds.length,
+          );
+        }
+      }
+    }
+
+    return Array.from(byDossierId.values());
   }
 
   async preview(
@@ -416,9 +632,7 @@ export class ImportsService {
 
     const savedRow = await this.rowRepository.save(row);
 
-    const nextHasWarning = Boolean(
-      (syncResult.normalizedData as Record<string, any> | null)?.hasWarning,
-    );
+    const nextHasWarning = Boolean(syncResult.normalizedData?.hasWarning);
     if (prevHasWarning !== nextHasWarning) {
       const currentWarningRows = Number(session.summary?.warningRows || 0);
       session.summary = {
@@ -490,9 +704,16 @@ export class ImportsService {
   ): Promise<Customer> {
     const normalizedPhone = normalizeCustomerPhone(phone) || undefined;
     const normalizedEmail = normalizeCustomerEmail(email) || undefined;
+    const resolvedDisplayCode = await resolveUniqueDisplayCodeInManager(
+      manager,
+      Customer,
+      organizationId,
+      buildInitialDisplayCode(code),
+    );
     const customer = manager.create(Customer, {
       organizationId,
       code,
+      displayCode: resolvedDisplayCode,
       displayName,
       customerType: CustomerType.INDIVIDUAL,
       phone: normalizedPhone,
@@ -501,7 +722,16 @@ export class ImportsService {
       ...(assignedSalesId ? { assignedSalesId } : {}),
       status: 'ACTIVE',
     });
-    return manager.save(Customer, customer);
+    try {
+      return await manager.save(Customer, customer);
+    } catch (err) {
+      rethrowIfDisplayCodeUniqueViolation(
+        err,
+        resolvedDisplayCode,
+        'Khách hàng',
+      );
+      throw err;
+    }
   }
 
   async confirm(
@@ -515,7 +745,9 @@ export class ImportsService {
       ? organizationIdOrUser.organizationId
       : organizationIdOrUser;
     const sessionTarget =
-      !isUserContext && typeof userOrStatus === 'object' && userOrStatus !== null
+      !isUserContext &&
+      typeof userOrStatus === 'object' &&
+      userOrStatus !== null
         ? userOrStatus
         : organizationIdOrUser;
     const session = await this.findOne(sessionTarget, id);
@@ -584,14 +816,7 @@ export class ImportsService {
     // Reject if session is not in READY_FOR_REVIEW state or has error rows
     this.assertSessionConfirmable(session);
 
-    const createdDossiers: Array<{
-      dossierId: string;
-      code: string;
-      customerName: string;
-      totalRevenue: number;
-      totalCost: number;
-      hasDuplicateWarning: boolean;
-    }> = [];
+    const createdDossiers: ConfirmedDossierSummary[] = [];
     let importedRowsCount = 0;
 
     // Execute bulk migration in a database transaction with pessimistic_write lock on ImportSession
@@ -634,7 +859,8 @@ export class ImportsService {
 
         const normalizedData =
           row.normalizedData as ImportedNormalizedDossierPayload;
-        const rawPayload = (row.rawData || {}) as Partial<ImportedBudgetPayload>;
+        const rawPayload = (row.rawData ||
+          {}) as Partial<ImportedBudgetPayload>;
 
         const {
           customerName,
@@ -666,10 +892,17 @@ export class ImportsService {
           importFormat === CUSTOMER_BUDGET_FORMAT ? undefined : customerId;
 
         // Resolve or atomically create regular customer if staged as new
-        if (!resolvedCustomerId && importFormat !== CUSTOMER_BUDGET_FORMAT && customerCode) {
-          const existingCustomer = await transactionalEntityManager.findOne(Customer, {
-            where: { code: customerCode, organizationId },
-          });
+        if (
+          !resolvedCustomerId &&
+          importFormat !== CUSTOMER_BUDGET_FORMAT &&
+          customerCode
+        ) {
+          const existingCustomer = await transactionalEntityManager.findOne(
+            Customer,
+            {
+              where: { code: customerCode, organizationId },
+            },
+          );
           if (existingCustomer) {
             resolvedCustomerId = existingCustomer.id;
           } else {
@@ -755,17 +988,28 @@ export class ImportsService {
           dossierFields.endDate ||
           dossierFields.startDate;
 
+        const generatedDossierCode = generateImportedDossierCode(
+          dossierFields.name,
+        );
+        const resolvedDossierDisplayCode =
+          await resolveUniqueDisplayCodeInManager(
+            transactionalEntityManager,
+            Dossier,
+            organizationId,
+            buildInitialDisplayCode(generatedDossierCode),
+          );
+
         // Map normalizedData directly to Dossier properties
         const dossierData = {
           ...dossierFields,
           ...(defaultRevenueRecognitionDate
             ? { revenueRecognitionDate: defaultRevenueRecognitionDate }
             : {}),
-          code: generateImportedDossierCode(dossierFields.name),
+          code: generatedDossierCode,
+          displayCode: resolvedDossierDisplayCode,
           organizationId,
           status: legacyTargetStatus,
           customerId: resolvedCustomerId,
-          ...(customerName ? { customerName } : {}),
           ...(businessLine ? { businessLineId: businessLine.id } : {}),
           ...(marketType ? { marketTypeId: marketType.id } : {}),
           ...(businessLineName ? { businessLineName } : {}),
@@ -777,10 +1021,20 @@ export class ImportsService {
         };
 
         const dossier = this.dossierRepository.create(dossierData);
-        const savedDossier = await transactionalEntityManager.save(
-          Dossier,
-          dossier,
-        );
+        let savedDossier: Dossier;
+        try {
+          savedDossier = await transactionalEntityManager.save(
+            Dossier,
+            dossier,
+          );
+        } catch (err) {
+          rethrowIfDisplayCodeUniqueViolation(
+            err,
+            resolvedDossierDisplayCode,
+            'Hồ sơ',
+          );
+          throw err;
+        }
 
         let estimate: Estimate | undefined;
         if (importFormat === CUSTOMER_BUDGET_FORMAT) {
@@ -830,11 +1084,11 @@ export class ImportsService {
                   Number(Boolean(b.organizationId)),
               )
               .forEach((supplierType) => {
-              supplierTypeByName.set(
-                normalizeCatalogName(supplierType.name),
-                supplierType,
-              );
-            });
+                supplierTypeByName.set(
+                  normalizeCatalogName(supplierType.name),
+                  supplierType,
+                );
+              });
           }
 
           // Every numbered section in the workbook becomes a supplier type,
@@ -871,7 +1125,10 @@ export class ImportsService {
           }
 
           for (const line of revenueLines) {
-            if (line.passengerTypeCode && !passengerTypes.has(line.passengerTypeCode)) {
+            if (
+              line.passengerTypeCode &&
+              !passengerTypes.has(line.passengerTypeCode)
+            ) {
               const passengerType = await transactionalEntityManager.findOne(
                 PassengerType,
                 { where: { code: line.passengerTypeCode } },
@@ -954,6 +1211,16 @@ export class ImportsService {
             }),
           );
 
+          const resolvedCustomer = resolvedCustomerId
+            ? await transactionalEntityManager.findOne(Customer, {
+                where: { id: resolvedCustomerId, organizationId },
+              })
+            : null;
+          const snapshotPhone =
+            normalizeCustomerPhone(resolvedCustomer?.phone ?? phone) || null;
+          const snapshotEmail =
+            normalizeCustomerEmail(resolvedCustomer?.email ?? email) || null;
+
           estimate = await transactionalEntityManager.save(
             Estimate,
             transactionalEntityManager.create(Estimate, {
@@ -969,6 +1236,9 @@ export class ImportsService {
               sourceImportSessionId: id,
               currency: 'VND',
               createdBy: session.uploadedBy,
+              customerPhoneSnapshot: snapshotPhone,
+              customerEmailSnapshot: snapshotEmail,
+              contactSnapshotAt: new Date(),
               note: [
                 `Import từ: ${session.fileName}`,
                 sourceSummary?.totalRevenue !== undefined &&
@@ -1072,14 +1342,19 @@ export class ImportsService {
         const finalDossierId = savedDossier.id;
         const finalCode =
           savedDossier.code || generateImportedDossierCode(dossierFields.name);
+        const linkedCustomer = resolvedCustomerId
+          ? await transactionalEntityManager.findOne(Customer, {
+              where: { id: resolvedCustomerId, organizationId },
+            })
+          : null;
 
         createdDossiers.push({
           dossierId: finalDossierId,
           code: finalCode,
+          displayCode: savedDossier.displayCode ?? finalCode,
+          status: savedDossier.status,
           customerName:
-            customerName ||
-            savedDossier?.customerName ||
-            `Khách hàng ${finalCode}`,
+            linkedCustomer?.displayName || 'Chưa liên kết khách hàng',
           totalRevenue: Math.round(rowRevenue),
           totalCost: Math.round(rowCost),
           hasDuplicateWarning,
@@ -1090,8 +1365,12 @@ export class ImportsService {
         await transactionalEntityManager.save(ImportRow, row);
       }
 
-      // Update locked session status to CONFIRMED
+      // Update locked session status to CONFIRMED and persist createdDossierIds for non-budget hydration fallback
       lockedSession.status = ImportSessionStatus.CONFIRMED;
+      lockedSession.summary = {
+        ...(lockedSession.summary ?? {}),
+        createdDossierIds: createdDossiers.map((d) => d.dossierId),
+      };
       await transactionalEntityManager.save(ImportSession, lockedSession);
     });
 

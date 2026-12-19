@@ -37,6 +37,7 @@ import {
 } from '@/lib/customer-classification';
 import { themeTokens } from '@/lib/theme/tokens.config';
 import { formatDateOnly } from '@/lib/formatters';
+import { getDisplayCode } from '@/lib/display-code';
 import { queryKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { useRouter } from 'next/navigation';
@@ -143,15 +144,15 @@ export default function CustomersPage() {
   const columns = [
     {
       title: 'Mã KH',
-      dataIndex: 'code',
+      dataIndex: 'displayCode',
       key: 'code',
-      width: 120,
-      render: (code: string, record: CustomerItem) => (
+      width: 140,
+      render: (_: string, record: CustomerItem) => (
         <span
           onClick={() => handleViewDetail(record.id)}
           className="font-bold text-slate-900 hover:text-emerald-700 cursor-pointer transition-colors"
         >
-          {code}
+          {getDisplayCode(record)}
         </span>
       ),
     },

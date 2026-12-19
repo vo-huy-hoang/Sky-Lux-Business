@@ -27,6 +27,7 @@ export interface CustomerItem {
   id: string;
   organizationId: string;
   code: string;
+  displayCode?: string;
   customerType: CustomerType;
   displayName: string;
   taxCode?: string;

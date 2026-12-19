@@ -17,6 +17,11 @@ import { EstimateRevenueLine } from './entities/estimate-revenue-line.entity';
 import { EstimateCostLine } from './entities/estimate-cost-line.entity';
 import { Supplier } from '../suppliers/entities/supplier.entity';
 import { Dossier } from '../dossiers/entities/dossier.entity';
+import { Customer } from '../customers/entities/customer.entity';
+import {
+  normalizeCustomerEmail,
+  normalizeCustomerPhone,
+} from '../imports/customer-contact-policy';
 import { QueryEstimateDto } from './dto/query-estimate.dto';
 import { CreateEstimateDto } from './dto/create-estimate.dto';
 import { UpdateEstimateDto } from './dto/update-estimate.dto';
@@ -121,6 +126,11 @@ export class EstimatesService {
         'dossier',
         'dossier.organizationId = estimate.organizationId',
       )
+      .leftJoinAndSelect(
+        'dossier.customer',
+        'customer',
+        'customer.organizationId = dossier.organizationId',
+      )
       .where('estimate.organizationId = :organizationId', { organizationId })
       .andWhere('dossier.organizationId = :organizationId', { organizationId });
 
@@ -192,7 +202,7 @@ export class EstimatesService {
     const estimate = await this.estimateRepository.findOne({
       where: { id, organizationId },
       relations: {
-        dossier: true,
+        dossier: { customer: true },
         revenueLines: { unit: true, passengerType: true },
         costLines: { unit: true, serviceCategory: true, supplier: true },
       },
@@ -343,6 +353,13 @@ export class EstimatesService {
         });
       });
 
+      const customerSnapshot = await this.resolveCustomerContactSnapshot(
+        manager,
+        initialDossier,
+        lockedDossier,
+        organizationId,
+      );
+
       const estimate = txEstRepo.create({
         ...dtoData,
         dossierId,
@@ -350,6 +367,7 @@ export class EstimatesService {
         versionNo,
         status: EstimateStatus.DRAFT,
         createdBy: user.id,
+        ...customerSnapshot,
         revenueLines: processedRevenueLines,
         costLines: processedCostLines,
       });
@@ -501,6 +519,13 @@ export class EstimatesService {
         if (nextStatus === EstimateStatus.SUBMITTED) {
           lockedEstimate.submittedBy = user.id;
           lockedEstimate.submittedAt = new Date();
+          const customerSnapshot = await this.resolveCustomerContactSnapshot(
+            manager,
+            estimate.dossier,
+            lockedDossier,
+            organizationId,
+          );
+          Object.assign(lockedEstimate, customerSnapshot);
         }
         if (currentStatus === EstimateStatus.APPROVED) {
           lockedEstimate.approvedBy = null;
@@ -822,7 +847,9 @@ export class EstimatesService {
         .getOne();
 
       if (!lockedEstimate) {
-        throw new NotFoundException(`Không tìm thấy bản báo giá với ID "${id}"`);
+        throw new NotFoundException(
+          `Không tìm thấy bản báo giá với ID "${id}"`,
+        );
       }
 
       if (
@@ -845,6 +872,38 @@ export class EstimatesService {
       entityId: id,
       beforeData: this.auditSnapshot(estimate),
     });
+  }
+
+  private async resolveCustomerContactSnapshot(
+    manager: { getRepository?: (entity: any) => Repository<any> },
+    dossierWithCustomer: Dossier | null | undefined,
+    lockedDossier: Dossier | null | undefined,
+    organizationId: string,
+  ): Promise<{
+    customerPhoneSnapshot: string | null;
+    customerEmailSnapshot: string | null;
+    contactSnapshotAt: Date;
+  }> {
+    const customerId =
+      lockedDossier?.customerId ?? dossierWithCustomer?.customerId;
+    let customer: Customer | undefined;
+    if (customerId && typeof manager?.getRepository === 'function') {
+      const txCustomerRepo = manager.getRepository(Customer);
+      if (typeof txCustomerRepo?.findOne === 'function') {
+        customer =
+          (await txCustomerRepo.findOne({
+            where: { id: customerId, organizationId },
+          })) ?? undefined;
+      }
+    }
+    if (!customer) {
+      customer = dossierWithCustomer?.customer;
+    }
+    return {
+      customerPhoneSnapshot: normalizeCustomerPhone(customer?.phone) || null,
+      customerEmailSnapshot: normalizeCustomerEmail(customer?.email) || null,
+      contactSnapshotAt: new Date(),
+    };
   }
 
   private totalRevenue(estimate: Estimate): number {
@@ -903,7 +962,10 @@ export class EstimatesService {
     }
 
     const isApprovedEstimate = currentStatus === EstimateStatus.APPROVED;
-    if (currentDossierStatus === DossierStatus.COMPLETED && !isApprovedEstimate) {
+    if (
+      currentDossierStatus === DossierStatus.COMPLETED &&
+      !isApprovedEstimate
+    ) {
       throw new BadRequestException(
         'Hồ sơ đã hoàn thành, không thể chỉnh sửa bản dự toán chưa được duyệt',
       );
@@ -926,8 +988,10 @@ export class EstimatesService {
       : requestedStatus;
 
     if (nextStatus !== currentStatus) {
-      if (!(isApprovedEstimate && nextStatus === EstimateStatus.EDITING) &&
-          !(isApprovedEstimate && nextStatus === EstimateStatus.SUBMITTED)) {
+      if (
+        !(isApprovedEstimate && nextStatus === EstimateStatus.EDITING) &&
+        !(isApprovedEstimate && nextStatus === EstimateStatus.SUBMITTED)
+      ) {
         this.validateStatusTransition(currentStatus, nextStatus);
       }
     }

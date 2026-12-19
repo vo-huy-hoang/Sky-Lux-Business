@@ -1,4 +1,5 @@
 import { TaskItem, TaskPriority, TaskStatus } from '@/types/task';
+import { getDisplayCode } from '@/lib/display-code';
 
 export type TimeRange = 'TODAY' | 'WEEK' | 'ALL';
 
@@ -87,8 +88,8 @@ export function formatShortDate(value?: string) {
 }
 
 export function getDossierLabel(task: TaskItem) {
-  const code = task.dossier?.code;
-  const customer = task.dossier?.customer?.displayName || task.dossier?.name;
+  const code = getDisplayCode(task.dossier);
+  const customer = task.dossier?.customer?.displayName;
   if (code && customer) return `Hồ sơ: ${code} - ${customer}`;
   if (code) return `Hồ sơ: ${code}`;
   if (task.dossierId) return 'Đã gắn hồ sơ liên quan';

@@ -143,7 +143,7 @@ describe('Ticket 03: Import Staging DatePicker & Preview Sync', () => {
     fireEvent.change(endInput, { target: { value: '02/12/2026' } });
     fireEvent.keyDown(endInput, { key: 'Enter', code: 'Enter' });
 
-    fireEvent.click(screen.getByRole('button', { name: /Lưu & Validate lại/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Lưu & kiểm tra lại/i }));
 
     await waitFor(() => {
       expect(
@@ -161,7 +161,7 @@ describe('Ticket 03: Import Staging DatePicker & Preview Sync', () => {
     fireEvent.change(endInput, { target: { value: '15/12/2026' } });
     fireEvent.keyDown(endInput, { key: 'Enter', code: 'Enter' });
 
-    fireEvent.click(screen.getByRole('button', { name: /Lưu & Validate lại/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Lưu & kiểm tra lại/i }));
 
     await waitFor(() => {
       expect(mockUpdateRowStaging).toHaveBeenCalledWith(

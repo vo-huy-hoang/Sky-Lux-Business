@@ -50,19 +50,11 @@ export function normalizeDossierScheduleDate(
   return parsed.isValid() ? parsed.format('YYYY-MM-DD') : null;
 }
 
-/**
- * Canonical fallback chain for displaying customer name on Executive Schedule cards/bars.
- */
+/** Display the current customer name linked to a dossier. */
 export function getDossierCustomerDisplayName(
   dossier: Partial<DossierItem> & { customer?: { displayName?: string; name?: string } },
 ): string {
-  return (
-    dossier.customer?.displayName ||
-    dossier.customer?.name ||
-    dossier.customerName ||
-    dossier.name ||
-    'Khách hàng'
-  );
+  return dossier.customer?.displayName || 'Chưa liên kết khách hàng';
 }
 
 const SCHEDULE_STATUS_CODES = ['APPROVED', 'COMPLETED', 'LOCKED'] as const;

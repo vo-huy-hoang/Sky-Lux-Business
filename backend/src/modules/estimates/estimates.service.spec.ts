@@ -296,7 +296,7 @@ describe('EstimatesService', () => {
       expect(estimateRepository.findOne).toHaveBeenCalledWith({
         where: { id: 'est-uuid', organizationId: 'org-uuid' },
         relations: {
-          dossier: true,
+          dossier: { customer: true },
           revenueLines: { unit: true, passengerType: true },
           costLines: { unit: true, serviceCategory: true, supplier: true },
         },
@@ -1373,6 +1373,45 @@ describe('EstimatesService', () => {
         'sales-uuid',
         [expect.any(Date), priorCreatedAt],
       );
+    });
+
+    it('captures point-in-time customerPhoneSnapshot, customerEmailSnapshot, and contactSnapshotAt on estimate create', async () => {
+      mockDossiersService.findOne.mockResolvedValueOnce({
+        id: 'dossier-uuid',
+        organizationId: 'org-uuid',
+        salesUserId: 'user-uuid',
+        status: DossierStatus.DRAFT,
+        customerId: 'cust-1',
+        customer: {
+          id: 'cust-1',
+          phone: '+84 909 888 777',
+          email: '  CLIENT@SKYLUX.VN ',
+        },
+      });
+      mockDossierRepository.createQueryBuilder.mockReturnValueOnce({
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue({
+          id: 'dossier-uuid',
+          organizationId: 'org-uuid',
+          salesUserId: 'user-uuid',
+          status: DossierStatus.DRAFT,
+          customerId: 'cust-1',
+        }),
+      });
+      estimateRepository.create.mockImplementation((dto) => dto as any);
+      estimateRepository.save.mockImplementation((entity) =>
+        Promise.resolve({ id: 'est-snap-1', ...entity } as any),
+      );
+
+      const created = await service.create(mockUserPayload, {
+        dossierId: 'dossier-uuid',
+      });
+
+      expect(created.customerPhoneSnapshot).toBe('0909888777');
+      expect(created.customerEmailSnapshot).toBe('client@skylux.vn');
+      expect(created.contactSnapshotAt).toBeInstanceOf(Date);
     });
   });
 });

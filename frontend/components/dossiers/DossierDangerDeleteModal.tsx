@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Modal, Alert, Input, Typography, Space, Button } from 'antd';
 import { DeleteOutlined, ExclamationCircleOutlined } from '@ant-design/icons';
 import { getDossierDangerModalDescription } from '@/lib/dossier-delete-policy';
+import { getDisplayCode } from '@/lib/display-code';
 
 const { Text } = Typography;
 
@@ -12,6 +13,7 @@ export interface DossierDangerDeleteModalProps {
   dossier: {
     id?: string;
     code?: string;
+    displayCode?: string;
     name?: string;
     status?: string;
   } | null | undefined;
@@ -29,15 +31,19 @@ export function DossierDangerDeleteModal({
 }: DossierDangerDeleteModalProps) {
   const [inputCode, setInputCode] = useState('');
   const [reason, setReason] = useState('');
+  const [prevOpen, setPrevOpen] = useState(open);
+  const [prevDossier, setPrevDossier] = useState(dossier);
 
-  useEffect(() => {
+  if (open !== prevOpen || dossier !== prevDossier) {
+    setPrevOpen(open);
+    setPrevDossier(dossier);
     if (open) {
       setInputCode('');
       setReason('');
     }
-  }, [open, dossier]);
+  }
 
-  const dossierCode = dossier?.code || '';
+  const dossierCode = getDisplayCode(dossier);
   const isCodeMatched = inputCode.trim() === dossierCode;
   const isReasonValid = reason.trim().length > 0;
   const canConfirm = isCodeMatched && isReasonValid && !isLoading;

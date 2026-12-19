@@ -112,8 +112,7 @@ export class ImportProcessor extends WorkerHost {
 
     const workbook = xlsx.readFile(filePath, { cellDates: true });
     const detectedBudgetSheet = findCustomerBudgetSheet(workbook);
-    const sheetName =
-      detectedBudgetSheet || workbook.SheetNames[0];
+    const sheetName = detectedBudgetSheet || workbook.SheetNames[0];
     const sheet = workbook.Sheets[sheetName];
 
     let rowsData: any[] = [];
@@ -326,7 +325,8 @@ export class ImportProcessor extends WorkerHost {
 
       // Check customer exist in organization (strictly read-only validation)
       let customer: Customer | null = null;
-      let customerStatus: 'EXISTING' | 'NEW_TO_BE_CREATED' = 'NEW_TO_BE_CREATED';
+      let customerStatus: 'EXISTING' | 'NEW_TO_BE_CREATED' =
+        'NEW_TO_BE_CREATED';
       if (customerCode) {
         customer = await this.customerRepository.findOne({
           where: { code: customerCode, organizationId: session.organizationId },
@@ -402,10 +402,7 @@ export class ImportProcessor extends WorkerHost {
               where: { organizationId: session.organizationId },
             });
             const existingMap = new Map(
-              existingSuppliers.map((s) => [
-                s.name.trim().toLowerCase(),
-                s.id,
-              ]),
+              existingSuppliers.map((s) => [s.name.trim().toLowerCase(), s.id]),
             );
             supplierResolution = rawSupplierNames.map((supplierName) => {
               const existingId = existingMap.get(supplierName.toLowerCase());
@@ -483,7 +480,9 @@ export class ImportProcessor extends WorkerHost {
         ...(effectiveCustomerName
           ? {
               customerName: sanitizeSpreadsheetCellValue(
-                customerName && !customer ? rawCustomerName : effectiveCustomerName,
+                customerName && !customer
+                  ? rawCustomerName
+                  : effectiveCustomerName,
               ),
             }
           : {}),
@@ -646,20 +645,24 @@ export class ImportProcessor extends WorkerHost {
                   customerId: customer.id,
                 });
               } else if (effectiveCustomerName) {
-                query.andWhere('dossier.customerName ILIKE :custName', {
-                  custName: `%${effectiveCustomerName}%`,
-                });
+                query
+                  .leftJoin('dossier.customer', 'customer')
+                  .andWhere('customer.displayName ILIKE :custName', {
+                    custName: `%${effectiveCustomerName}%`,
+                  });
               }
 
               matchingDossier = await query.getOne();
             }
 
             if (matchingDossier) {
+              const matchingCode =
+                matchingDossier.displayCode || matchingDossier.code;
               duplicateWarning = {
                 type: 'DUPLICATE_ACTIVE_DOSSIER',
                 existingDossierId: matchingDossier.id,
-                existingDossierCode: matchingDossier.code,
-                message: `Hồ sơ có nguy cơ trùng lặp với hồ sơ đang hoạt động [Mã: ${matchingDossier.code} - ${matchingDossier.name}].`,
+                existingDossierCode: matchingCode,
+                message: `Hồ sơ có nguy cơ trùng lặp với hồ sơ đang hoạt động [Mã: ${matchingCode} - ${matchingDossier.name}].`,
               };
             }
           } catch (err: any) {

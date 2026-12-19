@@ -526,10 +526,7 @@ export class KpiEvidenceService {
         estimateId: estimate.id,
         code: estimate.dossier.code,
         name: estimate.dossier.name,
-        customerName:
-          estimate.dossier.customer?.displayName ||
-          estimate.dossier.customerName ||
-          null,
+        customerName: estimate.dossier.customer?.displayName || null,
         customerType: estimate.dossier.customer?.customerType ?? null,
         businessLineName: estimate.dossier.businessLineName ?? null,
         marketTypeName: estimate.dossier.marketTypeName ?? null,
@@ -625,8 +622,7 @@ export class KpiEvidenceService {
         id: dossier.id,
         code: dossier.code,
         name: dossier.name,
-        customerName:
-          dossier.customer?.displayName || dossier.customerName || null,
+        customerName: dossier.customer?.displayName || null,
         customerType: dossier.customer?.customerType ?? null,
         businessLineName: dossier.businessLineName ?? null,
         marketTypeName: dossier.marketTypeName ?? null,

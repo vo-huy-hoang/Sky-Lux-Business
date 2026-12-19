@@ -30,6 +30,7 @@ import { QueryDossierDto } from './dto/query-dossier.dto';
 import { QueryArchivedDossierDto } from './dto/query-archived-dossier.dto';
 import { CreateDossierDto } from './dto/create-dossier.dto';
 import { UpdateDossierDto } from './dto/update-dossier.dto';
+import { UpdateDisplayCodeDto } from '../../common/dto/update-display-code.dto';
 import { DeleteDossierDto } from './dto/delete-dossier.dto';
 import { CreateCommentDto } from './dto/create-comment.dto';
 import { QueryCommentDto } from './dto/query-comment.dto';
@@ -70,7 +71,8 @@ export class DossiersController {
 
   @Get('archived')
   @ApiOperation({
-    summary: 'Lấy danh sách hồ sơ trong thùng rác / đã xóa mềm (API-DOSSIER-ARCHIVED)',
+    summary:
+      'Lấy danh sách hồ sơ trong thùng rác / đã xóa mềm (API-DOSSIER-ARCHIVED)',
   })
   @ApiResponse({
     status: 200,
@@ -118,6 +120,36 @@ export class DossiersController {
     @Body() updateDossierDto: UpdateDossierDto,
   ) {
     return this.dossiersService.update(user, id, updateDossierDto);
+  }
+
+  @Patch(':id/display-code')
+  @RequirePermissions('dossier.update')
+  @ApiOperation({
+    summary: 'Cập nhật mã hiển thị hồ sơ có kiểm soát & lịch sử',
+  })
+  @ApiParam({ name: 'id', description: 'Dossier UUID' })
+  @ApiResponse({ status: 200, description: 'Cập nhật mã hiển thị thành công' })
+  updateDisplayCode(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateDisplayCodeDto,
+  ) {
+    return this.dossiersService.updateDisplayCode(user, id, dto);
+  }
+
+  @Get(':id/display-code-history')
+  @ApiOperation({ summary: 'Lấy lịch sử thay đổi mã hiển thị hồ sơ' })
+  @ApiParam({ name: 'id', description: 'Dossier UUID' })
+  @ApiResponse({
+    status: 200,
+    description: 'Lấy lịch sử mã hiển thị thành công',
+  })
+  getDisplayCodeHistory(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    this.checkViewPermission(user);
+    return this.dossiersService.getDisplayCodeHistory(user, id);
   }
 
   @Delete(':id')

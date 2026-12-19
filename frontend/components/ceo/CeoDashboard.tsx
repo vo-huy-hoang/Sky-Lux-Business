@@ -49,6 +49,7 @@ import { RevenueBreakdownToggle, RevenueBreakdownMode } from '@/components/ceo/R
 import { getRevenueDonutSlices, RevenueDonutChart } from '@/components/ceo/RevenueDonutChart';
 import { themeTokens } from '@/lib/theme/tokens.config';
 import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
+import { getDisplayCode } from '@/lib/display-code';
 import { formatDateTime } from '@/lib/formatters';
 import dayjs from 'dayjs';
 import CeoExportActions from './widgets/CeoExportActions';
@@ -332,7 +333,7 @@ export default function CeoDashboard() {
                         <div className="min-w-0 flex-1">
                           <div className="flex min-w-0 items-center gap-2">
                             <span className="max-w-[40%] shrink-0 truncate font-semibold text-slate-700 text-xs">
-                              {item.dossier?.code || item.dossierId.slice(0, 8)}
+                              {getDisplayCode(item.dossier) || item.dossierId.slice(0, 8)}
                             </span>
                             <span className="min-w-0 flex-1 truncate text-slate-800 font-medium" title={item.dossier?.name || item.dossier?.route || 'Dự toán'}>
                               {item.dossier?.name || item.dossier?.route || 'Dự toán'}

@@ -10,13 +10,14 @@ import {
 } from "@ant-design/icons";
 import { ImportRow } from "@/types/import";
 import { formatScheduleDateDisplay } from "@/lib/schedule-date-utils";
-import type { BudgetMetadata } from "../../hooks/useImportValidation";
+import {
+  analyzeImportHeaderWarnings,
+  type BudgetMetadata,
+  type ImportHeaderWarningsSummary,
+  type ImportRowWarningEntry,
+} from "../../hooks/useImportValidation";
 
-export interface ImportRowWarningEntry {
-  rowNumber?: number;
-  warning: any;
-  rowId?: string;
-}
+export type { ImportRowWarningEntry };
 
 export interface ImportMetadataSummaryCardProps {
   metadata: BudgetMetadata;
@@ -24,9 +25,11 @@ export interface ImportMetadataSummaryCardProps {
   costCount: number;
   rawRow?: ImportRow;
   allRows?: ImportRow[];
-  duplicateWarningCount: number;
-  duplicateWarnings: ImportRowWarningEntry[];
-  missingScheduleWarnings: ImportRowWarningEntry[];
+  isCustomerBudget?: boolean;
+  headerWarnings?: ImportHeaderWarningsSummary;
+  duplicateWarningCount?: number;
+  duplicateWarnings?: ImportRowWarningEntry[];
+  missingScheduleWarnings?: ImportRowWarningEntry[];
   contactConflictWarnings?: ImportRowWarningEntry[];
   missingContactWarnings?: ImportRowWarningEntry[];
   primaryDuplicateWarning?: any;
@@ -41,21 +44,60 @@ export const ImportMetadataSummaryCard: React.FC<
   costCount,
   rawRow,
   allRows,
-  duplicateWarningCount,
-  duplicateWarnings,
-  missingScheduleWarnings,
-  contactConflictWarnings = [],
-  missingContactWarnings = [],
-  primaryDuplicateWarning,
+  isCustomerBudget,
+  headerWarnings,
+  duplicateWarningCount: duplicateWarningCountProp = 0,
+  duplicateWarnings: duplicateWarningsProp = [],
+  missingScheduleWarnings: missingScheduleWarningsProp = [],
+  contactConflictWarnings: contactConflictWarningsProp = [],
+  missingContactWarnings: missingContactWarningsProp = [],
+  primaryDuplicateWarning: primaryDuplicateWarningProp,
   onEditMetadata,
 }) => {
+  const resolvedSummary =
+    headerWarnings ??
+    analyzeImportHeaderWarnings({
+      rows: allRows ?? (rawRow ? [rawRow] : undefined),
+      rawRow,
+      isCustomerBudget: isCustomerBudget ?? Boolean(rawRow),
+      metadata,
+    });
+
+  const duplicateWarningCount = headerWarnings
+    ? resolvedSummary.duplicateWarningCount
+    : Math.max(duplicateWarningCountProp, resolvedSummary.duplicateWarningCount);
+  const duplicateWarnings =
+    headerWarnings || duplicateWarningsProp.length === 0
+      ? resolvedSummary.duplicateWarnings
+      : duplicateWarningsProp;
+  const missingScheduleWarnings =
+    headerWarnings || missingScheduleWarningsProp.length === 0
+      ? resolvedSummary.missingScheduleWarnings
+      : missingScheduleWarningsProp;
+  const contactConflictWarnings =
+    headerWarnings || contactConflictWarningsProp.length === 0
+      ? resolvedSummary.contactConflictWarnings
+      : contactConflictWarningsProp;
+  const missingContactWarnings =
+    headerWarnings || missingContactWarningsProp.length === 0
+      ? resolvedSummary.missingContactWarnings
+      : missingContactWarningsProp;
+  const primaryDuplicateWarning =
+    primaryDuplicateWarningProp ?? resolvedSummary.primaryDuplicateWarning;
+
   const hasMissingScheduleWarning = missingScheduleWarnings.length > 0;
   const resolveWarningTargetRow = (entries: ImportRowWarningEntry[]) => {
     const firstRowId = entries[0]?.rowId;
     return (firstRowId && allRows?.find((r) => r.id === firstRowId)) || rawRow;
   };
   const conflictTargetRow = resolveWarningTargetRow(contactConflictWarnings);
-  const missingContactTargetRow = resolveWarningTargetRow(missingContactWarnings);
+  const missingContactTargetRow =
+    resolveWarningTargetRow(missingContactWarnings) || rawRow;
+  const {
+    missingCustomerInfo,
+    hasMissingCustomerWarning,
+    missingCustomerDescription,
+  } = resolvedSummary;
 
   return (
     <>
@@ -131,23 +173,34 @@ export const ImportMetadataSummaryCard: React.FC<
         />
       )}
 
-      {missingContactWarnings.length > 0 && (
+      {hasMissingCustomerWarning && (
         <Alert
-          type="warning"
+          type={missingCustomerInfo.missingName ? "error" : "warning"}
           showIcon
-          icon={<WarningOutlined className="text-[var(--color-warning)] text-base" />}
-          className="rounded-xl border border-[var(--color-warning-border)] bg-[var(--color-warning-soft)] shadow-xs"
+          icon={
+            <WarningOutlined
+              className={
+                missingCustomerInfo.missingName
+                  ? "text-[var(--color-danger)] text-base"
+                  : "text-[var(--color-warning)] text-base"
+              }
+            />
+          }
+          className={
+            missingCustomerInfo.missingName
+              ? "rounded-xl border border-[var(--color-danger-border)] bg-[var(--color-danger-soft)] shadow-xs"
+              : "rounded-xl border border-[var(--color-warning-border)] bg-[var(--color-warning-soft)] shadow-xs"
+          }
           title={
             <span className="font-bold text-[var(--color-text)] text-xs uppercase tracking-wide">
-              Thiếu thông tin liên hệ khách hàng
+              {missingCustomerInfo.missingName
+                ? "Thiếu thông tin khách hàng (Bắt buộc)"
+                : "Thiếu thông tin liên hệ khách hàng"}
             </span>
           }
           description={
             <div className="text-xs text-[var(--color-text-muted)] mt-0.5 flex flex-wrap items-center justify-between gap-2">
-              <span>
-                {missingContactWarnings[0]?.warning?.message ||
-                  "Khách hàng chưa có số điện thoại và email. Bạn vẫn có thể xác nhận hoặc bổ sung trước khi tạo hồ sơ."}
-              </span>
+              <span>{missingCustomerDescription}</span>
               {onEditMetadata && missingContactTargetRow && (
                 <Button
                   size="small"
@@ -155,7 +208,9 @@ export const ImportMetadataSummaryCard: React.FC<
                   onClick={() => onEditMetadata(missingContactTargetRow)}
                   className="text-xs font-semibold rounded-lg"
                 >
-                  Bổ sung liên hệ
+                  {missingCustomerInfo.missingName
+                    ? "Bổ sung thông tin KH"
+                    : "Bổ sung liên hệ"}
                 </Button>
               )}
             </div>
@@ -259,23 +314,39 @@ export const ImportMetadataSummaryCard: React.FC<
             <div className="text-[var(--color-text-muted)] font-medium text-[11px] mb-1 uppercase tracking-wider">
               Khách hàng
             </div>
-            <div className="font-bold text-slate-800 text-sm truncate">
-              {metadata.customerName || "-"}
+            <div
+              className={`font-bold text-sm truncate ${
+                missingCustomerInfo.missingName
+                  ? "text-[var(--color-danger)]"
+                  : "text-[var(--color-text)]"
+              }`}
+            >
+              {missingCustomerInfo.missingName
+                ? "Chưa có tên khách hàng"
+                : metadata.customerName}
             </div>
-            <div className="text-[var(--color-text-soft)] mt-0.5">
-              {metadata.phone && metadata.phone !== "-"
+            <div
+              className={`mt-0.5 ${
+                missingCustomerInfo.missingPhone
+                  ? "text-[var(--color-warning-strong)] font-medium"
+                  : "text-[var(--color-text-soft)]"
+              }`}
+            >
+              {!missingCustomerInfo.missingPhone
                 ? `SĐT: ${metadata.phone}`
                 : "Chưa có SĐT"}
             </div>
             <div
-              className="text-[var(--color-text-soft)] mt-0.5 truncate"
+              className={`mt-0.5 truncate ${
+                missingCustomerInfo.missingEmail
+                  ? "text-[var(--color-warning-strong)] font-medium"
+                  : "text-[var(--color-text-soft)]"
+              }`}
               title={
-                metadata.email && metadata.email !== "-"
-                  ? metadata.email
-                  : undefined
+                !missingCustomerInfo.missingEmail ? metadata.email : undefined
               }
             >
-              {metadata.email && metadata.email !== "-"
+              {!missingCustomerInfo.missingEmail
                 ? `Email: ${metadata.email}`
                 : "Chưa có Email"}
             </div>

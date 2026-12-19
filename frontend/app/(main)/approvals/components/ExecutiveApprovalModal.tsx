@@ -36,6 +36,7 @@ import { workflowService } from '@/services/workflow.service';
 import { queryKeys } from '@/lib/query-keys';
 import { formatCurrency } from '@/lib/financial-calculations';
 import { valuateEstimate } from '@/lib/estimate-valuation';
+import { getDisplayCode } from '@/lib/display-code';
 
 const { Text, Title } = Typography;
 const { TextArea } = Input;
@@ -237,7 +238,7 @@ export function ExecutiveApprovalModal({
                     Mã hồ sơ:
                   </span>{' '}
                   <span className="font-mono font-bold text-base text-[var(--color-text)]">
-                    {dossier?.code || estimate?.dossier?.code || estimate?.dossierId.slice(0, 8)}
+                    {getDisplayCode(dossier) || getDisplayCode(estimate?.dossier) || estimate?.dossierId.slice(0, 8)}
                   </span>
                   <Tag
                     className="ml-2 font-mono"

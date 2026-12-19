@@ -52,6 +52,7 @@ describe('ImportProcessor', () => {
 
     const mockQueryBuilder: any = {
       where: jest.fn().mockReturnThis(),
+      leftJoin: jest.fn().mockReturnThis(),
       andWhere: jest.fn().mockReturnThis(),
       getOne: jest.fn().mockResolvedValue(null),
     };
@@ -1252,6 +1253,7 @@ describe('ImportProcessor', () => {
               'Tên hồ sơ': 'Tour Lỗi Tra NCC',
               'Tên khách hàng': 'Khách Hàng A',
               'Số điện thoại': '0901234567',
+              Email: 'khacha@example.com',
               'Ngày bắt đầu': '2026-08-10',
               __importFormat: CUSTOMER_BUDGET_FORMAT,
               __reconciliationResolution: 'USE_CALCULATED_LINES',
@@ -1488,7 +1490,102 @@ describe('ImportProcessor', () => {
       expect(missingContactRow.status).toBe('VALID');
       expect(missingContactRow.normalizedData.warnings).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ type: 'MISSING_CUSTOMER_CONTACT' }),
+          expect.objectContaining({
+            type: 'MISSING_CUSTOMER_CONTACT',
+            missingFields: ['phone', 'email'],
+          }),
+        ]),
+      );
+    });
+
+    it('emits MISSING_CUSTOMER_CONTACT when only phone is missing (email present)', async () => {
+      sessionRepository.findOne.mockResolvedValue({
+        id: 'session-missing-phone-only',
+        organizationId: 'org-id',
+        template: null,
+      });
+      rowRepository.find.mockResolvedValue([
+        {
+          id: 'row-satguru-no-phone',
+          rowNumber: 1,
+          rawData: {
+            'Tên hồ sơ': 'SATGURU',
+            'Tên khách hàng': 'Anh Min',
+            'Số điện thoại': '',
+            Email: 'invoice.vn@satgurutravel.com',
+            'Ngày bắt đầu': '2026-12-11',
+            __importFormat: CUSTOMER_BUDGET_FORMAT,
+          },
+          status: 'PENDING',
+        },
+      ]);
+
+      await (processor as any).handleValidateRows('session-missing-phone-only');
+
+      const savedRow = rowRepository.save.mock.calls[0][0];
+      expect(savedRow.status).toBe('VALID');
+      expect(savedRow.normalizedData.hasWarning).toBe(true);
+      expect(savedRow.normalizedData.warnings).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: 'MISSING_CUSTOMER_CONTACT',
+            missingFields: ['phone'],
+          }),
+        ]),
+      );
+    });
+
+    it('should detect duplicate active dossier via customer.displayName join and prefer displayCode in warning', async () => {
+      sessionRepository.findOne.mockResolvedValue({
+        id: 'session-dup-customer-name',
+        organizationId: 'org-uuid-1',
+        createdBy: 'sales-uuid-1',
+        template: {
+          mappingConfig: {
+            routeColumn: 'Tuyến điểm',
+          },
+        },
+      });
+      dossierRepository._mockQueryBuilder.getOne.mockResolvedValueOnce({
+        id: 'existing-dossier-1',
+        code: 'HS-0001',
+        displayCode: 'SKY-DUP-2026',
+        name: 'Tour Đà Nẵng 4N3Đ',
+      });
+      rowRepository.find.mockResolvedValue([
+        {
+          id: 'row-dup-customer',
+          rowNumber: 1,
+          rawData: {
+            'Tên hồ sơ': 'Tour Đà Nẵng 4N3Đ',
+            'Tên khách hàng': 'Khách hàng Mới',
+            'Tuyến điểm': 'Đà Nẵng - Hội An',
+            'Ngày bắt đầu': '2026-12-10',
+            'Số điện thoại': '0912345678',
+            __importFormat: CUSTOMER_BUDGET_FORMAT,
+          },
+          status: 'PENDING',
+        },
+      ]);
+
+      await (processor as any).handleValidateRows('session-dup-customer-name');
+
+      expect(dossierRepository._mockQueryBuilder.leftJoin).toHaveBeenCalledWith(
+        'dossier.customer',
+        'customer',
+      );
+      expect(dossierRepository._mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+        'customer.displayName ILIKE :custName',
+        { custName: '%Khách hàng Mới%' },
+      );
+      const savedRow = rowRepository.save.mock.calls[0][0];
+      expect(savedRow.normalizedData.warnings).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: 'DUPLICATE_ACTIVE_DOSSIER',
+            existingDossierId: 'existing-dossier-1',
+            existingDossierCode: 'SKY-DUP-2026',
+          }),
         ]),
       );
     });

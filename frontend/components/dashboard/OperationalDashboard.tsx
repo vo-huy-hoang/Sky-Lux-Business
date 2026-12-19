@@ -26,6 +26,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { dossiersService } from '@/services/dossiers.service';
 import { DossierItem } from '@/types/dossier';
+import { getDisplayCode } from '@/lib/display-code';
 import { useOperatorDashboard, useSalesDashboard } from '@/hooks/dashboards';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { resolveDashboardActorRoles } from '@/lib/authorization-policy';
@@ -135,20 +136,21 @@ export function OperationalDashboard() {
   const columns = [
     {
       title: 'Mã hồ sơ',
-      dataIndex: 'code',
+      dataIndex: 'displayCode',
       key: 'code',
       width: 280,
-      render: (code: string, record: DossierItem) => (
-        record?.id ? (
+      render: (_: unknown, record: DossierItem) => {
+        const displayCode = getDisplayCode(record);
+        return record?.id ? (
           <Link href={`/dossiers/${record.id}`}>
             <Text strong className="whitespace-nowrap text-slate-900 hover:text-[var(--color-primary-700)] hover:underline cursor-pointer">
-              {code}
+              {displayCode}
             </Text>
           </Link>
         ) : (
-          <Text strong className="whitespace-nowrap text-slate-900">{code}</Text>
-        )
-      ),
+          <Text strong className="whitespace-nowrap text-slate-900">{displayCode}</Text>
+        );
+      },
     },
     {
       title: 'Khách hàng',
@@ -156,8 +158,8 @@ export function OperationalDashboard() {
       width: 220,
       render: (_: unknown, record: DossierItem) => (
         <div className="flex flex-col min-w-0">
-          <Text strong className="truncate block" title={record.customer?.displayName || record.name}>
-            {record.customer?.displayName || record.name}
+          <Text strong className="truncate block" title={record.customer?.displayName || 'Chưa liên kết khách hàng'}>
+            {record.customer?.displayName || 'Chưa liên kết khách hàng'}
           </Text>
           <Text type="secondary" className="text-xs truncate block" title={record.route || '-'}>
             {record.route || '-'}

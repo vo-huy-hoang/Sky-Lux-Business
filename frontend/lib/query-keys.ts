@@ -18,6 +18,8 @@ export const queryKeys = {
       [...queryKeys.dossiers.detail(dossierId), 'comments', params || {}] as const,
     changeRequests: (dossierId?: string) =>
       [...queryKeys.dossiers.detail(dossierId), 'change-requests'] as const,
+    displayCodeHistory: (dossierId?: string) =>
+      [...queryKeys.dossiers.detail(dossierId), 'display-code-history'] as const,
     archivedLists: () => [...queryKeys.dossiers.all, 'archived'] as const,
     archivedList: (filters?: Record<string, any>) =>
       [...queryKeys.dossiers.archivedLists(), filters || {}] as const,
@@ -97,6 +99,8 @@ export const queryKeys = {
       [...queryKeys.customers.detail(id), 'dossiers', params || {}] as const,
     activities: (id?: string, params?: Record<string, any>) =>
       [...queryKeys.customers.detail(id), 'activities', params || {}] as const,
+    displayCodeHistory: (id?: string) =>
+      [...queryKeys.customers.detail(id), 'display-code-history'] as const,
     summary: () => [...queryKeys.customers.all, 'summary'] as const,
   },
 

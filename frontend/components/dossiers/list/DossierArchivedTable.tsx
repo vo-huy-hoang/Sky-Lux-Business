@@ -7,6 +7,7 @@ import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
 import { UserContextForDelete } from '@/lib/dossier-delete-policy';
 import { formatDate } from '@/lib/formatters';
 import { DossierItem } from '@/types/dossier';
+import { getDisplayCode } from '@/lib/display-code';
 import { DossierArchivedRowActions } from './DossierRowActions';
 
 const { Text } = Typography;
@@ -48,13 +49,13 @@ export const DossierArchivedTable: React.FC<DossierArchivedTableProps> = ({
     () => [
       {
         title: 'Mã hồ sơ',
-        dataIndex: 'code',
+        dataIndex: 'displayCode',
         key: 'code',
         width: 200,
-        render: (code: string) => (
+        render: (_: unknown, record: DossierItem) => (
           <Space className="whitespace-nowrap font-mono font-bold text-slate-700">
             <FileExcelOutlined className="text-slate-400" />
-            <span>{code}</span>
+            <span>{getDisplayCode(record)}</span>
           </Space>
         ),
       },
@@ -79,10 +80,10 @@ export const DossierArchivedTable: React.FC<DossierArchivedTableProps> = ({
         render: (_: unknown, record: DossierItem) => (
           <div className="flex flex-col">
             <Text strong>
-              {record.customerName || record.customer?.displayName || '-'}
+              {record.customer?.displayName || 'Chưa liên kết khách hàng'}
             </Text>
             <Text type="secondary" className="text-xs">
-              {record.customer?.code || record.customerId || '-'}
+              {getDisplayCode(record.customer) || '-'}
             </Text>
           </div>
         ),

@@ -1,14 +1,16 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Modal, Alert, Input, Space, Button } from 'antd';
 import { DeleteOutlined, ExclamationCircleOutlined } from '@ant-design/icons';
+import { getDisplayCode } from '@/lib/display-code';
 
 export interface DossierPurgeModalProps {
   open: boolean;
   dossier: {
     id?: string;
     code?: string;
+    displayCode?: string;
     name?: string;
   } | null | undefined;
   onClose: () => void;
@@ -24,14 +26,18 @@ export function DossierPurgeModal({
   isLoading = false,
 }: DossierPurgeModalProps) {
   const [inputCode, setInputCode] = useState('');
+  const [prevOpen, setPrevOpen] = useState(open);
+  const [prevDossier, setPrevDossier] = useState(dossier);
 
-  useEffect(() => {
+  if (open !== prevOpen || dossier !== prevDossier) {
+    setPrevOpen(open);
+    setPrevDossier(dossier);
     if (open) {
       setInputCode('');
     }
-  }, [open, dossier]);
+  }
 
-  const dossierCode = dossier?.code || '';
+  const dossierCode = getDisplayCode(dossier);
   const isCodeMatched = inputCode.trim() === dossierCode;
   const canConfirm = isCodeMatched && !isLoading;
 

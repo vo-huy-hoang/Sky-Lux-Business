@@ -167,7 +167,7 @@ export const RowEditModal: React.FC<RowEditModalProps> = ({
           loading={updateMutation.isPending}
           onClick={handleSubmit}
         >
-          Lưu & Validate lại
+          Lưu & kiểm tra lại
         </Button>,
       ]}
       destroyOnHidden

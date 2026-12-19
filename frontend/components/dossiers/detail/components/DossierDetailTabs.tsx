@@ -1,19 +1,19 @@
 "use client";
 
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { Card, Empty, Skeleton, Tabs, Tag, Typography, Button } from "antd";
-import { EditOutlined } from "@ant-design/icons";
-import Link from "next/link";
+import { Button, Card, Empty, Skeleton, Tabs, Tag, Typography } from "antd";
 import dayjs from "dayjs";
 import { useDossierUIStore } from "../stores/useDossierUIStore";
 import { DossierCostTable } from "./DossierCostTable";
 import { CostSummaryTable } from "./CostSummaryTable";
 import { DossierRevenueTable } from "./DossierRevenueTable";
+import { OperatorNotesCard } from "./OperatorNotesCard";
 import { useDossierFinancials } from "../hooks/useDossierFinancials";
 import DossierChangeRequests from "./DossierChangeRequests";
 import { useDossierChangeRequests } from "@/hooks/dossiers";
 import { useAuthStore } from "@/lib/stores/auth-store";
+import { money } from "../types";
 
 const { Text } = Typography;
 
@@ -59,7 +59,13 @@ export function DossierDetailTabs({
 }: DossierDetailTabsProps) {
   const activeTab = useDossierUIStore((s) => s.activeTab);
   const setActiveTab = useDossierUIStore((s) => s.setActiveTab);
-  const visitedTabs = useDossierUIStore((s) => s.visitedTabs) || { overview: true };
+  const storeVisitedTabs = useDossierUIStore((s) => s.visitedTabs);
+  const visitedTabs = useMemo(
+    () => storeVisitedTabs || { overview: true },
+    [storeVisitedTabs],
+  );
+  const [showCostProfitDetails, setShowCostProfitDetails] = useState(true);
+
   const isSales = useAuthStore((state) => state.isSales());
   const changeRequestsQuery = useDossierChangeRequests(dossierId);
   const openChangeRequestCount = (changeRequestsQuery.data?.data || []).filter(
@@ -99,26 +105,13 @@ export function DossierDetailTabs({
       </div>
     ) : null;
 
-  const tabBarExtraContent = (
-    <div className="flex items-center gap-2.5 pb-1 pr-1">
-      {classificationTags}
-      {dossierId && !isLocked && (
-        <Link href={`/dossiers/${dossierId}/edit-import`}>
-          <Button
-            size="small"
-            type="primary"
-            icon={<EditOutlined />}
-            className="skylux-primary-button text-xs font-semibold"
-          >
-            Sửa dự toán
-          </Button>
-        </Link>
-      )}
-    </div>
-  );
+  const tabBarExtraContent = classificationTags ? (
+    <div className="flex items-center gap-2.5 pb-1 pr-1">{classificationTags}</div>
+  ) : undefined;
 
-  // TICKET-55.1: Seam Consolidation - Nhận toàn bộ tính toán costSummaryRows từ hook tập trung useDossierFinancials
-  const { costSummaryRows } = useDossierFinancials(estimate);
+  // TICKET-55.1: Seam Consolidation - Nhận toàn bộ tính toán từ hook tập trung useDossierFinancials
+  const { cost, profit, margin, costSummaryRows } =
+    useDossierFinancials(estimate);
   const currency = estimate?.currency || dossier?.currency || "VND";
 
   // Sub-tab content memoization to eliminate duplicate table mounting and reduce CPU usage
@@ -127,46 +120,121 @@ export function DossierDetailTabs({
     if (estimateLoading) {
       return <Skeleton active paragraph={{ rows: 10 }} className="p-4" />;
     }
+    const opsAndLockCard = (
+      <div className="rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-muted)] p-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div>
+            <div className="text-[var(--color-text-muted)]">Điều hành phụ trách</div>
+            <div className="mt-0.5 font-semibold text-[var(--color-text)]">
+              {dossier?.operatorUser?.fullName || "Chưa phân công"}
+            </div>
+            {dossier?.operatorUser?.email && (
+              <div className="text-[11px] text-[var(--color-text-soft)]">
+                {dossier.operatorUser.email}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <div className="text-[var(--color-text-muted)]">Ngày khóa hồ sơ</div>
+            <div className="mt-0.5 font-semibold text-[var(--color-text)]">
+              {dossier?.lockedAt
+                ? dayjs(dossier.lockedAt).format("DD/MM/YYYY")
+                : "Chưa khóa"}
+            </div>
+            <div className="text-[11px] text-[var(--color-text-soft)]">
+              Dùng làm mốc thời gian khi lọc báo cáo
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+
     if (!estimate) {
       return (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description="Hồ sơ chưa có dữ liệu dự toán"
-        />
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-7">{opsAndLockCard}</div>
+            <div className="lg:col-span-5">
+              <OperatorNotesCard
+                estimate={estimate}
+                dossier={dossier}
+                className="h-full"
+              />
+            </div>
+          </div>
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description="Hồ sơ chưa có dữ liệu dự toán"
+          />
+        </div>
       );
     }
     return (
-      <div className="space-y-6">
-        <Card size="small" className="border border-slate-200 shadow-none">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <Text strong>Ngày khóa hồ sơ</Text>
-              <div className="mt-1 text-xs text-slate-500">
-                Dùng làm mốc thời gian khi lọc báo cáo.
+      <div className="space-y-5">
+        {/* Chi tiết điều hành, phân loại, khóa sổ & Chi phí/Lợi nhuận (chuyển từ phần đầu vào tab) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-7 space-y-4">
+            <Card
+              size="small"
+              className="border border-slate-200 shadow-none"
+              data-testid="dossier-cost-profit-summary-card"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                <div>
+                  <Text strong className="text-xs uppercase tracking-wide text-slate-700">
+                    Chi phí & Lợi nhuận dự toán
+                  </Text>
+                  <div className="text-[11px] text-slate-400">
+                    Số liệu quy đổi chưa VAT theo dòng dự toán
+                  </div>
+                </div>
+                <Button
+                  type="link"
+                  size="small"
+                  className="p-0 h-auto text-xs font-semibold text-emerald-700"
+                  onClick={() => setShowCostProfitDetails((prev) => !prev)}
+                >
+                  {showCostProfitDetails ? "Thu gọn" : "Mở rộng"}
+                </Button>
               </div>
-            </div>
 
-            <div className="flex items-center gap-3">
-              <Text>
-                {dossier?.lockedAt
-                  ? dayjs(dossier.lockedAt).format("DD/MM/YYYY")
-                  : "Chưa khóa"}
-              </Text>
-              {dossierId && !isLocked && (
-                <Link href={`/dossiers/${dossierId}/edit-import`}>
-                  <Button
-                    size="small"
-                    type="primary"
-                    icon={<EditOutlined />}
-                    className="skylux-primary-button text-xs font-semibold"
-                  >
-                    Sửa dự toán
-                  </Button>
-                </Link>
+              {showCostProfitDetails && (
+                <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                  <div>
+                    <div className="text-slate-500">Chi phí</div>
+                    <div className="mt-0.5 text-sm font-bold text-slate-900">
+                      {money(cost, currency)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">Lợi nhuận gộp</div>
+                    <div className="mt-0.5 text-sm font-bold text-emerald-700">
+                      {money(profit, currency)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">Tỷ suất lợi nhuận</div>
+                    <div className="mt-0.5 text-sm font-bold text-slate-900">
+                      {margin}%
+                    </div>
+                  </div>
+                </div>
               )}
-            </div>
+            </Card>
+
+            {opsAndLockCard}
           </div>
-        </Card>
+
+          <div className="lg:col-span-5">
+            <OperatorNotesCard
+              estimate={estimate}
+              dossier={dossier}
+              className="h-full"
+            />
+          </div>
+        </div>
+
         <DossierRevenueTable
           revenueLines={estimate?.revenueLines}
           dossier={dossier}
@@ -176,7 +244,18 @@ export function DossierDetailTabs({
         <CostSummaryTable rows={costSummaryRows} currency={currency} />
       </div>
     );
-  }, [activeTab, estimateLoading, estimate, dossier, costSummaryRows, currency, dossierId, isLocked]);
+  }, [
+    activeTab,
+    estimateLoading,
+    estimate,
+    dossier,
+    costSummaryRows,
+    currency,
+    cost,
+    profit,
+    margin,
+    showCostProfitDetails,
+  ]);
 
   const revenueContent = useMemo(() => {
     if (activeTab !== "revenue") return null;
@@ -193,23 +272,6 @@ export function DossierDetailTabs({
     }
     return (
       <div className="space-y-4">
-        {dossierId && !isLocked && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200/80 px-4 py-2.5">
-            <span className="text-xs text-slate-600 font-medium">
-              Xem chi tiết doanh thu tour. Bạn có thể sửa trực tiếp số lượng, đơn giá, VAT:
-            </span>
-            <Link href={`/dossiers/${dossierId}/edit-import`}>
-              <Button
-                size="small"
-                type="primary"
-                icon={<EditOutlined />}
-                className="skylux-primary-button text-xs font-semibold"
-              >
-                Sửa dự toán
-              </Button>
-            </Link>
-          </div>
-        )}
         <DossierRevenueTable
           revenueLines={estimate?.revenueLines}
           dossier={dossier}
@@ -217,7 +279,7 @@ export function DossierDetailTabs({
         />
       </div>
     );
-  }, [activeTab, estimateLoading, estimate, dossier, currency, dossierId, isLocked]);
+  }, [activeTab, estimateLoading, estimate, dossier, currency]);
 
   const costContent = useMemo(() => {
     if (activeTab !== "cost") return null;
@@ -234,56 +296,65 @@ export function DossierDetailTabs({
     }
     return (
       <div className="space-y-4">
-        {dossierId && !isLocked && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200/80 px-4 py-2.5">
-            <span className="text-xs text-slate-600 font-medium">
-              Xem chi tiết chi phí và nhà cung cấp. Bạn có thể sửa trực tiếp đơn giá, nhà cung cấp:
-            </span>
-            <Link href={`/dossiers/${dossierId}/edit-import`}>
-              <Button
-                size="small"
-                type="primary"
-                icon={<EditOutlined />}
-                className="skylux-primary-button text-xs font-semibold"
-              >
-                Sửa dự toán
-              </Button>
-            </Link>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl bg-slate-50 border border-slate-200/80 px-4 py-3 text-xs">
+          <div>
+            <span className="text-slate-500">Tổng chi phí (Chưa VAT): </span>
+            <strong className="text-slate-900">{money(cost, currency)}</strong>
           </div>
-        )}
+          <div>
+            <span className="text-slate-500">Lợi nhuận gộp: </span>
+            <strong className="text-emerald-700">{money(profit, currency)}</strong>
+          </div>
+          <div>
+            <span className="text-slate-500">Tỷ suất lợi nhuận: </span>
+            <strong className="text-slate-900">{margin}%</strong>
+          </div>
+        </div>
         <DossierCostTable costLines={estimate?.costLines} currency={currency} />
         <CostSummaryTable rows={costSummaryRows} currency={currency} />
       </div>
     );
-  }, [activeTab, estimateLoading, estimate, costSummaryRows, currency, dossierId, isLocked]);
+  }, [activeTab, estimateLoading, estimate, costSummaryRows, currency, cost, profit, margin]);
 
   const isDocumentsVisited = Boolean(visitedTabs.documents || activeTab === "documents");
-  const documentsContent = isDocumentsVisited ? (
-    <DossierDocumentsTab
-      dossierId={dossierId}
-      isLocked={isLocked}
-      isActive={activeTab === "documents"}
-    />
-  ) : null;
+  const documentsContent = useMemo(
+    () =>
+      isDocumentsVisited ? (
+        <DossierDocumentsTab
+          dossierId={dossierId}
+          isLocked={isLocked}
+          isActive={activeTab === "documents"}
+        />
+      ) : null,
+    [isDocumentsVisited, dossierId, isLocked, activeTab],
+  );
 
   const isDiscussionVisited = Boolean(visitedTabs.discussion || activeTab === "discussion");
-  const discussionContent = isDiscussionVisited ? (
-    <DossierComments
-      dossierId={dossierId}
-      isLocked={isLocked}
-      isActive={activeTab === "discussion"}
-    />
-  ) : null;
+  const discussionContent = useMemo(
+    () =>
+      isDiscussionVisited ? (
+        <DossierComments
+          dossierId={dossierId}
+          isLocked={isLocked}
+          isActive={activeTab === "discussion"}
+        />
+      ) : null,
+    [isDiscussionVisited, dossierId, isLocked, activeTab],
+  );
 
   const isPaymentsVisited = Boolean(visitedTabs.payments || activeTab === "payments");
-  const paymentsContent = isPaymentsVisited ? (
-    <DossierPaymentsTab
-      dossierId={dossierId}
-      isLocked={isLocked}
-      isActive={activeTab === "payments"}
-      currency={currency}
-    />
-  ) : null;
+  const paymentsContent = useMemo(
+    () =>
+      isPaymentsVisited ? (
+        <DossierPaymentsTab
+          dossierId={dossierId}
+          isLocked={isLocked}
+          isActive={activeTab === "payments"}
+          currency={currency}
+        />
+      ) : null,
+    [isPaymentsVisited, dossierId, isLocked, activeTab, currency],
+  );
 
   const tabItems = useMemo(
     () => [
@@ -344,6 +415,9 @@ export function DossierDetailTabs({
       documentsContent,
       discussionContent,
       paymentsContent,
+      openChangeRequestCount,
+      dossierId,
+      isLocked,
     ],
   );
 

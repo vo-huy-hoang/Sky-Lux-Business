@@ -11,6 +11,10 @@ import {
   DossierChangeRequestsResponse,
   RespondChangeRequestPayload,
 } from '@/types/dossier';
+import type {
+  DisplayCodeHistoryItem,
+  UpdateDisplayCodePayload,
+} from '@/lib/display-code';
 
 /**
  * Hook lấy danh sách hồ sơ phân trang và tìm kiếm
@@ -49,7 +53,11 @@ export function useUpdateDossierMetadata() {
       queryClient.invalidateQueries({ queryKey: queryKeys.dossiers.detail(data.id) });
       // Invalidate toàn bộ danh sách và dashboards
       queryClient.invalidateQueries({ queryKey: queryKeys.dossiers.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.customers.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.imports.all });
     },
   });
 }
@@ -65,7 +73,11 @@ export function useDeleteDossier() {
       dossiersService.deleteDossier(id, reason),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.dossiers.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.customers.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.imports.all });
       queryClient.removeQueries({ queryKey: queryKeys.dossiers.detail(variables.id) });
     },
   });
@@ -95,7 +107,11 @@ export function useRestoreDossier() {
     mutationFn: (id: string) => dossiersService.restoreDossier(id),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.dossiers.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.customers.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.imports.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.dossiers.detail(data.id) });
     },
   });
@@ -111,7 +127,11 @@ export function usePurgeDossier() {
     mutationFn: (id: string) => dossiersService.purgeDossier(id),
     onSuccess: (_, id) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.dossiers.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.customers.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.imports.all });
       queryClient.removeQueries({ queryKey: queryKeys.dossiers.detail(id) });
     },
   });
@@ -185,6 +205,51 @@ export function useRespondToDossierChangeRequest() {
       queryClient.invalidateQueries({
         queryKey: queryKeys.dossiers.detail(variables.dossierId),
       });
+    },
+  });
+}
+
+export function useDossierDisplayCodeHistory(
+  dossierId?: string,
+  options?: { enabled?: boolean },
+) {
+  return useQuery<DisplayCodeHistoryItem[]>({
+    queryKey: queryKeys.dossiers.displayCodeHistory(dossierId),
+    queryFn: ({ signal }) =>
+      dossiersService.getDossierDisplayCodeHistory(dossierId!, { signal }),
+    enabled: Boolean(dossierId) && (options?.enabled ?? true),
+  });
+}
+
+export function useUpdateDossierDisplayCode() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: UpdateDisplayCodePayload;
+    }) => dossiersService.updateDossierDisplayCode(id, payload),
+    onSuccess: (data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.dossiers.detail(variables.id),
+      });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.dossiers.displayCodeHistory(variables.id),
+      });
+      queryClient.invalidateQueries({ queryKey: queryKeys.dossiers.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.customers.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.imports.all });
+      if (data?.id) {
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.estimates.dossierList(data.id),
+        });
+      }
     },
   });
 }

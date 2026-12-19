@@ -8,6 +8,7 @@ import { DossierItem } from '@/types/dossier';
 import { OperatorSalesSummaryItem } from '@/types/dashboard';
 import { WidgetErrorBoundary } from '@/components/common/widget-error-boundary';
 import { formatCurrency } from '@/lib/financial-calculations';
+import { getDisplayCode } from '@/lib/display-code';
 import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
 import { formatDateTime } from '@/lib/formatters';
 
@@ -97,14 +98,14 @@ export function CeoDossiersTable({
   const dossierColumns = [
     {
       title: 'Mã hồ sơ',
-      dataIndex: 'code',
+      dataIndex: 'displayCode',
       width: 280,
-      render: (value: string, record: DossierItem) => (
+      render: (_: unknown, record: DossierItem) => (
         <Link
           className="font-semibold text-[var(--color-primary-700)] whitespace-nowrap hover:underline"
           href={`/dossiers/${record.id}`}
         >
-          {value}
+          {getDisplayCode(record)}
         </Link>
       ),
     },
@@ -114,9 +115,9 @@ export function CeoDossiersTable({
       render: (_: unknown, record: DossierItem) => (
         <span
           className="truncate block"
-          title={record.customer?.displayName || record.name}
+          title={record.customer?.displayName || 'Chưa liên kết khách hàng'}
         >
-          {record.customer?.displayName || record.name}
+          {record.customer?.displayName || 'Chưa liên kết khách hàng'}
         </span>
       ),
     },

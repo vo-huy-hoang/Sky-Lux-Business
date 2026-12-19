@@ -25,7 +25,11 @@ export async function validateDossierCustomerReference(params: {
     customerAccessPolicy,
     dossierRepository,
   } = params;
-  if (!customerId || !customerRepository || typeof customerRepository.findOne !== 'function') {
+  if (
+    !customerId ||
+    !customerRepository ||
+    typeof customerRepository.findOne !== 'function'
+  ) {
     return;
   }
 
@@ -54,7 +58,8 @@ export async function validateDossierUserReferences(params: {
   salesUserId?: string | null;
   operatorUserId?: string | null;
 }): Promise<void> {
-  const { organizationId, userRepository, salesUserId, operatorUserId } = params;
+  const { organizationId, userRepository, salesUserId, operatorUserId } =
+    params;
   if (!userRepository || typeof userRepository.find !== 'function') {
     return;
   }
@@ -69,7 +74,9 @@ export async function validateDossierUserReferences(params: {
     where: uniqueUserIds.map((id) => ({ id, organizationId })),
     select: { id: true, status: true },
   });
-  const byId = new Map((users || []).map((candidate) => [candidate.id, candidate]));
+  const byId = new Map(
+    (users || []).map((candidate) => [candidate.id, candidate]),
+  );
   for (const id of uniqueUserIds) {
     const candidate = byId.get(id);
     if (!candidate) {
@@ -77,7 +84,10 @@ export async function validateDossierUserReferences(params: {
         'Người phụ trách không tồn tại hoặc không thuộc tổ chức của bạn',
       );
     }
-    if (candidate.status !== undefined && candidate.status !== UserStatus.ACTIVE) {
+    if (
+      candidate.status !== undefined &&
+      candidate.status !== UserStatus.ACTIVE
+    ) {
       throw new BadRequestException(
         'Người phụ trách đã bị khóa hoặc chưa được kích hoạt',
       );
@@ -85,12 +95,17 @@ export async function validateDossierUserReferences(params: {
   }
 }
 
+export interface ValidatedDossierCatalogRefs {
+  businessLine: BusinessLine | null;
+  marketType: MarketType | null;
+}
+
 export async function validateDossierCatalogReferences(params: {
   businessLineId?: string | null;
   marketTypeId?: string | null;
   businessLineRepository?: Pick<Repository<BusinessLine>, 'findOne'>;
   marketTypeRepository?: Pick<Repository<MarketType>, 'findOne'>;
-}): Promise<void> {
+}): Promise<ValidatedDossierCatalogRefs> {
   const {
     businessLineId,
     marketTypeId,
@@ -98,12 +113,15 @@ export async function validateDossierCatalogReferences(params: {
     marketTypeRepository,
   } = params;
 
+  let businessLine: BusinessLine | null = null;
+  let marketType: MarketType | null = null;
+
   if (
     businessLineId &&
     businessLineRepository &&
     typeof businessLineRepository.findOne === 'function'
   ) {
-    const businessLine = await businessLineRepository.findOne({
+    businessLine = await businessLineRepository.findOne({
       where: { id: businessLineId, status: ACTIVE_CATALOG_STATUS },
     });
     if (!businessLine) {
@@ -118,13 +136,48 @@ export async function validateDossierCatalogReferences(params: {
     marketTypeRepository &&
     typeof marketTypeRepository.findOne === 'function'
   ) {
-    const marketType = await marketTypeRepository.findOne({
+    marketType = await marketTypeRepository.findOne({
       where: { id: marketTypeId, status: ACTIVE_CATALOG_STATUS },
     });
     if (!marketType) {
       throw new BadRequestException(
         'Thị trường (marketTypeId) không tồn tại hoặc đã ngừng hoạt động',
       );
+    }
+  }
+
+  return { businessLine, marketType };
+}
+
+export function applySyncedCatalogSnapshotNames(
+  target: {
+    businessLineName?: string | null;
+    marketTypeName?: string | null;
+  },
+  input: {
+    businessLineId?: string | null;
+    businessLineName?: string | null;
+    marketTypeId?: string | null;
+    marketTypeName?: string | null;
+  },
+  catalogRefs: ValidatedDossierCatalogRefs,
+): void {
+  if (
+    input.businessLineId !== undefined &&
+    input.businessLineName === undefined
+  ) {
+    if (catalogRefs.businessLine?.name) {
+      target.businessLineName = catalogRefs.businessLine.name;
+    } else if (input.businessLineId === null) {
+      target.businessLineName = null;
+    }
+  }
+
+  if (input.marketTypeId !== undefined && input.marketTypeName === undefined) {
+    if (catalogRefs.marketType?.name) {
+      target.marketTypeName = catalogRefs.marketType.name;
+    } else if (input.marketTypeId === null) {
+      target.marketTypeName = null;
     }
   }
 }
