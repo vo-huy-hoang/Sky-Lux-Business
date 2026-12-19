@@ -92,7 +92,7 @@ export default function DossierDetailView({
   });
 
   // Financial calculations (Memoized deep seam)
-  const { revenue, cost, profit, margin } = useDossierFinancials(estimate);
+  const { revenue } = useDossierFinancials(estimate);
   const meta = getDossierStatusMeta(
     dossier?.status || estimate?.status || EstimateStatus.DRAFT,
   );
@@ -140,9 +140,6 @@ export default function DossierDetailView({
         estimate={estimate}
         currentEstimate={currentEstimate}
         revenue={revenue}
-        cost={cost}
-        profit={profit}
-        margin={margin}
         meta={meta}
         isDrawer={isDrawer}
       />
@@ -158,7 +155,6 @@ export default function DossierDetailView({
 
       {/* 5. Thanh nút bấm thao tác cố định theo vai trò */}
       <DossierWorkflowActionBar
-        dossierId={dossierId}
         dossierStatus={dossierStatus}
         isDrawer={isDrawer}
         canOperate={canOperate}

@@ -29,8 +29,8 @@ export const EstimateCustomerContactCard: React.FC<
   const customerCode = getDisplayCode(customer);
 
   const livePhone =
-    typeof customer?.phone === 'string' && customer.phone.trim()
-      ? customer.phone.trim()
+    typeof customer?.phone === 'string' || typeof customer?.phone === 'number'
+      ? String(customer.phone).trim()
       : '';
   const liveEmail =
     typeof customer?.email === 'string' && customer.email.trim()
@@ -40,6 +40,7 @@ export const EstimateCustomerContactCard: React.FC<
   const snapshotEmail = estimate?.customerEmailSnapshot?.trim() || '';
   const hasContactSnapshot = Boolean(estimate?.contactSnapshotAt);
   const contactChangedSinceSnapshot =
+    Boolean(customer) &&
     hasContactSnapshot &&
     (livePhone.replace(/\D/g, '') !== snapshotPhone.replace(/\D/g, '') ||
       liveEmail.toLowerCase() !== snapshotEmail.toLowerCase());

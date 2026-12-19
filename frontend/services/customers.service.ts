@@ -60,8 +60,8 @@ export const customersService = {
   getCustomerDisplayCodeHistory: (
     id: string,
     options?: RequestOptions,
-  ): Promise<{ data: DisplayCodeHistoryItem[] }> => {
-    return http.get<{ data: DisplayCodeHistoryItem[] }>(
+  ): Promise<DisplayCodeHistoryItem[]> => {
+    return http.get<DisplayCodeHistoryItem[]>(
       `/customers/${id}/display-code-history`,
       { signal: options?.signal },
     );

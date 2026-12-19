@@ -71,7 +71,8 @@ export class DossiersController {
 
   @Get('archived')
   @ApiOperation({
-    summary: 'Lấy danh sách hồ sơ trong thùng rác / đã xóa mềm (API-DOSSIER-ARCHIVED)',
+    summary:
+      'Lấy danh sách hồ sơ trong thùng rác / đã xóa mềm (API-DOSSIER-ARCHIVED)',
   })
   @ApiResponse({
     status: 200,
@@ -123,7 +124,9 @@ export class DossiersController {
 
   @Patch(':id/display-code')
   @RequirePermissions('dossier.update')
-  @ApiOperation({ summary: 'Cập nhật mã hiển thị hồ sơ có kiểm soát & lịch sử' })
+  @ApiOperation({
+    summary: 'Cập nhật mã hiển thị hồ sơ có kiểm soát & lịch sử',
+  })
   @ApiParam({ name: 'id', description: 'Dossier UUID' })
   @ApiResponse({ status: 200, description: 'Cập nhật mã hiển thị thành công' })
   updateDisplayCode(
@@ -137,7 +140,10 @@ export class DossiersController {
   @Get(':id/display-code-history')
   @ApiOperation({ summary: 'Lấy lịch sử thay đổi mã hiển thị hồ sơ' })
   @ApiParam({ name: 'id', description: 'Dossier UUID' })
-  @ApiResponse({ status: 200, description: 'Lấy lịch sử mã hiển thị thành công' })
+  @ApiResponse({
+    status: 200,
+    description: 'Lấy lịch sử mã hiển thị thành công',
+  })
   getDisplayCodeHistory(
     @CurrentUser() user: CurrentUserPayload,
     @Param('id', ParseUUIDPipe) id: string,

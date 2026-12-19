@@ -15,7 +15,7 @@ export class UpdateDisplayCodeDto {
   })
   @IsString({ message: 'Mã hiển thị phải là một chuỗi ký tự' })
   @IsNotEmpty({ message: 'Mã hiển thị không được để trống' })
-  @MaxLength(50, { message: 'Mã hiển thị không được vượt quá 50 ký tự' })
+  @MaxLength(40, { message: 'Mã hiển thị không được vượt quá 40 ký tự' })
   displayCode: string;
 
   @ApiProperty({

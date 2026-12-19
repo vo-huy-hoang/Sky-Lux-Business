@@ -2,6 +2,13 @@ import '@testing-library/jest-dom';
 import React from 'react';
 import { screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { ImportConfirmedResult } from '@/app/(main)/imports/components/ImportConfirmedResult';
+import {
+  resolveMultiConfirmedDossiersViewModel,
+  resolveSingleConfirmedDossierViewModel,
+} from '@/app/(main)/imports/components/confirmed-result-view-model';
+import { ImportErrorSidebar } from '@/app/(main)/imports/components/ImportErrorSidebar';
+import { useImportWizardStore } from '@/lib/stores/import-wizard-store';
+import { DossierStatus } from '@/lib/dossier-status-metadata';
 import { ConfirmImportResponse, ImportSession } from '@/types/import';
 import {
   createFakeHttpTransport,
@@ -331,5 +338,212 @@ describe('Ticket 02: ImportConfirmedResult Actionable Success Hub', () => {
     expect(
       screen.queryByRole('button', { name: /Gửi điều hành duyệt/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it('syncs with live APPROVED dossier data from session and hides draft submit CTAs + pre-confirm sidebar notes', () => {
+    const confirmedSession: ImportSession = {
+      id: 'sess-approved-live',
+      organizationId: 'org-1',
+      fileName: 'tour.xlsx',
+      fileUrl: '',
+      fileSize: 1024,
+      status: 'CONFIRMED',
+      uploadedBy: 'user-1',
+      totalRows: 23,
+      processedRows: 23,
+      validRows: 23,
+      errorRows: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      createdDossiers: [
+        {
+          dossierId: 'dossier-approved-1',
+          code: 'IMP-ORIG',
+          displayCode: '229827-B-PRODUCTIONS-NEW',
+          status: 'APPROVED',
+          customerName: 'Nguyễn Quốc Vũ (Đã cập nhật)',
+          totalRevenue: 4266000,
+          totalCost: 4158000,
+          hasDuplicateWarning: true,
+        },
+      ],
+    };
+
+    const staleSnapshot: ConfirmImportResponse = {
+      message: 'Import hoàn tất',
+      importedRowsCount: 23,
+      createdDossiers: [
+        {
+          dossierId: 'dossier-approved-1',
+          code: 'IMP-ORIG',
+          displayCode: '229827-B-PRODUCTIONS',
+          customerName: 'Tên cũ',
+          totalRevenue: 4266000,
+          totalCost: 4158000,
+          hasDuplicateWarning: true,
+        },
+      ],
+    };
+
+    renderWithProviders(
+      <>
+        <ImportConfirmedResult
+          session={confirmedSession}
+          confirmedResult={staleSnapshot}
+          onResetSession={mockOnResetSession}
+        />
+        <ImportErrorSidebar
+          session={confirmedSession}
+          previewData={{
+            data: [
+              {
+                id: 'row-1',
+                sessionId: 'sess-approved-live',
+                sheetName: 'Sheet1',
+                rowNumber: 1,
+                rawData: {},
+                status: 'IMPORTED',
+                hasWarning: true,
+                warnings: [
+                  {
+                    type: 'DUPLICATE_ACTIVE_DOSSIER',
+                    message: 'Trùng hồ sơ',
+                  },
+                ],
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              },
+            ],
+            meta: { page: 1, pageSize: 10, total: 1, totalPages: 1 },
+          }}
+        />
+      </>,
+      { transport },
+    );
+
+    expect(
+      screen.getByText('Hồ sơ từ lần nhập này đã được phê duyệt'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Đã duyệt')).toBeInTheDocument();
+    expect(screen.getByText('229827-B-PRODUCTIONS-NEW')).toBeInTheDocument();
+    expect(
+      screen.getByText('Khách hàng: Nguyễn Quốc Vũ (Đã cập nhật)'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {
+        name: /Xem chi tiết Tour: 229827-B-PRODUCTIONS-NEW/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Vào xem & gửi duyệt Tour ngay/i),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Vui lòng kiểm tra kỹ trước khi xác nhận nhập/i),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Ghi nhận trùng thông tin tại thời điểm kiểm tra trước khi xác nhận nhập/i),
+    ).toBeInTheDocument();
+  });
+
+  it('handles EDITING & SUPERSEDED in pure ViewModel, updates multi-tour title dynamically, replaces pre-confirm contact wording in confirmed sidebar, and clears confirmedResult on session switch', () => {
+    const editingVm = resolveSingleConfirmedDossierViewModel(
+      {
+        dossierId: 'dos-editing',
+        code: 'HS-EDIT',
+        displayCode: 'TOUR-EDIT-01',
+        status: DossierStatus.EDITING,
+      },
+      {},
+    );
+    expect(editingVm.heroTitle).toBe('Hồ sơ đang được chỉnh sửa trước khi gửi duyệt');
+    expect(editingVm.primaryCtaLabel).toBe('Mở chỉnh sửa & gửi duyệt Tour: TOUR-EDIT-01');
+
+    const supersededVm = resolveSingleConfirmedDossierViewModel(
+      {
+        dossierId: 'dos-sup',
+        code: 'HS-SUP',
+        status: DossierStatus.SUPERSEDED,
+      },
+      {},
+    );
+    expect(supersededVm.heroTitle).toBe('Hồ sơ từ lần nhập này đã được thay thế');
+
+    const multiVm = resolveMultiConfirmedDossiersViewModel(
+      [
+        { dossierId: 'd-1', code: 'C-1', status: DossierStatus.APPROVED },
+        { dossierId: 'd-2', code: 'C-2', status: DossierStatus.COMPLETED },
+      ],
+      10,
+      {},
+    );
+    expect(multiVm.title).toBe('Các hồ sơ từ lần nhập này đã được phê duyệt (2 tour)');
+
+    const store = useImportWizardStore.getState();
+    store.resetSession();
+    store.setCurrentSessionId('sess-old');
+    store.setConfirmedResult({
+      message: 'ok',
+      importedRowsCount: 1,
+      createdDossiers: [{ dossierId: 'd-old', code: 'OLD' }],
+    });
+    expect(useImportWizardStore.getState().confirmedResult).not.toBeNull();
+    store.setCurrentSessionId('sess-new');
+    expect(useImportWizardStore.getState().confirmedResult).toBeNull();
+
+    renderWithProviders(
+      <ImportErrorSidebar
+        session={{
+          id: 'sess-confirmed-contact',
+          organizationId: 'org-1',
+          fileName: 'tour.xlsx',
+          fileUrl: '',
+          fileSize: 1024,
+          status: 'CONFIRMED',
+          uploadedBy: 'user-1',
+          totalRows: 1,
+          processedRows: 1,
+          validRows: 1,
+          errorRows: 0,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        }}
+        previewData={{
+          data: [
+            {
+              id: 'row-c-1',
+              sessionId: 'sess-confirmed-contact',
+              sheetName: 'DỰ TOÁN',
+              rowNumber: 1,
+              rawData: { __importFormat: 'SKYLUX_CUSTOMER_BUDGET' },
+              normalizedData: {
+                importFormat: 'SKYLUX_CUSTOMER_BUDGET',
+                customerName: 'Anh Min',
+                email: 'invoice@satguru.com',
+                phone: '',
+                warnings: [
+                  {
+                    type: 'MISSING_CUSTOMER_CONTACT',
+                    missingFields: ['phone'],
+                    message:
+                      'Khách hàng chưa có số điện thoại. Bạn vẫn có thể tiếp tục hoặc bổ sung trước khi xác nhận import.',
+                  },
+                ],
+              },
+              status: 'IMPORTED',
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            },
+          ],
+          meta: { page: 1, pageSize: 10, total: 1, totalPages: 1 },
+        }}
+      />,
+      { transport },
+    );
+
+    expect(screen.getByText('Thiếu thông tin liên hệ khách hàng')).toBeInTheDocument();
+    expect(screen.queryByText(/trước khi xác nhận import/i)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Bạn có thể cập nhật trực tiếp trong hồ sơ khách hàng/i),
+    ).toBeInTheDocument();
   });
 });

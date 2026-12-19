@@ -15,6 +15,7 @@ import {
   UserContextForDelete,
 } from '@/lib/dossier-delete-policy';
 import { DossierItem } from '@/types/dossier';
+import { getDisplayCode } from '@/lib/display-code';
 
 export interface DossierActiveRowActionsProps {
   record: DossierItem;
@@ -63,7 +64,7 @@ export const DossierActiveRowActions: React.FC<
               loading={isDeleting}
               onClick={() => onOpenDangerModal(record)}
               className="text-rose-600 hover:text-rose-700 hover:border-rose-400"
-              aria-label={`Xóa hồ sơ ${record.code}`}
+              aria-label={`Xóa hồ sơ ${getDisplayCode(record)}`}
             />
           </Tooltip>
         ) : (
@@ -81,7 +82,7 @@ export const DossierActiveRowActions: React.FC<
                 icon={<DeleteOutlined />}
                 loading={isDeleting}
                 className="text-rose-600 hover:text-rose-700 hover:border-rose-400"
-                aria-label={`Xóa hồ sơ ${record.code}`}
+                aria-label={`Xóa hồ sơ ${getDisplayCode(record)}`}
               />
             </Tooltip>
           </Popconfirm>
@@ -93,7 +94,7 @@ export const DossierActiveRowActions: React.FC<
             icon={<DeleteOutlined />}
             disabled
             className="opacity-50"
-            aria-label={`Xóa hồ sơ ${record.code} (vô hiệu)`}
+            aria-label={`Xóa hồ sơ ${getDisplayCode(record)} (vô hiệu)`}
           />
         </Tooltip>
       )}
@@ -154,7 +155,7 @@ export const DossierArchivedRowActions: React.FC<
           description={
             <div className="max-w-[280px]">
               Bạn có chắc chắn muốn khôi phục hồ sơ{' '}
-              <strong className="text-emerald-700">[{record.code}]</strong> về
+              <strong className="text-emerald-700">[{getDisplayCode(record)}]</strong> về
               danh sách hoạt động?
             </div>
           }

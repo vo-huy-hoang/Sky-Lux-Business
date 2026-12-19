@@ -18,6 +18,17 @@ export interface CustomerIdentityMatcher {
   }): CustomerIdentityLike | undefined;
 }
 
+export type CustomerContactMissingField = 'customerName' | 'phone' | 'email';
+
+export const CUSTOMER_CONTACT_FIELD_LABELS: Record<
+  CustomerContactMissingField,
+  string
+> = {
+  customerName: 'tên khách hàng',
+  phone: 'số điện thoại',
+  email: 'email',
+};
+
 export interface CustomerContactError {
   code: 'INVALID_CUSTOMER_PHONE' | 'INVALID_CUSTOMER_EMAIL';
   message: string;
@@ -27,6 +38,7 @@ export type CustomerContactWarning =
   | {
       type: 'MISSING_CUSTOMER_CONTACT';
       message: string;
+      missingFields?: CustomerContactMissingField[];
     }
   | {
       type: 'CUSTOMER_IDENTITY_CONFLICT';
@@ -91,11 +103,10 @@ function normalizeVietnameseCountryCode(digits: string): string | null {
 
 function isGroupedCurrencyThousands(textValue: string): boolean {
   return (
-    /^\d{1,3}(?:,\d{3})+$/.test(textValue) && textValue.endsWith(',000')
-  ) || (
-    /^\d{1,3}(?:\.\d{3})+$/.test(textValue) &&
-    !textValue.startsWith('0') &&
-    textValue.endsWith('.000')
+    (/^\d{1,3}(?:,\d{3})+$/.test(textValue) && textValue.endsWith(',000')) ||
+    (/^\d{1,3}(?:\.\d{3})+$/.test(textValue) &&
+      !textValue.startsWith('0') &&
+      textValue.endsWith('.000'))
   );
 }
 
@@ -171,7 +182,11 @@ export function extractPhoneFromExcelCell(
   if (rawValue === undefined || rawValue === null) return '';
 
   if (typeof rawValue === 'number') {
-    if (!Number.isFinite(rawValue) || !Number.isInteger(rawValue) || rawValue <= 0) {
+    if (
+      !Number.isFinite(rawValue) ||
+      !Number.isInteger(rawValue) ||
+      rawValue <= 0
+    ) {
       return '';
     }
     const digits = String(rawValue);
@@ -198,7 +213,9 @@ export function extractPhoneFromExcelCell(
     return '';
   }
 
-  const withoutPrefix = rawText.replace(EXCEL_PHONE_PREFIX_LABEL_REGEX, '').trim();
+  const withoutPrefix = rawText
+    .replace(EXCEL_PHONE_PREFIX_LABEL_REGEX, '')
+    .trim();
   if (!withoutPrefix || isGroupedCurrencyThousands(withoutPrefix)) {
     return '';
   }
@@ -263,7 +280,10 @@ export function evaluateIdentityConflict(params: {
   phone?: string | null;
   email?: string | null;
   customerName?: string | null;
-}): Extract<CustomerContactWarning, { type: 'CUSTOMER_IDENTITY_CONFLICT' }> | null {
+}): Extract<
+  CustomerContactWarning,
+  { type: 'CUSTOMER_IDENTITY_CONFLICT' }
+> | null {
   const normPhone = normalizeCustomerPhone(params.phone);
   const normEmail = normalizeCustomerEmail(params.email);
   if (!normPhone && !normEmail) return null;
@@ -407,13 +427,27 @@ export function evaluateCustomerContact(params: {
   const resolvedEmail = hasEmailError ? rawEmail : normalizedEmail;
   const warnings: CustomerContactWarning[] = [];
 
-  if (!rawPhone && !rawEmail) {
+  const missingFields: CustomerContactMissingField[] = [];
+  if (!rawCustomerName) missingFields.push('customerName');
+  if (!rawPhone) missingFields.push('phone');
+  if (!rawEmail) missingFields.push('email');
+
+  if (missingFields.length > 0) {
+    const missingLabels = missingFields.map(
+      (field) => CUSTOMER_CONTACT_FIELD_LABELS[field],
+    );
     warnings.push({
       type: 'MISSING_CUSTOMER_CONTACT',
-      message:
-        'Khách hàng chưa có số điện thoại và email. Bạn vẫn có thể tiếp tục hoặc bổ sung trước khi xác nhận import.',
+      missingFields,
+      message: `Khách hàng chưa có ${missingLabels.join(', ')}. Bạn vẫn có thể tiếp tục hoặc bổ sung trước khi xác nhận import.`,
     });
-  } else if (errors.length === 0 && params.identityIndex) {
+  }
+
+  if (
+    errors.length === 0 &&
+    params.identityIndex &&
+    (normalizedPhone || normalizedEmail)
+  ) {
     const conflict = evaluateIdentityConflict({
       phoneMatches: params.identityIndex.getPhoneMatches(normalizedPhone),
       emailMatches: params.identityIndex.getEmailMatches(normalizedEmail),

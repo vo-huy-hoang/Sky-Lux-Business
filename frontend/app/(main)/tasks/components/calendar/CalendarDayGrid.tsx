@@ -4,6 +4,7 @@ import React, { useMemo } from 'react';
 import { Empty } from 'antd';
 import dayjs, { Dayjs } from 'dayjs';
 import { DossierItem } from '@/types/dossier';
+import { getDisplayCode } from '@/lib/display-code';
 import { resolveSegment } from './calendar-types';
 import {
   getDossierCustomerDisplayName,
@@ -74,7 +75,7 @@ export default function CalendarDayGrid({
                     {seg.label}
                   </span>
                   <span className="text-xs text-slate-500 font-mono">
-                    {d.code}
+                    {getDisplayCode(d)}
                   </span>
                 </div>
                 <h4

@@ -43,6 +43,7 @@ import {
   useUpdateCustomerDisplayCode,
 } from '@/hooks/use-customers';
 import { useAuthStore } from '@/lib/stores/auth-store';
+import { canManageCustomers } from '@/lib/authorization-policy';
 import { getDisplayCode } from '@/lib/display-code';
 import { CustomerEditModal } from '@/components/customers/CustomerEditModal';
 import { DisplayCodeEditModal } from '@/components/common/DisplayCodeEditModal';
@@ -135,12 +136,8 @@ export default function CustomerDetailPage() {
   const [editCustomerModalOpen, setEditCustomerModalOpen] = useState(false);
   const [displayCodeModalOpen, setDisplayCodeModalOpen] = useState(false);
 
-  const hasPermission = useAuthStore((state) => state.hasPermission);
-  const isExecutiveAdmin = useAuthStore((state) => state.isExecutiveAdmin());
-  const canManageCustomer =
-    isExecutiveAdmin ||
-    hasPermission('customer.manage') ||
-    hasPermission('customer.manage.all');
+  const currentUser = useAuthStore((state) => state.user);
+  const canManageCustomer = canManageCustomers(currentUser);
 
   // 1. Fetch Customer Detail
   const {
@@ -531,23 +528,22 @@ export default function CustomerDetailPage() {
                 </span>
                 {customer.displayCode &&
                   customer.code &&
-                  customer.displayCode !== customer.code && (
+                  customer.displayCode.trim().toUpperCase() !==
+                    customer.code.trim().toUpperCase() && (
                     <Tooltip title={`Mã hệ thống gốc: ${customer.code}`}>
                       <Tag className="m-0 text-[10px] font-mono">
                         Gốc: {customer.code}
                       </Tag>
                     </Tooltip>
                   )}
-                {canManageCustomer && (
-                  <Button
-                    size="small"
-                    icon={<EditOutlined />}
-                    className="border-emerald-600/60 text-emerald-800 hover:text-emerald-900 font-semibold"
-                    onClick={() => setDisplayCodeModalOpen(true)}
-                  >
-                    Đổi mã
-                  </Button>
-                )}
+                <Button
+                  size="small"
+                  icon={<EditOutlined />}
+                  className="border-[var(--color-primary-700)] text-[var(--color-primary-900)] hover:text-[var(--color-primary-950)] font-semibold"
+                  onClick={() => setDisplayCodeModalOpen(true)}
+                >
+                  {canManageCustomer ? 'Đổi mã' : 'Lịch sử mã'}
+                </Button>
               </span>
             </div>
 
@@ -670,7 +666,7 @@ export default function CustomerDetailPage() {
               </div>
               <div className="text-[11px] text-slate-500 font-normal mt-1 truncate">
                 {latestDossier
-                  ? `${latestDossier.code} - ${getDossierStatusMeta(latestDossier.status).label || latestDossier.status}`
+                  ? `${getDisplayCode(latestDossier)} - ${getDossierStatusMeta(latestDossier.status).label || latestDossier.status}`
                   : 'Chưa có hồ sơ'}
               </div>
             </div>
@@ -959,7 +955,7 @@ export default function CustomerDetailPage() {
           entityStatus={customer.status}
           canEdit={canManageCustomer}
           isSubmitting={updateDisplayCodeMutation.isPending}
-          history={displayCodeHistoryQuery.data?.data || []}
+          history={displayCodeHistoryQuery.data || []}
           isLoadingHistory={displayCodeHistoryQuery.isLoading}
           onClose={() => setDisplayCodeModalOpen(false)}
           onSubmit={async (values) => {

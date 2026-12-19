@@ -222,6 +222,42 @@ export function canManageCustomers(subject?: AuthorizationSubject | null): boole
 }
 
 /**
+ * Khả năng chỉnh sửa mã hiển thị của hồ sơ tour.
+ * Đồng bộ 1:1 với `@RequirePermissions('dossier.update')` và `DossierAccessPolicyService.assertCanMutate`.
+ */
+export function canEditDossierDisplayCode(
+  subject: (AuthorizationSubject & { id?: string | null; departmentId?: string | null }) | null | undefined,
+  dossier?: {
+    id?: string;
+    status?: string;
+    salesUserId?: string;
+    operatorUserId?: string;
+    createdBy?: string;
+    salesUser?: { id?: string; fullName?: string; email?: string; departmentId?: string | null } | null;
+  } | null,
+  isLocked = dossier?.status === 'LOCKED',
+): boolean {
+  if (!subject || !dossier?.id || isLocked) return false;
+  if (isExecutiveAdmin(subject)) return true;
+  if (!hasPermission(subject.permissions, 'dossier.update')) return false;
+
+  if (
+    hasExactRole(subject, ['DIRECTOR', 'ADMIN']) ||
+    hasPermission(subject.permissions, 'dossier.manage.all')
+  ) {
+    return true;
+  }
+
+  const isOwner = Boolean(
+    subject.id &&
+      [dossier.salesUserId, dossier.operatorUserId, dossier.createdBy]
+        .filter(Boolean)
+        .includes(subject.id),
+  );
+  return isOwner || isOperator(subject);
+}
+
+/**
  * Khả năng xem thông tin khách hàng.
  */
 export function canViewCustomers(subject?: AuthorizationSubject | null): boolean {

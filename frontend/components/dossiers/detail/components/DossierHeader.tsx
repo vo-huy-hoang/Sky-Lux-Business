@@ -21,7 +21,10 @@ import { DossierDangerDeleteModal } from "@/components/dossiers/DossierDangerDel
 import { DisplayCodeEditModal } from "@/components/common/DisplayCodeEditModal";
 import { DossierItem } from "@/types/dossier";
 import { getDossierDeleteEligibility } from "@/lib/dossier-delete-policy";
-import { matchesActorFlagOrRole } from "@/lib/authorization-policy";
+import {
+  canEditDossierDisplayCode,
+  matchesActorFlagOrRole,
+} from "@/lib/authorization-policy";
 import { getDisplayCode } from "@/lib/display-code";
 
 export interface DossierHeaderProps {
@@ -65,15 +68,10 @@ export function DossierHeader({
       dossier.displayCode.trim().toUpperCase() !==
         dossier.code.trim().toUpperCase(),
   );
-  const canEditDisplayCode = Boolean(
-    dossier?.id &&
-      !isLocked &&
-      (isCeoAdmin ||
-        isOperator ||
-        !currentUser?.permissions?.length ||
-        hasPermission("dossier.update") ||
-        hasPermission("dossier.manage.own") ||
-        hasPermission("dossier.manage.all")),
+  const canEditDisplayCode = canEditDossierDisplayCode(
+    currentUser,
+    dossier,
+    isLocked,
   );
 
   const handleDisplayCodeSubmit = async (values: {
@@ -118,12 +116,42 @@ export function DossierHeader({
     hasPayments,
   });
 
+  const displayCodeButton = dossier?.id ? (
+    <Button
+      size="small"
+      icon={<EditOutlined />}
+      className="border-[var(--color-primary-700)] text-[var(--color-primary-900)] hover:text-[var(--color-primary-950)] font-semibold"
+      onClick={() => setDisplayCodeModalOpen(true)}
+    >
+      {canEditDisplayCode ? "Đổi mã" : "Lịch sử mã"}
+    </Button>
+  ) : null;
+
+  const displayCodeModal =
+    displayCodeModalOpen && dossier?.id ? (
+      <DisplayCodeEditModal
+        open={displayCodeModalOpen}
+        entityType="DOSSIER"
+        entityId={dossier.id}
+        systemCode={dossier.code}
+        currentDisplayCode={displayCode}
+        entityStatus={dossier.status}
+        canEdit={canEditDisplayCode}
+        isLocked={isLocked}
+        isSubmitting={updateDisplayCodeMutation.isPending}
+        history={displayCodeHistoryQuery.data || []}
+        isLoadingHistory={displayCodeHistoryQuery.isLoading}
+        onClose={() => setDisplayCodeModalOpen(false)}
+        onSubmit={handleDisplayCodeSubmit}
+      />
+    ) : null;
+
   const handleDelete = async (reason?: string) => {
     if (!dossier?.id) return;
     try {
       setIsDeleting(true);
       await deleteDossierMutation.mutateAsync({ id: dossier.id, reason });
-      message.success(`Đã xóa hồ sơ ${dossier.code || ""} thành công`);
+      message.success(`Đã xóa hồ sơ ${displayCode || dossier.code || ""} thành công`);
       setDangerModalOpen(false);
       if (onDeleted) {
         onDeleted();
@@ -149,6 +177,7 @@ export function DossierHeader({
             {dossier?.name || "Chi tiết hồ sơ tour"}
           </h3>
           {dossier && <Tag color="blue">{displayCode}</Tag>}
+          {displayCodeButton}
         </div>
 
         {dossier?.id && (
@@ -169,7 +198,7 @@ export function DossierHeader({
                     icon={<DeleteOutlined />}
                     loading={isDeleting}
                     onClick={() => setDangerModalOpen(true)}
-                    aria-label={`Xóa hồ sơ ${dossier.code || ""}`}
+                    aria-label={`Xóa hồ sơ ${displayCode || ""}`}
                   >
                     Xóa
                   </Button>
@@ -188,7 +217,7 @@ export function DossierHeader({
                     danger
                     icon={<DeleteOutlined />}
                     loading={isDeleting}
-                    aria-label={`Xóa hồ sơ ${dossier.code || ""}`}
+                    aria-label={`Xóa hồ sơ ${displayCode || ""}`}
                   >
                     Xóa
                   </Button>
@@ -202,7 +231,7 @@ export function DossierHeader({
                   icon={<DeleteOutlined />}
                   disabled
                   className="opacity-50"
-                  aria-label={`Xóa hồ sơ ${dossier.code || ""} (vô hiệu)`}
+                  aria-label={`Xóa hồ sơ ${displayCode || ""} (vô hiệu)`}
                 >
                   Xóa
                 </Button>
@@ -219,23 +248,7 @@ export function DossierHeader({
           isLoading={isDeleting}
         />
 
-        {displayCodeModalOpen && dossier?.id && (
-          <DisplayCodeEditModal
-            open={displayCodeModalOpen}
-            entityType="DOSSIER"
-            entityId={dossier.id}
-            systemCode={dossier.code}
-            currentDisplayCode={displayCode}
-            entityStatus={dossier.status}
-            canEdit={canEditDisplayCode}
-            isLocked={isLocked}
-            isSubmitting={updateDisplayCodeMutation.isPending}
-            history={displayCodeHistoryQuery.data?.data || []}
-            isLoadingHistory={displayCodeHistoryQuery.isLoading}
-            onClose={() => setDisplayCodeModalOpen(false)}
-            onSubmit={handleDisplayCodeSubmit}
-          />
-        )}
+        {displayCodeModal}
       </div>
     );
   }
@@ -271,16 +284,7 @@ export function DossierHeader({
               <Tag className="m-0 font-mono text-xs">Mã gốc: {dossier?.code}</Tag>
             </Tooltip>
           )}
-          {dossier?.id && (
-            <Button
-              size="small"
-              icon={<EditOutlined />}
-              className="border-emerald-600/60 text-emerald-800 hover:text-emerald-900 font-semibold"
-              onClick={() => setDisplayCodeModalOpen(true)}
-            >
-              {canEditDisplayCode ? "Đổi mã" : "Lịch sử mã"}
-            </Button>
-          )}
+          {displayCodeButton}
         </div>
       </div>
       <Space wrap>
@@ -323,7 +327,7 @@ export function DossierHeader({
                   loading={isDeleting}
                   onClick={() => setDangerModalOpen(true)}
                   className="text-rose-600 hover:text-rose-700 hover:border-rose-400 font-semibold"
-                  aria-label={`Xóa hồ sơ ${dossier.code || ""}`}
+                  aria-label={`Xóa hồ sơ ${displayCode || ""}`}
                 >
                   Xóa hồ sơ
                 </Button>
@@ -343,7 +347,7 @@ export function DossierHeader({
                     icon={<DeleteOutlined />}
                     loading={isDeleting}
                     className="text-rose-600 hover:text-rose-700 hover:border-rose-400 font-semibold"
-                    aria-label={`Xóa hồ sơ ${dossier.code || ""}`}
+                    aria-label={`Xóa hồ sơ ${displayCode || ""}`}
                   >
                     Xóa hồ sơ
                   </Button>
@@ -357,7 +361,7 @@ export function DossierHeader({
                 icon={<DeleteOutlined />}
                 disabled
                 className="opacity-50 font-semibold"
-                aria-label={`Xóa hồ sơ ${dossier.code || ""} (vô hiệu)`}
+                aria-label={`Xóa hồ sơ ${displayCode || ""} (vô hiệu)`}
               >
                 Xóa hồ sơ
               </Button>
@@ -374,23 +378,7 @@ export function DossierHeader({
         isLoading={isDeleting}
       />
 
-      {displayCodeModalOpen && dossier?.id && (
-        <DisplayCodeEditModal
-          open={displayCodeModalOpen}
-          entityType="DOSSIER"
-          entityId={dossier.id}
-          systemCode={dossier.code}
-          currentDisplayCode={displayCode}
-          entityStatus={dossier.status}
-          canEdit={canEditDisplayCode}
-          isLocked={isLocked}
-          isSubmitting={updateDisplayCodeMutation.isPending}
-          history={displayCodeHistoryQuery.data?.data || []}
-          isLoadingHistory={displayCodeHistoryQuery.isLoading}
-          onClose={() => setDisplayCodeModalOpen(false)}
-          onSubmit={handleDisplayCodeSubmit}
-        />
-      )}
+      {displayCodeModal}
     </div>
   );
 }

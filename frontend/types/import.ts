@@ -39,9 +39,12 @@ export interface ImportSession {
   validRows: number;
   errorRows: number;
   summary?: Record<string, any>;
+  createdDossiers?: CreatedDossierMetadata[];
   createdAt: string;
   updatedAt: string;
 }
+
+export type CustomerContactMissingField = 'customerName' | 'phone' | 'email';
 
 export type ImportRowWarningType =
   | 'DUPLICATE_ACTIVE_DOSSIER'
@@ -57,6 +60,7 @@ export interface ImportRowWarning {
   existingDossierCode?: string;
   matchedField?: 'phone' | 'email' | 'both';
   conflictingCustomerNames?: string[];
+  missingFields?: CustomerContactMissingField[];
   message: string;
 }
 
@@ -104,9 +108,27 @@ export interface UpdateImportRowInput {
   rawData: Record<string, any>;
 }
 
+export type CreatedDossierStatus =
+  | 'DRAFT'
+  | 'SUBMITTED'
+  | 'IN_REVIEW'
+  | 'NEED_CHANGES'
+  | 'RESUBMITTED'
+  | 'EDITING'
+  | 'APPROVED'
+  | 'COMPLETED'
+  | 'LOCKED'
+  | 'CANCELLED'
+  | 'REJECTED'
+  | 'SUPERSEDED'
+  | 'DELETED'
+  | (string & {});
+
 export interface CreatedDossierMetadata {
   dossierId: string;
   code: string;
+  displayCode?: string;
+  status?: CreatedDossierStatus;
   customerName?: string;
   totalRevenue?: number;
   totalCost?: number;

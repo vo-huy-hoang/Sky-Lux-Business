@@ -24,7 +24,7 @@ import {
 export interface DisplayCodeEditModalProps {
   open: boolean;
   entityType: 'DOSSIER' | 'CUSTOMER';
-  entityId: string;
+  entityId?: string;
   systemCode?: string;
   currentDisplayCode?: string;
   entityStatus?: string;
@@ -163,9 +163,23 @@ export const DisplayCodeEditModal: React.FC<DisplayCodeEditModalProps> = ({
               name="reason"
               label="Lý do thay đổi (bắt buộc cho kiểm toán & kế toán)"
               rules={[
-                { required: true, message: 'Vui lòng nhập lý do thay đổi mã' },
-                { min: 3, message: 'Lý do thay đổi tối thiểu 3 ký tự' },
-                { max: 500, message: 'Lý do thay đổi tối đa 500 ký tự' },
+                {
+                  required: true,
+                  whitespace: true,
+                  message: 'Vui lòng nhập lý do thay đổi mã',
+                },
+                {
+                  validator: async (_, val) => {
+                    const trimmed = String(val ?? '').trim();
+                    if (!trimmed) return;
+                    if (trimmed.length < 3) {
+                      throw new Error('Lý do thay đổi tối thiểu 3 ký tự');
+                    }
+                    if (trimmed.length > 500) {
+                      throw new Error('Lý do thay đổi tối đa 500 ký tự');
+                    }
+                  },
+                },
               ]}
             >
               <Input.TextArea
@@ -195,9 +209,10 @@ export const DisplayCodeEditModal: React.FC<DisplayCodeEditModalProps> = ({
             <div className="max-h-48 overflow-y-auto pr-1">
               <Timeline
                 items={history.map((item) => ({
+                  key: item.id,
                   color: 'green',
                   content: (
-                    <div key={item.id} className="text-xs space-y-0.5">
+                    <div className="text-xs space-y-0.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-mono font-semibold text-slate-800">
                           {item.oldDisplayCode || '-'} → {item.newDisplayCode}

@@ -9,6 +9,7 @@ import { documentsService } from '@/services/documents.service';
 import { queryKeys } from '@/lib/query-keys';
 import { DossierScheduleInlineEditor } from '@/components/dossiers/detail/components/DossierScheduleInlineEditor';
 import { formatScheduleDateDisplay } from '@/lib/schedule-date-utils';
+import { getDisplayCode } from '@/lib/display-code';
 
 interface EstimateFileMetadataCardProps {
   dossier: any;
@@ -57,11 +58,11 @@ export const EstimateFileMetadataCard: React.FC<EstimateFileMetadataCardProps> =
     if (matchedDocument) {
       return (
         matchedDocument.originalName ||
-        `${dossier?.code || 'Tour'}_Estimate.xlsx`
+        `${getDisplayCode(dossier) || 'Tour'}_Estimate.xlsx`
       );
     }
     return 'Dự toán tạo trực tiếp trên hệ thống';
-  }, [matchedDocument, dossier?.code]);
+  }, [matchedDocument, dossier]);
 
   const fileSizeLabel = useMemo(() => {
     if (matchedDocument?.fileSize) {

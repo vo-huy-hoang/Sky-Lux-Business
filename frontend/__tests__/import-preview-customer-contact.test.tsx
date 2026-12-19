@@ -41,7 +41,9 @@ jest.mock('@/services/imports.service', () => ({
 }));
 
 import { ImportPreviewTable } from '@/app/(main)/imports/components/ImportPreviewTable';
+import { ImportErrorSidebar } from '@/app/(main)/imports/components/ImportErrorSidebar';
 import { RowEditModal } from '@/app/(main)/imports/components/RowEditModal';
+import { analyzeImportHeaderWarnings } from '@/app/(main)/imports/hooks/useImportValidation';
 import { ImportSession, PaginatedImportRowsResponse } from '@/types/import';
 
 describe('Ticket 02: Import Preview Customer Contact & Warnings UX', () => {
@@ -293,5 +295,205 @@ describe('Ticket 02: Import Preview Customer Contact & Warnings UX', () => {
         }),
       );
     });
+  });
+
+  it('surfaces MISSING_CUSTOMER_CONTACT alert, banner hint, and sidebar warning when only Số điện thoại is missing', () => {
+    const onEditMetadata = jest.fn();
+    const previewData: PaginatedImportRowsResponse = {
+      data: [
+        {
+          id: 'row-phone-only',
+          sessionId: baseSession.id,
+          sheetName: 'DỰ TOÁN',
+          rowNumber: 5,
+          status: 'VALID',
+          rawData: {
+            'Tên hồ sơ': 'SATGURU',
+            'Tên khách hàng': 'Anh Min',
+            Email: 'invoice.vn@satgurutravel.com',
+            'Số điện thoại': '',
+            __importFormat: 'SKYLUX_CUSTOMER_BUDGET',
+            __revenueLines: [],
+            __costLines: [],
+          },
+          normalizedData: {
+            importFormat: 'SKYLUX_CUSTOMER_BUDGET',
+            name: 'SATGURU',
+            customerName: 'Anh Min',
+            email: 'invoice.vn@satgurutravel.com',
+            phone: null,
+            businessLineName: 'XE',
+            marketTypeName: 'DOMESTIC',
+            revenueLines: [
+              {
+                description: 'Người lớn',
+                unitCode: 'PAX',
+                quantity: 1,
+                unitPrice: 3050000,
+              },
+            ],
+            costLines: [],
+            warnings: [
+              {
+                type: 'MISSING_CUSTOMER_CONTACT',
+                message:
+                  'Thiếu thông tin khách hàng: số điện thoại. Bạn vẫn có thể xác nhận import và bổ sung sau trong hồ sơ khách hàng.',
+                missingFields: ['phone'],
+              },
+            ],
+            hasWarning: true,
+          },
+          createdAt: '2026-12-16T00:00:00.000Z',
+          updatedAt: '2026-12-16T00:00:00.000Z',
+        },
+      ],
+      meta: { page: 1, pageSize: 50, total: 1, totalPages: 1 },
+    };
+
+    const queryClient = makeQueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AntdApp>
+          <ImportPreviewTable
+            session={baseSession}
+            previewData={previewData}
+            onEditMetadata={onEditMetadata}
+          />
+          <ImportErrorSidebar
+            session={baseSession}
+            previewData={previewData}
+          />
+        </AntdApp>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getAllByText('Thiếu thông tin liên hệ khách hàng').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('Chưa có SĐT')).toBeInTheDocument();
+    expect(screen.getByText('Email: invoice.vn@satgurutravel.com')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Hồ sơ có 1 nhóm cảnh báo thông tin chung/i),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Bổ sung liên hệ/i }));
+    expect(onEditMetadata).toHaveBeenCalledWith(previewData.data[0]);
+  });
+
+  it('surfaces mandatory customer-name error alert and sidebar warning when customerName is missing even without backend contact warning', () => {
+    const onEditMetadata = jest.fn();
+    const previewData: PaginatedImportRowsResponse = {
+      data: [
+        {
+          id: 'row-missing-name',
+          sessionId: baseSession.id,
+          sheetName: 'DỰ TOÁN',
+          rowNumber: 5,
+          status: 'ERROR',
+          rawData: {
+            'Tên hồ sơ': 'Tour Đà Nẵng',
+            'Tên khách hàng': '',
+            Email: 'customer@example.com',
+            'Số điện thoại': '0912345678',
+            __importFormat: 'SKYLUX_CUSTOMER_BUDGET',
+            __revenueLines: [],
+            __costLines: [],
+          },
+          normalizedData: {
+            importFormat: 'SKYLUX_CUSTOMER_BUDGET',
+            name: 'Tour Đà Nẵng',
+            customerName: '-',
+            email: 'customer@example.com',
+            phone: '0912345678',
+            revenueLines: [
+              {
+                description: 'Người lớn',
+                unitCode: 'PAX',
+                quantity: 1,
+                unitPrice: 2000000,
+              },
+            ],
+            costLines: [],
+            warnings: [],
+          },
+          createdAt: '2026-12-16T00:00:00.000Z',
+          updatedAt: '2026-12-16T00:00:00.000Z',
+        },
+      ],
+      meta: { page: 1, pageSize: 50, total: 1, totalPages: 1 },
+    };
+
+    const queryClient = makeQueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AntdApp>
+          <ImportPreviewTable
+            session={{ ...baseSession, errorRows: 1, validRows: 0 }}
+            previewData={previewData}
+            onEditMetadata={onEditMetadata}
+          />
+          <ImportErrorSidebar
+            session={{ ...baseSession, errorRows: 1, validRows: 0 }}
+            previewData={previewData}
+          />
+        </AntdApp>
+      </QueryClientProvider>,
+    );
+
+    expect(
+      screen.getByText('Thiếu thông tin khách hàng (Bắt buộc)'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Chưa có tên khách hàng')).toBeInTheDocument();
+    expect(
+      screen.getByText('Thiếu thông tin khách hàng (Tên KH)'),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Bổ sung thông tin KH/i }),
+    );
+    expect(onEditMetadata).toHaveBeenCalledWith(previewData.data[0]);
+  });
+
+  it('guards missingCustomerInfo on isCustomerBudget in analyzeImportHeaderWarnings', () => {
+    const emptyMetadata = {
+      tourName: '-',
+      customerName: '-',
+      phone: '-',
+      email: '-',
+      route: '-',
+      startDate: '-',
+      endDate: '-',
+      tourDuration: '-',
+      businessLine: '-',
+      marketType: '-',
+    };
+    const rawRow: PaginatedImportRowsResponse['data'][0] = {
+      id: 'row-generic',
+      sessionId: baseSession.id,
+      sheetName: 'Sheet1',
+      rowNumber: 1,
+      status: 'VALID',
+      rawData: {},
+      normalizedData: {},
+      createdAt: '2026-12-16T00:00:00.000Z',
+      updatedAt: '2026-12-16T00:00:00.000Z',
+    };
+
+    const nonBudget = analyzeImportHeaderWarnings({
+      rows: [rawRow],
+      rawRow,
+      isCustomerBudget: false,
+      metadata: emptyMetadata,
+    });
+    expect(nonBudget.hasMissingCustomerWarning).toBe(false);
+    expect(nonBudget.issueGroupCount).toBe(0);
+
+    const budget = analyzeImportHeaderWarnings({
+      rows: [rawRow],
+      rawRow,
+      isCustomerBudget: true,
+      metadata: emptyMetadata,
+    });
+    expect(budget.hasMissingCustomerWarning).toBe(true);
+    expect(budget.missingCustomerInfo.missingName).toBe(true);
+    expect(budget.issueGroupCount).toBe(1);
   });
 });

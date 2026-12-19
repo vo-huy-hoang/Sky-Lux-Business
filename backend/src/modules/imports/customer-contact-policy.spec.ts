@@ -47,7 +47,9 @@ describe('customer-contact-policy', () => {
         extractPhoneFromExcelCell(84974231560, { allowNumericNineDigit: true }),
       ).toBe('0974231560');
       expect(
-        extractPhoneFromExcelCell('350.500.000', { allowNumericNineDigit: true }),
+        extractPhoneFromExcelCell('350.500.000', {
+          allowNumericNineDigit: true,
+        }),
       ).toBe('');
       expect(
         extractPhoneFromExcelCell('145,800,000*', {
@@ -182,7 +184,73 @@ describe('customer-contact-policy', () => {
       });
 
       expect(warnings).toHaveLength(1);
-      expect(warnings[0].type).toBe('MISSING_CUSTOMER_CONTACT');
+      expect(warnings[0]).toEqual(
+        expect.objectContaining({
+          type: 'MISSING_CUSTOMER_CONTACT',
+          missingFields: ['phone', 'email'],
+        }),
+      );
+    });
+
+    it('emits MISSING_CUSTOMER_CONTACT when only phone, only email, or customerName is missing, while still running conflict detection', () => {
+      const phoneMissingWarnings = evaluateCustomerContactWarnings({
+        customerName: 'Anh Min',
+        phone: '',
+        email: 'huyhoangdn2005@gmail.com',
+        identityIndex: index,
+      });
+      expect(phoneMissingWarnings).toEqual([
+        expect.objectContaining({
+          type: 'MISSING_CUSTOMER_CONTACT',
+          missingFields: ['phone'],
+        }),
+        expect.objectContaining({
+          type: 'CUSTOMER_IDENTITY_CONFLICT',
+          matchedField: 'email',
+        }),
+      ]);
+
+      const emailMissingWarnings = evaluateCustomerContactWarnings({
+        customerName: 'Anh Min',
+        phone: '0912345678',
+        email: '',
+        identityIndex: index,
+      });
+      expect(emailMissingWarnings).toEqual([
+        expect.objectContaining({
+          type: 'MISSING_CUSTOMER_CONTACT',
+          missingFields: ['email'],
+        }),
+      ]);
+
+      const nameMissingWarnings = evaluateCustomerContactWarnings({
+        customerName: '',
+        phone: '0912345678',
+        email: 'ok@example.com',
+        identityIndex: index,
+      });
+      expect(nameMissingWarnings).toEqual([
+        expect.objectContaining({
+          type: 'MISSING_CUSTOMER_CONTACT',
+          missingFields: ['customerName'],
+        }),
+      ]);
+
+      const phoneMissingWithInvalidEmail = evaluateCustomerContact({
+        customerName: 'Anh Min',
+        phone: '',
+        email: 'invalid-email',
+        identityIndex: index,
+      });
+      expect(phoneMissingWithInvalidEmail.errors.map((e) => e.code)).toEqual([
+        'INVALID_CUSTOMER_EMAIL',
+      ]);
+      expect(phoneMissingWithInvalidEmail.warnings).toEqual([
+        expect.objectContaining({
+          type: 'MISSING_CUSTOMER_CONTACT',
+          missingFields: ['phone'],
+        }),
+      ]);
     });
 
     it('emits CUSTOMER_IDENTITY_CONFLICT across +84 / 9-digit Excel phone variants when name differs', () => {

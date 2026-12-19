@@ -59,7 +59,11 @@ export function DossierDetailTabs({
 }: DossierDetailTabsProps) {
   const activeTab = useDossierUIStore((s) => s.activeTab);
   const setActiveTab = useDossierUIStore((s) => s.setActiveTab);
-  const visitedTabs = useDossierUIStore((s) => s.visitedTabs) || { overview: true };
+  const storeVisitedTabs = useDossierUIStore((s) => s.visitedTabs);
+  const visitedTabs = useMemo(
+    () => storeVisitedTabs || { overview: true },
+    [storeVisitedTabs],
+  );
   const [showCostProfitDetails, setShowCostProfitDetails] = useState(true);
 
   const isSales = useAuthStore((state) => state.isSales());
@@ -116,10 +120,49 @@ export function DossierDetailTabs({
     if (estimateLoading) {
       return <Skeleton active paragraph={{ rows: 10 }} className="p-4" />;
     }
+    const opsAndLockCard = (
+      <div className="rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-muted)] p-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div>
+            <div className="text-[var(--color-text-muted)]">Điều hành phụ trách</div>
+            <div className="mt-0.5 font-semibold text-[var(--color-text)]">
+              {dossier?.operatorUser?.fullName || "Chưa phân công"}
+            </div>
+            {dossier?.operatorUser?.email && (
+              <div className="text-[11px] text-[var(--color-text-soft)]">
+                {dossier.operatorUser.email}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <div className="text-[var(--color-text-muted)]">Ngày khóa hồ sơ</div>
+            <div className="mt-0.5 font-semibold text-[var(--color-text)]">
+              {dossier?.lockedAt
+                ? dayjs(dossier.lockedAt).format("DD/MM/YYYY")
+                : "Chưa khóa"}
+            </div>
+            <div className="text-[11px] text-[var(--color-text-soft)]">
+              Dùng làm mốc thời gian khi lọc báo cáo
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+
     if (!estimate) {
       return (
         <div className="space-y-4">
-          <OperatorNotesCard estimate={estimate} dossier={dossier} />
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-7">{opsAndLockCard}</div>
+            <div className="lg:col-span-5">
+              <OperatorNotesCard
+                estimate={estimate}
+                dossier={dossier}
+                className="h-full"
+              />
+            </div>
+          </div>
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description="Hồ sơ chưa có dữ liệu dự toán"
@@ -180,33 +223,7 @@ export function DossierDetailTabs({
               )}
             </Card>
 
-            <Card size="small" className="border border-slate-200 shadow-none">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div>
-                  <div className="text-slate-500">Điều hành phụ trách</div>
-                  <div className="mt-0.5 font-semibold text-slate-900">
-                    {dossier?.operatorUser?.fullName || "Chưa phân công"}
-                  </div>
-                  {dossier?.operatorUser?.email && (
-                    <div className="text-[11px] text-slate-400">
-                      {dossier.operatorUser.email}
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <div className="text-slate-500">Ngày khóa hồ sơ</div>
-                  <div className="mt-0.5 font-semibold text-slate-900">
-                    {dossier?.lockedAt
-                      ? dayjs(dossier.lockedAt).format("DD/MM/YYYY")
-                      : "Chưa khóa"}
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    Dùng làm mốc thời gian khi lọc báo cáo
-                  </div>
-                </div>
-              </div>
-            </Card>
+            {opsAndLockCard}
           </div>
 
           <div className="lg:col-span-5">
@@ -300,32 +317,44 @@ export function DossierDetailTabs({
   }, [activeTab, estimateLoading, estimate, costSummaryRows, currency, cost, profit, margin]);
 
   const isDocumentsVisited = Boolean(visitedTabs.documents || activeTab === "documents");
-  const documentsContent = isDocumentsVisited ? (
-    <DossierDocumentsTab
-      dossierId={dossierId}
-      isLocked={isLocked}
-      isActive={activeTab === "documents"}
-    />
-  ) : null;
+  const documentsContent = useMemo(
+    () =>
+      isDocumentsVisited ? (
+        <DossierDocumentsTab
+          dossierId={dossierId}
+          isLocked={isLocked}
+          isActive={activeTab === "documents"}
+        />
+      ) : null,
+    [isDocumentsVisited, dossierId, isLocked, activeTab],
+  );
 
   const isDiscussionVisited = Boolean(visitedTabs.discussion || activeTab === "discussion");
-  const discussionContent = isDiscussionVisited ? (
-    <DossierComments
-      dossierId={dossierId}
-      isLocked={isLocked}
-      isActive={activeTab === "discussion"}
-    />
-  ) : null;
+  const discussionContent = useMemo(
+    () =>
+      isDiscussionVisited ? (
+        <DossierComments
+          dossierId={dossierId}
+          isLocked={isLocked}
+          isActive={activeTab === "discussion"}
+        />
+      ) : null,
+    [isDiscussionVisited, dossierId, isLocked, activeTab],
+  );
 
   const isPaymentsVisited = Boolean(visitedTabs.payments || activeTab === "payments");
-  const paymentsContent = isPaymentsVisited ? (
-    <DossierPaymentsTab
-      dossierId={dossierId}
-      isLocked={isLocked}
-      isActive={activeTab === "payments"}
-      currency={currency}
-    />
-  ) : null;
+  const paymentsContent = useMemo(
+    () =>
+      isPaymentsVisited ? (
+        <DossierPaymentsTab
+          dossierId={dossierId}
+          isLocked={isLocked}
+          isActive={activeTab === "payments"}
+          currency={currency}
+        />
+      ) : null,
+    [isPaymentsVisited, dossierId, isLocked, activeTab, currency],
+  );
 
   const tabItems = useMemo(
     () => [

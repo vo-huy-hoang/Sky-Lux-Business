@@ -5,6 +5,7 @@ import { Tooltip } from 'antd';
 import { CheckCircleOutlined, LockOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { WeekRow, WeekEventSpan, WEEKDAYS } from './calendar-types';
+import { getDisplayCode } from '@/lib/display-code';
 import { getScheduleStatusMeta } from './calendar-projection';
 
 interface CalendarMonthGridProps {
@@ -117,7 +118,7 @@ export default function CalendarMonthGrid({
                               </div>
                               <div>
                                 <span className="text-[var(--color-text-soft)]">Mã hồ sơ:</span>{' '}
-                                {ev.dossier.code}
+                                {getDisplayCode(ev.dossier)}
                               </div>
                               <div>
                                 <span className="text-[var(--color-text-soft)]">Mảng:</span>{' '}

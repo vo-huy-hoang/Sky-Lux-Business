@@ -5,11 +5,10 @@ import {
   FinancialReconciliation,
   ParsedCustomerBudgetRow,
 } from './customer-budget.parser';
+import type { CustomerContactMissingField } from './customer-contact-policy';
 
 export type ReconciliationResolution =
-  | 'USE_CALCULATED_LINES'
-  | 'USE_CALCULATED_ITEMS'
-  | 'PRESERVE_EXCEL_SUMMARY';
+  'USE_CALCULATED_LINES' | 'USE_CALCULATED_ITEMS' | 'PRESERVE_EXCEL_SUMMARY';
 
 export type ImportStagingWarning =
   | {
@@ -40,6 +39,7 @@ export type ImportStagingWarning =
   | {
       type: 'MISSING_CUSTOMER_CONTACT';
       message: string;
+      missingFields?: CustomerContactMissingField[];
     };
 
 export interface ImportedRevenueLine {
@@ -78,8 +78,7 @@ export interface ImportedCustomerResolution {
  * such as `__reconciliationResolution` written by the preview UI).
  */
 export interface ImportedBudgetPayload
-  extends Partial<ParsedCustomerBudgetRow>,
-    Record<string, any> {
+  extends Partial<ParsedCustomerBudgetRow>, Record<string, any> {
   __importFormat: typeof CUSTOMER_BUDGET_FORMAT;
   __reconciliationResolution?: ReconciliationResolution;
 }

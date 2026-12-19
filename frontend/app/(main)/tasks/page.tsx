@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { Alert, Button } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { dossiersService } from '@/services/dossiers.service';
+import { getDisplayCode } from '@/lib/display-code';
 import { queryKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { useDebounce } from '@/hooks/use-debounce';
@@ -74,8 +75,8 @@ export default function TasksPage() {
       if (priority && task.priority !== priority) return false;
       if (normalizedSearch) {
         const haystack = `${task.title} ${task.description || ''} ${
-          task.dossier?.code || ''
-        } ${task.dossier?.customer?.displayName || ''}`.toLocaleLowerCase('vi-VN');
+          getDisplayCode(task.dossier) || ''
+        } ${task.dossier?.code || ''} ${task.dossier?.customer?.displayName || ''}`.toLocaleLowerCase('vi-VN');
         if (!haystack.includes(normalizedSearch)) return false;
       }
       if (timeRange === 'TODAY') return isSameDay(task.dueAt);

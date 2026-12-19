@@ -45,16 +45,23 @@ import { DisplayCodeService } from '../audit-logs/display-code.service';
 import { DossierAccessPolicyService } from './dossier-access-policy.service';
 import { UpdateDisplayCodeDto } from '../../common/dto/update-display-code.dto';
 import {
+  assertImmutableSystemCodeUnchanged,
   buildInitialDisplayCode,
   normalizeDisplayCodeReason,
+  resolveUniqueDisplayCodeInManager,
+  rethrowIfDisplayCodeUniqueViolation,
   validateDisplayCodeFormat,
 } from '../../common/utils/display-code.util';
 import {
   AuditAction,
   AuditEntityType,
 } from '../audit-logs/audit-event.constants';
-import { createTenantScopedRepository, TenantScopedRepositoryType } from '../../common/tenant';
 import {
+  createTenantScopedRepository,
+  TenantScopedRepositoryType,
+} from '../../common/tenant';
+import {
+  applySyncedCatalogSnapshotNames,
   validateDossierCatalogReferences,
   validateDossierCustomerReference,
   validateDossierUserReferences,
@@ -172,10 +179,15 @@ export class DossiersService {
       salesUserId,
     } = queryDto;
 
-    this.dossierAccessPolicy.applyVisibilityScope(queryBuilder, 'dossier', user, {
-      salesUserAlias: 'salesUser',
-      operatorUserAlias: 'operatorUser',
-    });
+    this.dossierAccessPolicy.applyVisibilityScope(
+      queryBuilder,
+      'dossier',
+      user,
+      {
+        salesUserAlias: 'salesUser',
+        operatorUserAlias: 'operatorUser',
+      },
+    );
 
     if (includeStatusFilter) {
       if (statuses && statuses.length > 0) {
@@ -486,7 +498,7 @@ export class DossiersService {
 
     const resolvedDisplayCode = buildInitialDisplayCode(code, displayCode);
     await this.displayCodeService?.assertUniqueDisplayCode(
-      this.dossierRepository as unknown as Repository<Dossier>,
+      this.dossierRepository,
       'dossier',
       organizationId,
       resolvedDisplayCode,
@@ -518,7 +530,7 @@ export class DossiersService {
       createDossierDto.operatorUserId,
     );
 
-    await validateDossierCatalogReferences({
+    const catalogRefs = await validateDossierCatalogReferences({
       businessLineId: createDossierDto.businessLineId,
       marketTypeId: createDossierDto.marketTypeId,
       businessLineRepository: this.dataSource?.getRepository?.(BusinessLine),
@@ -537,8 +549,15 @@ export class DossiersService {
         createDossierDto.endDate ||
         createDossierDto.startDate,
     });
+    applySyncedCatalogSnapshotNames(dossier, createDossierDto, catalogRefs);
 
-    const savedDossier = await this.dossierRepository.save(dossier);
+    let savedDossier: Dossier;
+    try {
+      savedDossier = await this.dossierRepository.save(dossier);
+    } catch (err) {
+      rethrowIfDisplayCodeUniqueViolation(err, resolvedDisplayCode, 'Hồ sơ');
+      throw err;
+    }
     await this.auditLogsService.record({
       organizationId,
       actorUserId: user.id,
@@ -566,9 +585,14 @@ export class DossiersService {
       ...updateData
     } = updateDossierDto;
 
+    assertImmutableSystemCodeUnchanged(code, initialDossier.code);
+
     if (
       displayCode !== undefined &&
-      displayCode !== (initialDossier.displayCode ?? initialDossier.code)
+      String(displayCode).trim().toUpperCase() !==
+        String(initialDossier.displayCode ?? initialDossier.code ?? '')
+          .trim()
+          .toUpperCase()
     ) {
       throw new BadRequestException(
         'Vui lòng sử dụng chức năng cập nhật mã hiển thị hồ sơ kèm lý do thay đổi.',
@@ -588,208 +612,213 @@ export class DossiersService {
       throw new BadRequestException('Không thể chỉnh sửa hồ sơ khi đã bị khóa');
     }
 
-    const { beforeData, previousStatus, previousSalesUserId, previousOperatorUserId, updatedDossier } =
-      await this.dataSource.transaction(async (manager) => {
-        const txDossierRepo = manager.getRepository(Dossier);
-        const dossier = await txDossierRepo
-          .createQueryBuilder('dossier')
-          .setLock('pessimistic_write')
-          .where('dossier.id = :id', { id })
-          .andWhere('dossier.organizationId = :organizationId', {
-            organizationId,
-          })
-          .getOne();
-
-        if (!dossier) {
-          throw new NotFoundException(`Không tìm thấy hồ sơ với ID "${id}"`);
-        }
-
-        if (
-          expectedVersion !== undefined &&
-          dossier.version !== expectedVersion
-        ) {
-          throw new ConflictException(
-            'Hồ sơ đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
-          );
-        }
-
-        if (
-          initialDossier.version !== undefined &&
-          dossier.version !== undefined &&
-          dossier.version !== initialDossier.version
-        ) {
-          throw new ConflictException(
-            'Hồ sơ đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
-          );
-        }
-
-        if (dossier.status === DossierStatus.LOCKED) {
-          throw new BadRequestException(
-            'Không thể chỉnh sửa hồ sơ khi đã bị khóa',
-          );
-        }
-
-        const before = this.auditSnapshot(dossier);
-        const prevStatus = dossier.status;
-        const prevSalesUserId = dossier.salesUserId;
-        const prevOperatorUserId = dossier.operatorUserId;
-        const prevStartDate = dossier.startDate;
-        const prevEndDate = dossier.endDate;
-
-        if (code && code !== dossier.code) {
-          const existingCode = await txDossierRepo.findOne({
-            where: { code, organizationId },
-          });
-          if (existingCode) {
-            throw new ConflictException(`Mã hồ sơ "${code}" đã tồn tại`);
-          }
-          dossier.code = code;
-        }
-
-        if (status !== undefined && status !== dossier.status) {
-          throw new BadRequestException(
-            'Không thể thay đổi trạng thái hồ sơ trực tiếp qua API cập nhật thông tin chung. Vui lòng sử dụng quy trình phê duyệt (workflow).',
-          );
-        }
-
-        const isCallerAdmin = this.dossierAccessPolicy.isAdmin(user);
-        const isCeoOverride =
-          hasAuthenticSuperAdmin(user) ||
-          (user.roles || []).includes('CEO_ADMIN');
-        const postReviewStatuses = [
-          DossierStatus.APPROVED,
-          DossierStatus.COMPLETED,
-        ];
-        if (postReviewStatuses.includes(dossier.status) && !isCeoOverride) {
-          const sensitiveFieldsChanged =
-            this.hasFieldChanged(updateData.salesUserId, dossier.salesUserId) ||
-            this.hasFieldChanged(
-              updateData.operatorUserId,
-              dossier.operatorUserId,
-            ) ||
-            this.hasFieldChanged(updateData.customerId, dossier.customerId) ||
-            this.hasDateFieldChanged(
-              updateData.revenueRecognitionDate,
-              dossier.revenueRecognitionDate,
-            ) ||
-            this.hasDateFieldChanged(updateData.startDate, dossier.startDate) ||
-            this.hasDateFieldChanged(updateData.endDate, dossier.endDate);
-          if (sensitiveFieldsChanged) {
-            throw new ForbiddenException(
-              'Chỉ Ban Giám đốc (CEO) mới được phép chỉnh sửa thông tin nhạy cảm sau khi hồ sơ đã được phê duyệt',
-            );
-          }
-        }
-
-        if (
-          !isCallerAdmin &&
-          updateData.salesUserId !== undefined &&
-          updateData.salesUserId !== dossier.salesUserId
-        ) {
-          throw new ForbiddenException(
-            'Chỉ quản trị viên mới được phép thay đổi Sales phụ trách hồ sơ',
-          );
-        }
-
-        const txCustomerRepo =
-          typeof manager?.getRepository === 'function'
-            ? manager.getRepository(Customer)
-            : this.customerRepository;
-        const txUserRepo =
-          typeof manager?.getRepository === 'function'
-            ? manager.getRepository(User)
-            : this.userRepository;
-        const txBusinessLineRepo =
-          typeof manager?.getRepository === 'function'
-            ? manager.getRepository(BusinessLine)
-            : this.dataSource?.getRepository?.(BusinessLine);
-        const txMarketTypeRepo =
-          typeof manager?.getRepository === 'function'
-            ? manager.getRepository(MarketType)
-            : this.dataSource?.getRepository?.(MarketType);
-
-        if (updateData.customerId) {
-          await validateDossierCustomerReference({
-            user,
-            customerId: updateData.customerId,
-            customerRepository: txCustomerRepo,
-            customerAccessPolicy: this.customerAccessPolicy,
-            dossierRepository: txDossierRepo,
-          });
-        }
-
-        await this.assertAssignedUsersInOrganization(
+    const {
+      beforeData,
+      previousStatus,
+      previousSalesUserId,
+      previousOperatorUserId,
+      updatedDossier,
+    } = await this.dataSource.transaction(async (manager) => {
+      const txDossierRepo = manager.getRepository(Dossier);
+      const dossier = await txDossierRepo
+        .createQueryBuilder('dossier')
+        .setLock('pessimistic_write')
+        .where('dossier.id = :id', { id })
+        .andWhere('dossier.organizationId = :organizationId', {
           organizationId,
-          updateData.salesUserId,
-          updateData.operatorUserId,
-          txUserRepo,
+        })
+        .getOne();
+
+      if (!dossier) {
+        throw new NotFoundException(`Không tìm thấy hồ sơ với ID "${id}"`);
+      }
+
+      if (
+        typeof this.dossierAccessPolicy?.assertCanMutateLockedDossier ===
+        'function'
+      ) {
+        await this.dossierAccessPolicy.assertCanMutateLockedDossier(
+          user,
+          txDossierRepo,
+          dossier,
+          id,
         );
+      } else {
+        this.dossierAccessPolicy.assertCanMutate(user, dossier, id);
+      }
 
-        await validateDossierCatalogReferences({
-          businessLineId: updateData.businessLineId,
-          marketTypeId: updateData.marketTypeId,
-          businessLineRepository: txBusinessLineRepo,
-          marketTypeRepository: txMarketTypeRepo,
-        });
+      assertImmutableSystemCodeUnchanged(code, dossier.code);
 
-        Object.assign(dossier, updateData);
+      if (
+        expectedVersion !== undefined &&
+        dossier.version !== expectedVersion
+      ) {
+        throw new ConflictException(
+          'Hồ sơ đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
+        );
+      }
 
-        const normalizedStart = toIsoDateOnly(dossier.startDate);
-        const normalizedEnd = toIsoDateOnly(dossier.endDate);
+      if (
+        initialDossier.version !== undefined &&
+        dossier.version !== undefined &&
+        dossier.version !== initialDossier.version
+      ) {
+        throw new ConflictException(
+          'Hồ sơ đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
+        );
+      }
 
-        if (
-          normalizedStart &&
-          normalizedEnd &&
-          normalizedEnd < normalizedStart
-        ) {
-          throw new BadRequestException(
-            'Ngày kết thúc không thể trước Ngày khởi hành',
+      if (dossier.status === DossierStatus.LOCKED) {
+        throw new BadRequestException(
+          'Không thể chỉnh sửa hồ sơ khi đã bị khóa',
+        );
+      }
+
+      const before = this.auditSnapshot(dossier);
+      const prevStatus = dossier.status;
+      const prevSalesUserId = dossier.salesUserId;
+      const prevOperatorUserId = dossier.operatorUserId;
+      const prevStartDate = dossier.startDate;
+      const prevEndDate = dossier.endDate;
+
+      if (status !== undefined && status !== dossier.status) {
+        throw new BadRequestException(
+          'Không thể thay đổi trạng thái hồ sơ trực tiếp qua API cập nhật thông tin chung. Vui lòng sử dụng quy trình phê duyệt (workflow).',
+        );
+      }
+
+      const isCallerAdmin = this.dossierAccessPolicy.isAdmin(user);
+      const isCeoOverride =
+        hasAuthenticSuperAdmin(user) ||
+        (user.roles || []).includes('CEO_ADMIN');
+      const postReviewStatuses = [
+        DossierStatus.APPROVED,
+        DossierStatus.COMPLETED,
+      ];
+      if (postReviewStatuses.includes(dossier.status) && !isCeoOverride) {
+        const sensitiveFieldsChanged =
+          this.hasFieldChanged(updateData.salesUserId, dossier.salesUserId) ||
+          this.hasFieldChanged(
+            updateData.operatorUserId,
+            dossier.operatorUserId,
+          ) ||
+          this.hasFieldChanged(updateData.customerId, dossier.customerId) ||
+          this.hasDateFieldChanged(
+            updateData.revenueRecognitionDate,
+            dossier.revenueRecognitionDate,
+          ) ||
+          this.hasDateFieldChanged(updateData.startDate, dossier.startDate) ||
+          this.hasDateFieldChanged(updateData.endDate, dossier.endDate);
+        if (sensitiveFieldsChanged) {
+          throw new ForbiddenException(
+            'Chỉ Ban Giám đốc (CEO) mới được phép chỉnh sửa thông tin nhạy cảm sau khi hồ sơ đã được phê duyệt',
           );
         }
+      }
 
-        const scheduleUpdated =
-          updateData.startDate !== undefined || updateData.endDate !== undefined;
-        const prevStartOnly = toIsoDateOnly(prevStartDate);
-        const prevEndOnly = toIsoDateOnly(prevEndDate);
-        const currentRecogOnly = toIsoDateOnly(
-          dossier.revenueRecognitionDate,
+      if (
+        !isCallerAdmin &&
+        updateData.salesUserId !== undefined &&
+        updateData.salesUserId !== dossier.salesUserId
+      ) {
+        throw new ForbiddenException(
+          'Chỉ quản trị viên mới được phép thay đổi Sales phụ trách hồ sơ',
         );
+      }
 
-        const recognitionWasDefaulted =
-          !currentRecogOnly ||
-          (scheduleUpdated &&
-            (currentRecogOnly === prevEndOnly ||
-              currentRecogOnly === prevStartOnly));
+      const txCustomerRepo =
+        typeof manager?.getRepository === 'function'
+          ? manager.getRepository(Customer)
+          : this.customerRepository;
+      const txUserRepo =
+        typeof manager?.getRepository === 'function'
+          ? manager.getRepository(User)
+          : this.userRepository;
+      const txBusinessLineRepo =
+        typeof manager?.getRepository === 'function'
+          ? manager.getRepository(BusinessLine)
+          : this.dataSource?.getRepository?.(BusinessLine);
+      const txMarketTypeRepo =
+        typeof manager?.getRepository === 'function'
+          ? manager.getRepository(MarketType)
+          : this.dataSource?.getRepository?.(MarketType);
 
-        if (
-          updateData.revenueRecognitionDate === undefined &&
-          recognitionWasDefaulted &&
-          (dossier.endDate || dossier.startDate)
-        ) {
-          dossier.revenueRecognitionDate =
-            dossier.endDate || dossier.startDate;
-        }
+      if (updateData.customerId) {
+        await validateDossierCustomerReference({
+          user,
+          customerId: updateData.customerId,
+          customerRepository: txCustomerRepo,
+          customerAccessPolicy: this.customerAccessPolicy,
+          dossierRepository: txDossierRepo,
+        });
+      }
 
-        let saved: Dossier;
-        try {
-          saved = await txDossierRepo.save(dossier);
-        } catch (err) {
-          if (err instanceof OptimisticLockVersionMismatchError) {
-            throw new ConflictException(
-              'Hồ sơ đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
-            );
-          }
-          throw err;
-        }
+      await this.assertAssignedUsersInOrganization(
+        organizationId,
+        updateData.salesUserId,
+        updateData.operatorUserId,
+        txUserRepo,
+      );
 
-        return {
-          beforeData: before,
-          previousStatus: prevStatus,
-          previousSalesUserId: prevSalesUserId,
-          previousOperatorUserId: prevOperatorUserId,
-          updatedDossier: saved,
-        };
+      const catalogRefs = await validateDossierCatalogReferences({
+        businessLineId: updateData.businessLineId,
+        marketTypeId: updateData.marketTypeId,
+        businessLineRepository: txBusinessLineRepo,
+        marketTypeRepository: txMarketTypeRepo,
       });
+
+      Object.assign(dossier, updateData);
+      applySyncedCatalogSnapshotNames(dossier, updateData, catalogRefs);
+
+      const normalizedStart = toIsoDateOnly(dossier.startDate);
+      const normalizedEnd = toIsoDateOnly(dossier.endDate);
+
+      if (normalizedStart && normalizedEnd && normalizedEnd < normalizedStart) {
+        throw new BadRequestException(
+          'Ngày kết thúc không thể trước Ngày khởi hành',
+        );
+      }
+
+      const scheduleUpdated =
+        updateData.startDate !== undefined || updateData.endDate !== undefined;
+      const prevStartOnly = toIsoDateOnly(prevStartDate);
+      const prevEndOnly = toIsoDateOnly(prevEndDate);
+      const currentRecogOnly = toIsoDateOnly(dossier.revenueRecognitionDate);
+
+      const recognitionWasDefaulted =
+        !currentRecogOnly ||
+        (scheduleUpdated &&
+          (currentRecogOnly === prevEndOnly ||
+            currentRecogOnly === prevStartOnly));
+
+      if (
+        updateData.revenueRecognitionDate === undefined &&
+        recognitionWasDefaulted &&
+        (dossier.endDate || dossier.startDate)
+      ) {
+        dossier.revenueRecognitionDate = dossier.endDate || dossier.startDate;
+      }
+
+      let saved: Dossier;
+      try {
+        saved = await txDossierRepo.save(dossier);
+      } catch (err) {
+        if (err instanceof OptimisticLockVersionMismatchError) {
+          throw new ConflictException(
+            'Hồ sơ đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
+          );
+        }
+        throw err;
+      }
+
+      return {
+        beforeData: before,
+        previousStatus: prevStatus,
+        previousSalesUserId: prevSalesUserId,
+        previousOperatorUserId: prevOperatorUserId,
+        updatedDossier: saved,
+      };
+    });
 
     const afterData = this.auditSnapshot(updatedDossier);
     await this.auditLogsService.record({
@@ -849,10 +878,7 @@ export class DossiersService {
       ],
     });
 
-    if (
-      dto.version !== undefined &&
-      initialDossier.version !== dto.version
-    ) {
+    if (dto.version !== undefined && initialDossier.version !== dto.version) {
       throw new ConflictException(
         'Hồ sơ đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
       );
@@ -862,75 +888,129 @@ export class DossiersService {
     const reason = normalizeDisplayCodeReason(dto.reason);
     const organizationId = user.organizationId;
 
-    await this.dataSource.transaction(async (manager) => {
-      const txDossierRepo = manager.getRepository(Dossier);
-      const dossier = await txDossierRepo
-        .createQueryBuilder('dossier')
-        .setLock('pessimistic_write')
-        .where('dossier.id = :id', { id })
-        .andWhere('dossier.organizationId = :organizationId', {
-          organizationId,
-        })
-        .getOne();
-
-      if (!dossier) {
-        throw new NotFoundException(`Không tìm thấy hồ sơ với ID "${id}"`);
-      }
-
-      if (dto.version !== undefined && dossier.version !== dto.version) {
-        throw new ConflictException(
-          'Hồ sơ đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
+    await this.dataSource
+      .transaction(async (manager) => {
+        const txDossierRepo = createTenantScopedRepository(
+          manager.getRepository(Dossier),
         );
-      }
+        const dossier = await txDossierRepo
+          .createQueryBuilder('dossier')
+          .setLock('pessimistic_write')
+          .where('dossier.id = :id', { id })
+          .andWhere('dossier.organizationId = :organizationId', {
+            organizationId,
+          })
+          .getOne();
 
-      if (dossier.status === DossierStatus.LOCKED) {
-        throw new BadRequestException(
-          'Không thể chỉnh sửa mã hiển thị khi hồ sơ đã bị khóa',
-        );
-      }
+        if (!dossier) {
+          throw new NotFoundException(`Không tìm thấy hồ sơ với ID "${id}"`);
+        }
 
-      const previousDisplayCode = dossier.displayCode ?? dossier.code;
-      if (
-        String(previousDisplayCode ?? '').trim().toUpperCase() ===
-        normalizedDisplayCode
-      ) {
-        throw new BadRequestException(
-          'Mã hiển thị mới phải khác mã hiển thị hiện tại',
-        );
-      }
+        if (
+          typeof this.dossierAccessPolicy.assertCanMutateLockedDossier ===
+          'function'
+        ) {
+          await this.dossierAccessPolicy.assertCanMutateLockedDossier(
+            user,
+            txDossierRepo,
+            dossier,
+            id,
+            {
+              allowedPermissions: [
+                'dossier.update',
+                'dossier.manage.all',
+                'dossier.manage.own',
+              ],
+            },
+          );
+        } else {
+          this.dossierAccessPolicy.assertCanMutate(user, dossier, id, {
+            allowedPermissions: [
+              'dossier.update',
+              'dossier.manage.all',
+              'dossier.manage.own',
+            ],
+          });
+        }
 
-      await this.displayCodeService?.assertUniqueDisplayCode(
-        txDossierRepo,
-        'dossier',
-        organizationId,
-        normalizedDisplayCode,
-        id,
-        'Hồ sơ',
-      );
-
-      dossier.displayCode = normalizedDisplayCode;
-      try {
-        await txDossierRepo.save(dossier);
-      } catch (err) {
-        if (err instanceof OptimisticLockVersionMismatchError) {
+        if (dto.version !== undefined && dossier.version !== dto.version) {
           throw new ConflictException(
             'Hồ sơ đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
           );
         }
-        throw err;
-      }
 
-      await this.displayCodeService?.recordChange(manager, {
-        organizationId,
-        entityType: 'DOSSIER',
-        entityId: id,
-        oldDisplayCode: previousDisplayCode,
-        newDisplayCode: normalizedDisplayCode,
-        reason,
-        changedBy: user.id,
-        entityStatusAtChange: dossier.status,
+        if (
+          initialDossier.version !== undefined &&
+          dossier.version !== undefined &&
+          dossier.version !== initialDossier.version
+        ) {
+          throw new ConflictException(
+            'Hồ sơ đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
+          );
+        }
+
+        if (dossier.status === DossierStatus.LOCKED) {
+          throw new BadRequestException(
+            'Không thể chỉnh sửa mã hiển thị khi hồ sơ đã bị khóa',
+          );
+        }
+
+        const previousDisplayCode = dossier.displayCode ?? dossier.code;
+        if (
+          String(previousDisplayCode ?? '')
+            .trim()
+            .toUpperCase() === normalizedDisplayCode
+        ) {
+          throw new BadRequestException(
+            'Mã hiển thị mới phải khác mã hiển thị hiện tại',
+          );
+        }
+
+        await this.displayCodeService?.assertUniqueDisplayCode(
+          txDossierRepo,
+          'dossier',
+          organizationId,
+          normalizedDisplayCode,
+          id,
+          'Hồ sơ',
+        );
+
+        dossier.displayCode = normalizedDisplayCode;
+        try {
+          await txDossierRepo.save(dossier);
+        } catch (err) {
+          if (err instanceof OptimisticLockVersionMismatchError) {
+            throw new ConflictException(
+              'Hồ sơ đã được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi lưu.',
+            );
+          }
+          rethrowIfDisplayCodeUniqueViolation(
+            err,
+            normalizedDisplayCode,
+            'Hồ sơ',
+          );
+          throw err;
+        }
+
+        const auditPayload = {
+          organizationId,
+          entityType: 'DOSSIER' as const,
+          entityId: id,
+          oldDisplayCode: previousDisplayCode,
+          newDisplayCode: normalizedDisplayCode,
+          reason,
+          changedBy: user.id,
+          entityStatusAtChange: dossier.status,
+        };
+        await this.displayCodeService?.recordChange(manager, auditPayload, {
+          skipAudit: true,
+        });
+
+        return auditPayload;
+      })
+      .then(async (auditPayload) => {
+        await this.displayCodeService?.recordAuditLog(auditPayload);
       });
-    });
 
     return this.findOne(user, id, false);
   }
@@ -1063,6 +1143,30 @@ export class DossiersService {
         await manager.update(Dossier, { id: dossier.id }, { code: newCode });
       }
 
+      // 1b. Collision check: if dossier.displayCode is taken by an active dossier
+      if (dossier.displayCode) {
+        const safeDisplayCode = await resolveUniqueDisplayCodeInManager(
+          manager,
+          Dossier,
+          user.organizationId,
+          dossier.displayCode,
+          dossier.id,
+        );
+        if (safeDisplayCode !== dossier.displayCode) {
+          dossier.displayCode = safeDisplayCode;
+          try {
+            await manager.update(
+              Dossier,
+              { id: dossier.id },
+              { displayCode: safeDisplayCode },
+            );
+          } catch (err) {
+            rethrowIfDisplayCodeUniqueViolation(err, safeDisplayCode, 'Hồ sơ');
+            throw err;
+          }
+        }
+      }
+
       // 2. Cascade recover estimates
       const estimates = await manager
         .createQueryBuilder(Estimate, 'estimate')
@@ -1079,7 +1183,16 @@ export class DossiersService {
       }
 
       // 3. Recover dossier
-      await manager.recover(Dossier, dossier);
+      try {
+        await manager.recover(Dossier, dossier);
+      } catch (err) {
+        rethrowIfDisplayCodeUniqueViolation(
+          err,
+          dossier.displayCode || dossier.code,
+          'Hồ sơ',
+        );
+        throw err;
+      }
     });
 
     // 4. Audit Log
@@ -1349,7 +1462,9 @@ export class DossiersService {
   private isActiveRealPayment(
     payment: Pick<Payment, 'status' | 'amount'>,
   ): boolean {
-    return payment.status !== PaymentStatus.CANCELLED && Number(payment.amount) > 0;
+    return (
+      payment.status !== PaymentStatus.CANCELLED && Number(payment.amount) > 0
+    );
   }
 
   private async hydrateListMetadata(

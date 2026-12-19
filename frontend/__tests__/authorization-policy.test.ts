@@ -26,6 +26,7 @@ import {
   getActiveMenuKeyPolicy,
   isRouteVisibleInNavigation,
   canEditDossierSchedule,
+  canEditDossierDisplayCode,
   resolveDashboardActorRoles,
   isTaskAssignableRoleCode,
   canAssignTaskToUser,
@@ -785,6 +786,111 @@ describe('AuthorizationPolicy Module', () => {
           { roles: ['CEO_ADMIN'] },
         ),
       ).toBe(true);
+    });
+
+    it('evaluates canEditDossierDisplayCode strictly without fail-open on empty permissions', () => {
+      const dossier = {
+        id: 'dos-1',
+        status: 'APPROVED',
+        salesUserId: 'sales-a',
+        operatorUserId: 'op-assigned',
+        createdBy: 'sales-a',
+      };
+
+      // Fail-closed when permissions is empty array for non-admin (including OPERATOR without dossier.update)
+      expect(
+        canEditDossierDisplayCode(
+          { id: 'sales-a', roles: ['SALES'], permissions: [] },
+          dossier,
+        ),
+      ).toBe(false);
+      expect(
+        canEditDossierDisplayCode(
+          { id: 'op-1', roles: ['OPERATOR'], permissions: [] },
+          dossier,
+        ),
+      ).toBe(false);
+
+      // Owner Sales, assigned Operator, and OPERATOR with dossier.update can edit while not LOCKED
+      expect(
+        canEditDossierDisplayCode(
+          { id: 'sales-a', roles: ['SALES'], permissions: ['dossier.update'] },
+          dossier,
+        ),
+      ).toBe(true);
+      expect(
+        canEditDossierDisplayCode(
+          { id: 'op-assigned', roles: ['CUSTOM'], permissions: ['dossier.update'] },
+          dossier,
+        ),
+      ).toBe(true);
+      expect(
+        canEditDossierDisplayCode(
+          { id: 'op-1', roles: ['OPERATOR'], permissions: ['dossier.update'] },
+          dossier,
+        ),
+      ).toBe(true);
+
+      // Unrelated Sales cannot edit another Sales dossier even with dossier.update / view.all
+      expect(
+        canEditDossierDisplayCode(
+          { id: 'sales-b', roles: ['SALES'], permissions: ['dossier.update', 'dossier.view.all'] },
+          dossier,
+        ),
+      ).toBe(false);
+
+      // DIRECTOR, ADMIN, and dossier.manage.all with dossier.update match backend isAdmin
+      expect(
+        canEditDossierDisplayCode(
+          { id: 'dir-1', roles: ['DIRECTOR'], permissions: ['dossier.update'] },
+          dossier,
+        ),
+      ).toBe(true);
+      expect(
+        canEditDossierDisplayCode(
+          { id: 'adm-1', roles: ['ADMIN'], permissions: ['dossier.update'] },
+          dossier,
+        ),
+      ).toBe(true);
+      expect(
+        canEditDossierDisplayCode(
+          {
+            id: 'mgr-1',
+            roles: ['CUSTOM'],
+            permissions: ['dossier.update', 'dossier.manage.all'],
+          },
+          dossier,
+        ),
+      ).toBe(true);
+      expect(
+        canEditDossierDisplayCode(
+          { id: 'dir-no-perm', roles: ['DIRECTOR'], permissions: ['dossier.view.all'] },
+          dossier,
+        ),
+      ).toBe(false);
+
+      // LOCKED blocks everyone including CEO_ADMIN
+      expect(
+        canEditDossierDisplayCode(
+          { id: 'ceo-1', roles: ['CEO_ADMIN'], permissions: ['*'] },
+          { ...dossier, status: 'LOCKED' },
+          true,
+        ),
+      ).toBe(false);
+
+      // canManageCustomers mirrors @RequirePermissions('customer.manage') strictly
+      expect(
+        canManageCustomers({
+          roles: ['MANAGER'],
+          permissions: ['customer.manage'],
+        }),
+      ).toBe(true);
+      expect(
+        canManageCustomers({
+          roles: ['MANAGER'],
+          permissions: ['customer.manage.all'],
+        }),
+      ).toBe(false);
     });
   });
 });

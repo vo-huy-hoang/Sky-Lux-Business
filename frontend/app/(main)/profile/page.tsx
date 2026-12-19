@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import dayjs from 'dayjs';
+import { getDisplayCode } from '@/lib/display-code';
 import {
   App,
   Avatar,
@@ -642,7 +643,7 @@ export default function ProfilePage() {
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm text-slate-700">
-                      Cập nhật hồ sơ {dossier.code}
+                      Cập nhật hồ sơ {getDisplayCode(dossier)}
                       {dossier.customer?.displayName ? ` - ${dossier.customer.displayName}` : ''}
                     </div>
                   </div>

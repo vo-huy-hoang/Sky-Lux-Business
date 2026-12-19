@@ -104,12 +104,6 @@ export function FinancialReportingHubNav({ className = '' }: FinancialReportingH
             );
           })}
         </nav>
-
-        {/* Executive Meta Badge */}
-        <div className="hidden md:flex items-center gap-2 text-xs text-[var(--color-text-muted)] font-mono pr-2">
-          <span className="inline-block h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span>Trung tâm Báo cáo & Tài chính</span>
-        </div>
       </div>
     </div>
   );

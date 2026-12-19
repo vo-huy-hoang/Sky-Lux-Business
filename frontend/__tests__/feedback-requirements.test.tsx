@@ -6,6 +6,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import DossierDetailView from '@/components/dossiers/DossierDetailView';
 import { DisplayCodeEditModal } from '@/components/common/DisplayCodeEditModal';
 import { EstimateCustomerContactCard } from '@/components/dossiers/edit-import/components/EstimateCustomerContactCard';
+import { DossierDangerDeleteModal } from '@/components/dossiers/DossierDangerDeleteModal';
+import { DossierPurgeModal } from '@/components/dossiers/DossierPurgeModal';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { useDossierUIStore } from '@/components/dossiers/detail/stores/useDossierUIStore';
 import { dossiersService } from '@/services/dossiers.service';
@@ -47,21 +49,24 @@ jest.mock('@ant-design/icons', () => ({
   MailOutlined: () => <span data-testid="mail-icon" />,
 }));
 
-jest.mock('@/components/documents/DossierDocumentsTab', () => () => (
-  <div data-testid="documents-tab" />
-));
-jest.mock('@/app/(main)/dossiers/components/DossierComments', () => () => (
-  <div data-testid="comments-tab" />
-));
-jest.mock('@/components/dossiers/detail/components/DossierPaymentsTab', () => () => (
-  <div data-testid="payments-tab" />
-));
+jest.mock('@/components/documents/DossierDocumentsTab', () => {
+  const MockDocumentsTab = () => <div data-testid="documents-tab" />;
+  return MockDocumentsTab;
+});
+jest.mock('@/app/(main)/dossiers/components/DossierComments', () => {
+  const MockCommentsTab = () => <div data-testid="comments-tab" />;
+  return MockCommentsTab;
+});
+jest.mock('@/components/dossiers/detail/components/DossierPaymentsTab', () => {
+  const MockPaymentsTab = () => <div data-testid="payments-tab" />;
+  return MockPaymentsTab;
+});
 
 jest.mock('@/services/dossiers.service', () => ({
   dossiersService: {
     getDossier: jest.fn(),
     deleteDossier: jest.fn(),
-    getDossierDisplayCodeHistory: jest.fn().mockResolvedValue({ data: [] }),
+    getDossierDisplayCodeHistory: jest.fn().mockResolvedValue([]),
     updateDossierDisplayCode: jest.fn(),
   },
 }));
@@ -120,11 +125,12 @@ describe('Feedback Requirements Verification (Parts 1, 2, 3)', () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
-    return ({ children }: { children: React.ReactNode }) => (
+    const TestWrapper = ({ children }: { children: React.ReactNode }) => (
       <QueryClientProvider client={queryClient}>
         <AntdApp>{children}</AntdApp>
       </QueryClientProvider>
     );
+    return TestWrapper;
   };
 
   beforeEach(() => {
@@ -327,12 +333,12 @@ describe('Feedback Requirements Verification (Parts 1, 2, 3)', () => {
     const workflowCard = screen.getByTestId('dossier-workflow-summary-card');
     expect(workflowCard).toHaveTextContent('Quy trình duyệt');
     expect(workflowCard).toHaveTextContent('Bước gần nhất:');
-    expect(screen.queryByText('Lịch sử workflow xử lý')).not.toBeInTheDocument();
+    expect(screen.queryByText('Lịch sử trạng thái')).not.toBeInTheDocument();
 
     fireEvent.click(
       screen.getByRole('button', { name: /Xem toàn bộ quy trình & lịch sử/i }),
     );
-    expect(screen.getByText('Lịch sử workflow xử lý')).toBeInTheDocument();
+    expect(screen.getByText('Lịch sử trạng thái')).toBeInTheDocument();
 
     // Grouped payment summary contains Revenue, Paid, Remaining Debt
     const paymentGroup = screen.getByTestId('dossier-payment-summary-group');
@@ -407,5 +413,114 @@ describe('Feedback Requirements Verification (Parts 1, 2, 3)', () => {
     expect(snapshot).toHaveTextContent('0901112222');
     expect(snapshot).toHaveTextContent('old@kimchi.vn');
     expect(snapshot).toHaveTextContent('Hồ sơ khách hàng đã cập nhật mới hơn');
+  });
+
+  it('unwraps DisplayCodeHistory array cleanly when clicking Đổi mã and suppresses false contact warning without customer record', async () => {
+    (dossiersService.getDossierDisplayCodeHistory as jest.Mock).mockResolvedValue([
+      {
+        id: 'hist-unwrap-1',
+        organizationId: 'org-1',
+        entityType: 'DOSSIER',
+        entityId: 'dos-1',
+        oldDisplayCode: 'IMP-203696',
+        newDisplayCode: '203696-MINH-HUY',
+        reason: 'Lịch sử hiển thị trực tiếp không bị mất do .data',
+        changedByUser: { id: 'usr-sales', fullName: 'Đào Thị Sự' },
+        entityStatusAtChange: 'APPROVED',
+        createdAt: '2026-12-16T08:00:00Z',
+      },
+    ]);
+    (dossiersService.getDossier as jest.Mock).mockResolvedValue({
+      id: 'dos-1',
+      code: 'IMP-203696',
+      displayCode: '203696-MINH-HUY',
+      name: 'Tour Đà Nẵng',
+      status: 'APPROVED',
+      salesUserId: 'usr-sales',
+      createdBy: 'usr-sales',
+      customer: {
+        id: 'cust-1',
+        displayCode: 'KH-KIM-CHI',
+        displayName: 'Kim Chi',
+      },
+    });
+    (estimatesService.getDossierEstimates as jest.Mock).mockResolvedValue({
+      data: [],
+      meta: { page: 1, limit: 100, total: 0, totalPages: 0 },
+    });
+    (workflowService.getWorkflowHistory as jest.Mock).mockResolvedValue({
+      data: [],
+    });
+    (paymentsService.getFinanceSummary as jest.Mock).mockResolvedValue({
+      data: { totalPaid: 0, totalReceivable: 0, remainingDebt: 0 },
+    });
+
+    const wrapper = createWrapper();
+    render(<DossierDetailView dossierId="dos-1" />, { wrapper });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Chi tiết hồ sơ - 203696-MINH-HUY/)).toBeInTheDocument();
+    });
+    // Metadata remains visible even when dossier has no estimate yet
+    expect(screen.getByText('Điều hành phụ trách')).toBeInTheDocument();
+    expect(screen.getByText('Ngày khóa hồ sơ')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Đổi mã/i }));
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Lịch sử hiển thị trực tiếp không bị mất do \.data/),
+      ).toBeInTheDocument();
+    });
+
+    // Absent customer object should not falsely flag snapshot drift
+    render(
+      <EstimateCustomerContactCard
+        dossier={{ id: 'dos-no-cust' }}
+        estimate={{
+          id: 'est-no-cust',
+          customerPhoneSnapshot: '0901112222',
+          customerEmailSnapshot: 'old@kimchi.vn',
+          contactSnapshotAt: '2026-12-14T08:23:00Z',
+        }}
+      />,
+    );
+    expect(
+      screen.queryByText('Hồ sơ khách hàng đã cập nhật mới hơn'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('prefers dossier displayCode in DossierDangerDeleteModal and DossierPurgeModal', () => {
+    render(
+      <>
+        <DossierDangerDeleteModal
+          open
+          dossier={{
+            id: 'dos-danger',
+            code: 'IMP-OLD',
+            displayCode: 'VIP-DANGER-01',
+            name: 'Tour VIP',
+            status: 'APPROVED',
+          }}
+          onClose={jest.fn()}
+          onConfirm={jest.fn()}
+        />
+        <DossierPurgeModal
+          open
+          dossier={{
+            id: 'dos-purge',
+            code: 'IMP-OLD-2',
+            displayCode: 'VIP-PURGE-02',
+            name: 'Tour Xóa Vĩnh Viễn',
+          }}
+          onClose={jest.fn()}
+          onConfirm={jest.fn()}
+        />
+      </>,
+    );
+
+    expect(screen.getByText('VIP-DANGER-01')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Gõ đúng "VIP-DANGER-01" để mở khóa')).toBeInTheDocument();
+    expect(screen.getByText('VIP-PURGE-02')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Gõ đúng "VIP-PURGE-02"')).toBeInTheDocument();
   });
 });
