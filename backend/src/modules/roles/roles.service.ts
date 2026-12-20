@@ -8,7 +8,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, In } from 'typeorm';
+import { Repository, DataSource } from 'typeorm';
 import { Role } from './entities/role.entity';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
@@ -64,7 +64,6 @@ export class RolesService {
 
     const existingRole = await this.roleRepository.findOne({
       where: { organizationId, code: normalizedCode },
-      withDeleted: true,
     });
 
     if (existingRole && !existingRole.deletedAt) {
@@ -79,24 +78,17 @@ export class RolesService {
       );
     }
 
-    if (existingRole?.deletedAt) {
-      // Role codes remain unique across soft-deleted rows. Restore prior custom
-      // non-system role so deleted custom codes can be reused safely.
-      existingRole.name = createRoleDto.name;
-      existingRole.description = createRoleDto.description;
-      existingRole.isSystem = false;
-      const restoredRole = await this.roleRepository.recover(existingRole);
-      const savedRole = await this.roleRepository.save(restoredRole);
-      await this.ensureBaselinePermissionsForRole(savedRole);
-      await this.auditLogsService.record({
+    const legacyDeletedRole = await this.roleRepository.findOne({
+      where: { organizationId, code: normalizedCode },
+      withDeleted: true,
+    });
+    if (legacyDeletedRole?.deletedAt) {
+      // Remove legacy soft-deleted roles left by older app versions instead of
+      // unexpectedly restoring a role that was previously deleted.
+      await this.roleRepository.delete({
+        id: legacyDeletedRole.id,
         organizationId,
-        actorUserId,
-        action: AuditAction.ROLE_CREATED,
-        entityType: AuditEntityType.ROLE,
-        entityId: savedRole.id,
-        afterData: this.auditSnapshot(savedRole),
       });
-      return savedRole;
     }
 
     const role = this.roleRepository.create({
@@ -222,10 +214,6 @@ export class RolesService {
   ): Promise<{ message: string }> {
     const role = await this.roleRepository.findOne({
       where: { id, organizationId },
-      relations: {
-        users: true,
-        rolePermissions: true,
-      },
     });
 
     if (!role) {
@@ -238,29 +226,82 @@ export class RolesService {
       );
     }
 
-    // Đếm số người dùng đang gán vai trò này
-    const count = role.users?.length || 0;
+    const beforeData = this.auditSnapshot(role);
+    const affectedUserIds = await this.dataSource.transaction(
+      async (manager) => {
+        // Lock the role row so another request cannot assign this role while its
+        // user links are being checked and removed.
+        const lockedRoleRows: Array<{ id: string }> = await manager.query(
+          `SELECT "id" FROM "roles"
+         WHERE "id" = $1 AND "organization_id" = $2 AND "deleted_at" IS NULL
+         FOR UPDATE`,
+          [id, organizationId],
+        );
+        if (!lockedRoleRows?.length) {
+          throw new NotFoundException(`Không tìm thấy vai trò với ID "${id}"`);
+        }
 
-    if (count > 0 && !force) {
-      throw new BadRequestException({
-        code: 'ROLE_HAS_ASSIGNED_USERS',
-        message: `Vai trò này hiện đang được gán cho ${count} nhân viên.`,
-        details: { count },
-      });
-    }
+        const assignedUsers: Array<{ user_id: string }> = await manager.query(
+          `SELECT "user_id" FROM "user_roles" WHERE "role_id" = $1 FOR UPDATE`,
+          [id],
+        );
+        const assignedCount = assignedUsers?.length ?? 0;
 
-    // Nếu đồng ý xóa bắt buộc (force), gỡ liên kết trong bảng trung gian user_roles trước
-    if (count > 0 && force) {
-      const affectedUserIds = role.users.map((user) => user.id);
-      role.users = [];
-      await this.roleRepository.save(role);
+        if (assignedCount > 0 && !force) {
+          throw new BadRequestException({
+            code: 'ROLE_HAS_ASSIGNED_USERS',
+            message: `Vai trò này hiện đang được gán cho ${assignedCount} nhân viên.`,
+            details: { count: assignedCount },
+          });
+        }
 
-      // Revoke existing sessions so the removed role's permissions stop applying immediately.
-      await this.authSessionStore.bumpAuthVersionAndInvalidate(affectedUserIds);
-    }
+        if (force && assignedCount > 0) {
+          const rolelessUsers: Array<{ user_id: string }> = await manager.query(
+            `SELECT assigned."user_id"
+           FROM "user_roles" assigned
+           WHERE assigned."role_id" = $1
+             AND NOT EXISTS (
+               SELECT 1
+               FROM "user_roles" other_assignment
+               INNER JOIN "roles" other_role
+                 ON other_role."id" = other_assignment."role_id"
+                AND other_role."deleted_at" IS NULL
+               WHERE other_assignment."user_id" = assigned."user_id"
+                 AND other_assignment."role_id" <> $1
+             )
+           FOR UPDATE OF assigned`,
+            [id],
+          );
 
-    // Tiến hành xóa mềm vai trò
-    await this.roleRepository.softRemove(role);
+          if (rolelessUsers?.length) {
+            throw new BadRequestException({
+              code: 'ROLE_WOULD_LEAVE_USERS_ROLELESS',
+              message: `Không thể xóa: ${rolelessUsers.length} nhân viên chỉ đang có vai trò này. Hãy gán vai trò khác trước.`,
+              details: { count: rolelessUsers.length },
+            });
+          }
+        }
+
+        // Revoke credentials before removing assignments. Run the DB updates in
+        // this transaction, then clear Redis after commit to avoid stale cache.
+        const userIds = force
+          ? await this.authSessionStore.bumpAuthVersionForRole(id, manager)
+          : [];
+
+        await manager.query(`DELETE FROM "user_roles" WHERE "role_id" = $1`, [
+          id,
+        ]);
+        await manager.delete(RolePermission, { roleId: id });
+        const deletion = await manager.delete(Role, { id, organizationId });
+        if (!deletion.affected) {
+          throw new NotFoundException(`Không tìm thấy vai trò với ID "${id}"`);
+        }
+
+        return userIds;
+      },
+    );
+
+    await this.authSessionStore.invalidateCache(affectedUserIds);
 
     await this.auditLogsService.record({
       organizationId,
@@ -268,10 +309,10 @@ export class RolesService {
       action: AuditAction.ROLE_DELETED,
       entityType: AuditEntityType.ROLE,
       entityId: id,
-      beforeData: this.auditSnapshot(role),
+      beforeData,
     });
 
-    return { message: 'Đã xóa vai trò thành công' };
+    return { message: 'Đã xóa vĩnh viễn vai trò thành công' };
   }
 
   async assignPermissions(
@@ -279,16 +320,23 @@ export class RolesService {
     assignPermissionsDto: AssignPermissionsDto,
     organizationId: string,
     actorUserId?: string,
+    actorRoles: string[] = [],
   ): Promise<{ message: string }> {
     const role = await this.findOne(id, organizationId);
-    if (role.isSystem) {
+    const canManageCeoAdminRole =
+      role.isSystem &&
+      role.code === 'CEO_ADMIN' &&
+      actorRoles.includes('CEO_ADMIN');
+    if (role.isSystem && !canManageCeoAdminRole) {
       throw new BadRequestException(
         'Không thể gán hoặc thay đổi quyền hạn của vai trò mặc định hệ thống',
       );
     }
 
     if (actorUserId) {
-      const assignedInline = (role.users ?? []).some((u) => u.id === actorUserId);
+      const assignedInline = (role.users ?? []).some(
+        (u) => u.id === actorUserId,
+      );
       const memberRows: { user_id: string }[] = !assignedInline
         ? await this.dataSource.query(
             `SELECT "user_id" FROM "user_roles" WHERE "role_id" = $1 AND "user_id" = $2 LIMIT 1`,
@@ -298,7 +346,7 @@ export class RolesService {
       const assignedInDb = (memberRows || []).some(
         (row) => row.user_id === actorUserId,
       );
-      if (assignedInline || assignedInDb) {
+      if ((assignedInline || assignedInDb) && !canManageCeoAdminRole) {
         throw new ForbiddenException(
           'Không thể tự thay đổi hoặc mở rộng quyền hạn trên vai trò đang gán cho chính bạn',
         );
@@ -328,7 +376,10 @@ export class RolesService {
               scope: p.scope || RoleScope.ALL,
             }),
           );
-          await transactionalEntityManager.save(RolePermission, rolePermissions);
+          await transactionalEntityManager.save(
+            RolePermission,
+            rolePermissions,
+          );
         }
 
         return this.authSessionStore.bumpAuthVersionForRole(

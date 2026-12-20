@@ -57,20 +57,39 @@ export default function RoleTableSection({
     mutationFn: ({ id, force = false }: { id: string; force?: boolean }) =>
       rbacService.deleteRole(id, force),
     onSuccess: () => {
-      message.success('Đã xóa vai trò');
+      message.success('Đã xóa vĩnh viễn vai trò');
       queryClient.invalidateQueries({ queryKey: queryKeys.users.roles() });
       queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
     },
     onError: (error: any, variables) => {
+      if (error?.code === 'ROLE_WOULD_LEAVE_USERS_ROLELESS') {
+        const blockedCount = error?.response?.data?.details?.count;
+        modal.warning({
+          title: 'Cần gán vai trò khác trước khi xóa',
+          content: `${blockedCount ?? 'Một số'} nhân viên chỉ đang có vai trò này. Hãy gán cho họ ít nhất một vai trò khác rồi thử xóa lại.`,
+          okText: 'Đã hiểu',
+        });
+        return;
+      }
+
       if (error?.code === 'ROLE_HAS_ASSIGNED_USERS' && !variables.force) {
         const assignedCount = error?.response?.data?.details?.count;
         modal.confirm({
           title: 'Vai trò đang được gán cho nhân viên',
-          content: `Xóa vai trò sẽ gỡ vai trò này khỏi ${assignedCount ?? 'các'} nhân viên đang được gán. Bạn có muốn tiếp tục không?`,
-          okText: 'Xóa và gỡ vai trò',
+          content: `Xóa vĩnh viễn sẽ gỡ vai trò này khỏi ${assignedCount ?? 'các'} nhân viên và thu hồi phiên đăng nhập hiện tại của họ. Tài khoản không bị xóa; quyền từ các vai trò khác vẫn được giữ. Bạn có muốn tiếp tục không?`,
+          okText: 'Xóa vĩnh viễn và gỡ vai trò',
           cancelText: 'Hủy',
           okButtonProps: { danger: true },
-          onOk: () => deleteRoleMutation.mutateAsync({ id: variables.id, force: true }),
+          onOk: async () => {
+            try {
+              await deleteRoleMutation.mutateAsync({
+                id: variables.id,
+                force: true,
+              });
+            } catch {
+              // The mutation displays its own error feedback.
+            }
+          },
         });
         return;
       }
@@ -154,9 +173,9 @@ export default function RoleTableSection({
           {!record.isSystem && (
             <Popconfirm
               title="Xóa vai trò này?"
-              description="Vai trò sẽ bị xóa mềm. Nếu đang được gán, hệ thống sẽ hỏi xác nhận trước khi gỡ khỏi nhân viên."
+              description="Vai trò sẽ bị xóa vĩnh viễn. Nếu đang được gán, bạn sẽ được hỏi xác nhận trước khi gỡ vai trò khỏi nhân viên. Nhân viên cần còn ít nhất một vai trò khác."
               onConfirm={() => deleteRoleMutation.mutate({ id: record.id })}
-              okText="Xóa"
+              okText="Xóa vĩnh viễn"
               cancelText="Hủy"
               okButtonProps={{ danger: true }}
             >

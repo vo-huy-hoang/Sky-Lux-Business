@@ -423,7 +423,6 @@ describe('DossiersService', () => {
           marketType: true,
           salesUser: true,
           operatorUser: true,
-          passengers: true,
           estimates: true,
         },
       });
@@ -1521,6 +1520,8 @@ describe('DossiersService', () => {
         limit: 10,
         status: DossierStatus.DRAFT,
         salesUserId: 'sales-uuid',
+        departureDateFrom: '2026-12-01',
+        departureDateTo: '2026-12-31',
         search: 'Hà Nội',
       };
 
@@ -1533,6 +1534,14 @@ describe('DossiersService', () => {
       expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
         'dossier.salesUserId = :salesUserId',
         { salesUserId: 'sales-uuid' },
+      );
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+        'dossier.startDate >= :departureDateFrom',
+        { departureDateFrom: '2026-12-01' },
+      );
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+        'dossier.startDate <= :departureDateTo',
+        { departureDateTo: '2026-12-31' },
       );
       expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
         expect.stringContaining('dossier.code ILIKE :search'),

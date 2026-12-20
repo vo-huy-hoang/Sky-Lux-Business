@@ -54,6 +54,121 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
   { code: 'dashboard.operator', name: 'Xem Dashboard Operator', module: 'DASHBOARD' },
   { code: 'dashboard.ceo', name: 'Xem Dashboard CEO', module: 'DASHBOARD' },
   { code: 'master_data.view', name: 'Xem danh mục hệ thống', module: 'MASTER' },
+  {
+    code: 'trash.access',
+    name: 'Truy cập thùng rác',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.users.view',
+    name: 'Xem tài khoản người dùng đã xóa',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.users.restore',
+    name: 'Khôi phục tài khoản người dùng',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.customers.view',
+    name: 'Xem khách hàng đã xóa',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.customers.restore',
+    name: 'Khôi phục khách hàng',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.contacts.view',
+    name: 'Xem liên hệ đã xóa',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.contacts.restore',
+    name: 'Khôi phục liên hệ',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.suppliers.view',
+    name: 'Xem nhà cung cấp đã xóa',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.suppliers.restore',
+    name: 'Khôi phục nhà cung cấp',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.departments.view',
+    name: 'Xem phòng ban đã xóa',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.departments.restore',
+    name: 'Khôi phục phòng ban',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.organizations.view',
+    name: 'Xem doanh nghiệp đã xóa',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.organizations.restore',
+    name: 'Khôi phục doanh nghiệp',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.tasks.view',
+    name: 'Xem công việc đã xóa',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.tasks.restore',
+    name: 'Khôi phục công việc',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.documents.view',
+    name: 'Xem tài liệu đã xóa',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.documents.restore',
+    name: 'Khôi phục tài liệu',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.attachments.view',
+    name: 'Xem tệp đính kèm đã xóa',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.attachments.restore',
+    name: 'Khôi phục tệp đính kèm',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.reports.view',
+    name: 'Xem báo cáo đã lưu bị xóa',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.reports.restore',
+    name: 'Khôi phục báo cáo đã lưu',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.estimates.view',
+    name: 'Xem dự toán đã xóa',
+    module: 'TRASH',
+  },
+  {
+    code: 'trash.estimates.restore',
+    name: 'Khôi phục dự toán',
+    module: 'TRASH',
+  },
 ];
 
 const duplicateCodes = PERMISSION_CATALOG.map(({ code }) => code).filter(

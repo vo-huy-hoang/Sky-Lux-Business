@@ -1,14 +1,29 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import { Modal, Card, Checkbox, Row, Col, Space, Button, message } from 'antd';
+import {
+  Alert,
+  App,
+  Modal,
+  Card,
+  Checkbox,
+  Row,
+  Col,
+  Space,
+  Button,
+} from 'antd';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { PermissionItem, rbacService } from '@/services/rbac.service';
 import { useRbacStore } from '../store';
 import { useShallow } from 'zustand/react/shallow';
 import { queryKeys } from '@/lib/query-keys';
 
+const PERMISSION_MODULE_LABELS: Record<string, string> = {
+  TRASH: 'Thùng rác',
+};
+
 export default function PermissionMatrixModal() {
+  const { message } = App.useApp();
   const queryClient = useQueryClient();
   const {
     isPermModalOpen,
@@ -43,6 +58,9 @@ export default function PermissionMatrixModal() {
 
   // 2. Fetch Detailed Role Permissions
   const selectedRoleId = selectedRoleForPerms?.id;
+  const isReadOnlySystemRole = Boolean(
+    selectedRoleForPerms?.isSystem && selectedRoleForPerms.code !== 'CEO_ADMIN',
+  );
   const { data: detailedRole } = useQuery({
     queryKey: queryKeys.users.roleDetail(selectedRoleId || undefined),
     queryFn: ({ signal }) => rbacService.getRole(selectedRoleId!, { signal }),
@@ -98,7 +116,9 @@ export default function PermissionMatrixModal() {
       open={isPermModalOpen}
       onCancel={closePermModal}
       onOk={() => {
-        if (selectedRoleForPerms) {
+        if (isReadOnlySystemRole) {
+          closePermModal();
+        } else if (selectedRoleForPerms) {
           assignPermsMutation.mutate({
             roleId: selectedRoleForPerms.id,
             codes: selectedPermCodes,
@@ -106,12 +126,21 @@ export default function PermissionMatrixModal() {
         }
       }}
       confirmLoading={assignPermsMutation.isPending}
-      okText="Lưu danh sách quyền"
+      okText={isReadOnlySystemRole ? 'Đóng' : 'Lưu danh sách quyền'}
       cancelText="Đóng"
+      cancelButtonProps={{ style: { display: isReadOnlySystemRole ? 'none' : undefined } }}
       width={900}
       destroyOnHidden
     >
       <div className="py-2 max-h-[65dvh] overflow-y-auto pr-2 space-y-6">
+        {isReadOnlySystemRole && (
+          <Alert
+            type="info"
+            showIcon
+            title="Vai trò hệ thống chỉ xem"
+            description="CEO_ADMIN có thể chỉnh quyền của vai trò CEO_ADMIN. Các vai trò hệ thống khác vẫn được bảo vệ khỏi thay đổi quyền."
+          />
+        )}
         <div className="flex justify-between items-center bg-blue-50 p-3 rounded-xl border border-blue-100">
           <span className="text-xs font-medium text-blue-900">
             Đã chọn: <strong>{selectedPermCodes.length}</strong> quyền
@@ -119,6 +148,7 @@ export default function PermissionMatrixModal() {
           <Space>
             <Button
               size="small"
+              disabled={isReadOnlySystemRole}
               onClick={() => {
                 const allCodes = Object.values(permissionsByModule).flatMap(
                   (list) => list.map((p) => p.code),
@@ -128,7 +158,11 @@ export default function PermissionMatrixModal() {
             >
               Chọn tất cả
             </Button>
-            <Button size="small" onClick={() => setSelectedPermCodes([])}>
+            <Button
+              size="small"
+              disabled={isReadOnlySystemRole}
+              onClick={() => setSelectedPermCodes([])}
+            >
               Bỏ chọn hết
             </Button>
           </Space>
@@ -150,11 +184,12 @@ export default function PermissionMatrixModal() {
               title={
                 <div className="flex justify-between items-center">
                   <span className="font-bold text-slate-800 text-sm">
-                    Phân hệ: {moduleName}
+                    Phân hệ: {PERMISSION_MODULE_LABELS[moduleName] || moduleName}
                   </span>
                   <Checkbox
                     checked={isAllSelected}
                     indeterminate={!isAllSelected && isSomeSelected}
+                    disabled={isReadOnlySystemRole}
                     onChange={(e) => {
                       if (e.target.checked) {
                         const merged = Array.from(
@@ -181,6 +216,7 @@ export default function PermissionMatrixModal() {
                   <Col xs={24} sm={12} key={perm.id}>
                     <Checkbox
                       checked={selectedPermCodes.includes(perm.code)}
+                      disabled={isReadOnlySystemRole}
                       onChange={(e) => {
                         if (e.target.checked) {
                           setSelectedPermCodes([...selectedPermCodes, perm.code]);

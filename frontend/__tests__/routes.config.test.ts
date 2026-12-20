@@ -265,9 +265,10 @@ describe('routes.config - Permission-Driven Dynamic Navigation', () => {
     );
     const paths = routes.map((r) => r.path);
 
-    // Streamlined from 14 items down to 12 items (and 11 in MainSidebar where /messages is filtered)
+    // Includes the trash route; MainSidebar filters /messages from this list.
     expect(paths).toEqual([
       '/dashboard',
+      '/trash',
       '/approvals',
       '/tasks',
       '/dossiers',

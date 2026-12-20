@@ -381,6 +381,15 @@ export const ROUTE_POLICY_DEFINITIONS: RoutePolicyDefinition[] = [
     order: 15,
   },
   {
+    key: '/trash',
+    path: '/trash',
+    label: 'Thùng rác',
+    title: 'Thùng rác',
+    subtitle: 'Xem và khôi phục dữ liệu đã xóa mềm trong hệ thống',
+    requiredPermissions: ['trash.access'],
+    order: 16,
+  },
+  {
     key: '/approvals',
     path: '/approvals',
     label: 'Hồ sơ chờ duyệt',

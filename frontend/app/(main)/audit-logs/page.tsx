@@ -358,40 +358,11 @@ export default function AuditLogsPage() {
       key: 'entityType',
       width: 130,
       render: (type: string) => (
-        <Tooltip title={`Mã đối tượng: ${type}`}>
+        <Tooltip title={`Loại đối tượng: ${type}`}>
           <Tag color="blue" className="text-xs">
             {getEntityTypeLabel(type)}
           </Tag>
         </Tooltip>
-      ),
-    },
-    {
-      title: 'Mã đối tượng',
-      dataIndex: 'entityId',
-      key: 'entityId',
-      width: 160,
-      ellipsis: true,
-      render: (entityId: string) => (
-        <Tooltip title={entityId}>
-          <Text code className="text-xs">
-            {entityId}
-          </Text>
-        </Tooltip>
-      ),
-    },
-    {
-      title: 'IP / Request ID',
-      key: 'clientInfo',
-      width: 180,
-      render: (_, record) => (
-        <div className="text-[11px] text-slate-500">
-          <div>IP: {record.ipAddress || '-'}</div>
-          {record.requestId && (
-            <div className="text-slate-400 font-mono truncate">
-              Req: {record.requestId}
-            </div>
-          )}
-        </div>
       ),
     },
     {
@@ -583,22 +554,9 @@ export default function AuditLogsPage() {
                   {getEntityTypeLabel(detailLog.entityType)}
                 </Tag>
               </Descriptions.Item>
-              <Descriptions.Item label="Mã đối tượng">
-                <Text copyable code>
-                  {detailLog.entityId}
-                </Text>
-              </Descriptions.Item>
-              <Descriptions.Item label="Địa chỉ IP">
-                {detailLog.ipAddress || '-'}
-              </Descriptions.Item>
               <Descriptions.Item label="User Agent">
                 <Text className="text-xs break-all">
                   {detailLog.userAgent || '-'}
-                </Text>
-              </Descriptions.Item>
-              <Descriptions.Item label="Request ID">
-                <Text code className="text-xs">
-                  {detailLog.requestId || '-'}
                 </Text>
               </Descriptions.Item>
             </Descriptions>
