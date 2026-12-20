@@ -3,7 +3,6 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { DossiersService } from './dossiers.service';
 import { DossiersController } from './dossiers.controller';
 import { Dossier } from './entities/dossier.entity';
-import { DossierPassenger } from './entities/dossier-passenger.entity';
 import { Payment } from './entities/payment.entity';
 import { Comment } from './entities/comment.entity';
 import { Customer } from '../customers/entities/customer.entity';
@@ -21,7 +20,6 @@ import { DossierAccessModule } from './dossier-access.module';
   imports: [
     TypeOrmModule.forFeature([
       Dossier,
-      DossierPassenger,
       Payment,
       Comment,
       Customer,

@@ -23,15 +23,18 @@ function DossiersContent() {
     salesUserId,
     isCeoAdmin,
     isOperator,
+    isSales,
     currentUser,
     hasPermission,
     hasRole,
     activeTab,
     setActiveTab,
     search,
+    departureDates,
     status,
     priority,
     handleSearchChange,
+    handleDepartureDateChange,
     handleStatusChange,
     handlePriorityChange,
     handleResetFilters,
@@ -63,6 +66,8 @@ function DossiersContent() {
 
   const activeTotal = data?.meta?.total ?? 0;
   const archivedTotal = archivedData?.meta?.total ?? 0;
+  const archivedCountLabel =
+    isArchivedLoading && !archivedData ? '…' : archivedTotal;
 
   return (
     <div
@@ -86,11 +91,13 @@ function DossiersContent() {
       <DossierFilterToolbar
         isOperator={isOperator}
         search={search}
+        departureDates={departureDates}
         status={status}
         priority={priority}
         salesUserId={salesUserId}
         salesUserName={data?.data?.[0]?.salesUser?.fullName}
         onSearchChange={handleSearchChange}
+        onDepartureDateChange={handleDepartureDateChange}
         onStatusChange={handleStatusChange}
         onPriorityChange={handlePriorityChange}
         onReset={handleResetFilters}
@@ -135,7 +142,7 @@ function DossiersContent() {
                           : 'bg-slate-100 text-slate-500'
                       }`}
                     >
-                      {archivedTotal}
+                      {archivedCountLabel}
                     </Tag>
                   </Space>
                 ),
@@ -163,6 +170,7 @@ function DossiersContent() {
             pageSize={pageSize}
             isLoading={isLoading}
             isOperator={isOperator}
+            isSales={isSales && !isCeoAdmin}
             deletingId={deletingId}
             currentUser={currentUser}
             hasPermission={hasPermission}

@@ -621,6 +621,23 @@ export class TasksService {
     };
   }
 
+  async restoreDeletedTask(user: CurrentUserPayload, id: string): Promise<any> {
+    const task = await this.taskRepository.findOne({
+      where: { id, organizationId: user.organizationId },
+      withDeleted: true,
+    });
+    if (!task?.deletedAt) {
+      throw new NotFoundException('Không tìm thấy công việc đã xóa');
+    }
+
+    await this.taskRepository.restore({
+      id,
+      organizationId: user.organizationId,
+    });
+    await this.invalidateTaskCaches(user.organizationId, id);
+    return { restored: true };
+  }
+
   async startTask(
     user: CurrentUserPayload,
     id: string,

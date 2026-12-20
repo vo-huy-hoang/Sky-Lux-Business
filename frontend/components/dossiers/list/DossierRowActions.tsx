@@ -50,11 +50,15 @@ export const DossierActiveRowActions: React.FC<
 
   return (
     <Space size={8}>
-      <Link href={`/dossiers/${record.id}`}>
-        <Button icon={<EyeOutlined />} className="skylux-outline-button">
-          Xem chi tiết
-        </Button>
-      </Link>
+      <Tooltip title="Xem chi tiết">
+        <Link href={`/dossiers/${record.id}`} aria-label="Xem chi tiết">
+          <Button
+            icon={<EyeOutlined />}
+            className="skylux-outline-button"
+            aria-label="Xem chi tiết"
+          />
+        </Link>
+      </Tooltip>
       {canDeleteThisDossier ? (
         requiresDangerConfirmation ? (
           <Tooltip title={confirmTooltip}>

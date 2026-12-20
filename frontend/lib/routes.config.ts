@@ -16,6 +16,7 @@ import {
   SettingOutlined,
   HistoryOutlined,
   BankOutlined,
+  DeleteOutlined,
 } from '@ant-design/icons';
 import {
   UserContext,
@@ -36,6 +37,7 @@ export interface AppRoute extends RoutePolicyDefinition {
 export const ROUTE_ICON_MAP: Record<string, React.ReactNode> = {
   '/dashboard': React.createElement(DashboardOutlined),
   '/organizations': React.createElement(BankOutlined),
+  '/trash': React.createElement(DeleteOutlined),
   '/approvals': React.createElement(AuditOutlined),
   '/tasks': React.createElement(CheckSquareOutlined),
   '/dossiers': React.createElement(FolderOpenOutlined),

@@ -155,6 +155,11 @@
     color: var(--color-text);
   }
 
+  .dossier-list-table .ant-table-thead > tr > th,
+  .dossier-list-table .ant-table-tbody > tr > td {
+    padding-inline: 8px;
+  }
+
   .skylux-table .ant-table-thead > tr > th {
     background: var(--color-surface-muted);
     border-bottom-color: var(--color-divider);

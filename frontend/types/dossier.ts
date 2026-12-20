@@ -147,6 +147,8 @@ export interface QueryDossierParams {
   search?: string;
   status?: string;
   statuses?: string[];
+  departureDateFrom?: string;
+  departureDateTo?: string;
   scheduleFrom?: string;
   scheduleTo?: string;
   unscheduledOnly?: boolean;

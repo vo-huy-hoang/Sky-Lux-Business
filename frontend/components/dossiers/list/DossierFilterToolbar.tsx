@@ -1,7 +1,8 @@
 'use client';
 
 import React from 'react';
-import { Button, Card, Input, Select } from 'antd';
+import dayjs from 'dayjs';
+import { Button, Card, DatePicker, Input, Select } from 'antd';
 import {
   CheckCircleOutlined,
   ReloadOutlined,
@@ -31,11 +32,13 @@ const priorityOptions = [
 export interface DossierFilterToolbarProps {
   isOperator: boolean;
   search: string;
+  departureDates?: [string, string];
   status?: string;
   priority?: string;
   salesUserId?: string;
   salesUserName?: string;
   onSearchChange: (value: string) => void;
+  onDepartureDateChange: (value?: [string, string]) => void;
   onStatusChange: (value: string | undefined) => void;
   onPriorityChange: (value: string | undefined) => void;
   onReset: () => void;
@@ -45,11 +48,13 @@ export interface DossierFilterToolbarProps {
 export const DossierFilterToolbar: React.FC<DossierFilterToolbarProps> = ({
   isOperator,
   search,
+  departureDates,
   status,
   priority,
   salesUserId,
   salesUserName,
   onSearchChange,
+  onDepartureDateChange,
   onStatusChange,
   onPriorityChange,
   onReset,
@@ -64,8 +69,8 @@ export const DossierFilterToolbar: React.FC<DossierFilterToolbarProps> = ({
         <div
           className={`grid grid-cols-1 gap-4 ${
             isOperator
-              ? 'xl:grid-cols-[minmax(280px,1.65fr)_180px_180px_auto]'
-              : 'md:grid-cols-[minmax(260px,1.4fr)_180px_180px_auto]'
+              ? 'xl:grid-cols-[minmax(280px,1.65fr)_260px_180px_180px_auto]'
+              : 'md:grid-cols-[minmax(260px,1.4fr)_260px_180px_180px_auto]'
           }`}
           suppressHydrationWarning
         >
@@ -75,6 +80,22 @@ export const DossierFilterToolbar: React.FC<DossierFilterToolbarProps> = ({
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
             allowClear
+          />
+          <DatePicker.RangePicker
+            value={
+              departureDates
+                ? [dayjs(departureDates[0]), dayjs(departureDates[1])]
+                : null
+            }
+            format="DD/MM/YYYY"
+            placeholder={['Từ ngày đi', 'Đến ngày đi']}
+            onChange={(dates) =>
+              onDepartureDateChange(
+                dates?.[0] && dates[1]
+                  ? [dates[0].format('YYYY-MM-DD'), dates[1].format('YYYY-MM-DD')]
+                  : undefined,
+              )
+            }
           />
           <Select
             placeholder="Trạng thái"

@@ -1,0 +1,32 @@
+export type TrashEntityType =
+  | 'users'
+  | 'customers'
+  | 'contacts'
+  | 'suppliers'
+  | 'departments'
+  | 'organizations'
+  | 'tasks'
+  | 'documents'
+  | 'attachments'
+  | 'reports'
+  | 'estimates';
+
+export interface TrashItem {
+  id: string;
+  name: string;
+  details?: string;
+  relatedName?: string;
+  deletedAt: string;
+  canRestore: boolean;
+  restoreBlockedReason?: string;
+}
+
+export interface TrashResponse {
+  data: TrashItem[];
+  meta: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+}

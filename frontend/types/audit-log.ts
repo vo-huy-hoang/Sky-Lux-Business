@@ -14,12 +14,9 @@ export interface AuditLogItem {
   action: string;
   description?: string | null;
   entityType: string;
-  entityId: string;
   beforeData?: Record<string, any> | null;
   afterData?: Record<string, any> | null;
-  ipAddress?: string | null;
   userAgent?: string | null;
-  requestId?: string | null;
   createdAt: string;
   updatedAt: string;
   actor?: AuditLogActor;

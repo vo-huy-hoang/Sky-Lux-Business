@@ -35,13 +35,14 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { suppliersService } from '@/services/suppliers.service';
-import { CreateSupplierInput, SupplierItem, SupplierStatus } from '@/types/supplier';
+import { SupplierItem, SupplierStatus } from '@/types/supplier';
 import { SupplierFormModal } from './SupplierFormModal';
 import { SupplierDetailDrawer } from './SupplierDetailDrawer';
 import dayjs from 'dayjs';
 import { formatCurrency } from '@/lib/financial-calculations';
 import { queryKeys } from '@/lib/query-keys';
 import { useDebounce } from '@/hooks/use-debounce';
+import { TrashEntityArchiveSwitcher } from '@/components/trash/TrashEntityArchiveSwitcher';
 import {
   parseSupplierExcel,
   SupplierImportParseResult,
@@ -53,6 +54,7 @@ import {
 
 const { Title, Text } = Typography;
 const { Option } = Select;
+const EMPTY_SUPPLIER_IMPORT_ROWS: SupplierImportParseResult['rows'] = [];
 
 export function SupplierManagementContent() {
   const { message } = App.useApp();
@@ -62,6 +64,7 @@ export function SupplierManagementContent() {
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 350);
   const [status, setStatus] = useState<SupplierStatus | undefined>();
+  const [supplierListMode, setSupplierListMode] = useState<'active' | 'archived'>('active');
 
   const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(
     null,
@@ -78,11 +81,12 @@ export function SupplierManagementContent() {
   const [isImporting, setIsImporting] = useState(false);
   const [importResultErrors, setImportResultErrors] = useState<string[]>([]);
 
+  const previewRows = importPreview?.rows ?? EMPTY_SUPPLIER_IMPORT_ROWS;
   const filteredPreviewRows = useMemo(() => {
-    if (!importPreview?.rows) return [];
-    if (!previewSearchText.trim()) return importPreview.rows;
+    if (previewRows.length === 0) return [];
+    if (!previewSearchText.trim()) return previewRows;
     const searchLower = stripVietnameseDiacritics(previewSearchText);
-    return importPreview.rows.filter((row) => {
+    return previewRows.filter((row) => {
       const code = stripVietnameseDiacritics(row.input.code || '');
       const name = stripVietnameseDiacritics(row.input.name || '');
       const type = stripVietnameseDiacritics(row.input.supplierTypeName || '');
@@ -92,7 +96,7 @@ export function SupplierManagementContent() {
         type.includes(searchLower)
       );
     });
-  }, [importPreview?.rows, previewSearchText]);
+  }, [previewRows, previewSearchText]);
 
   const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: queryKeys.suppliers.list({
@@ -393,7 +397,7 @@ export function SupplierManagementContent() {
             Quản lý danh sách đối tác cung cấp dịch vụ (Khách sạn, Vận chuyển, Nhà hàng, Hàng không...)
           </Text>
         </div>
-        <Space size="small" wrap>
+        {supplierListMode === 'active' && <Space size="small" wrap>
           <input
             ref={importFileRef}
             type="file"
@@ -417,9 +421,17 @@ export function SupplierManagementContent() {
           >
             Thêm nhà cung cấp
           </Button>
-        </Space>
+        </Space>}
       </div>
 
+      <TrashEntityArchiveSwitcher
+        entity="suppliers"
+        activeLabel="Nhà cung cấp hoạt động"
+        activeCount={data?.meta?.total}
+        mode={supplierListMode}
+        onModeChange={setSupplierListMode}
+        activeContent={
+          <>
       {/* Filter Card */}
       <Card style={{ marginBottom: 16 }}>
         <Space size="middle" wrap style={{ width: '100%' }}>
@@ -487,6 +499,9 @@ export function SupplierManagementContent() {
           }}
         />
       </Card>
+          </>
+        }
+      />
 
       {/* Form Modal (Create / Edit) */}
       <SupplierFormModal

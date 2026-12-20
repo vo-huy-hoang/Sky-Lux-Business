@@ -239,4 +239,10 @@ export const queryKeys = {
     financeSummary: (dossierId?: string) =>
       [...queryKeys.payments.all, 'finance-summary', dossierId || ''] as const,
   },
+
+  trash: {
+    all: ['trash'] as const,
+    list: (entity?: string, params?: Record<string, unknown>) =>
+      [...queryKeys.trash.all, entity || '', params || {}] as const,
+  },
 };
