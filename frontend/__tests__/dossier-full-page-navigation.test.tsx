@@ -120,7 +120,7 @@ describe('Dossier Navigation - Full Page & Drawer Removal', () => {
     });
   });
 
-  it('renders "Xem chi tiết" as a direct full-page Link without Drawer', () => {
+  it('renders an icon-only detail action as a direct full-page Link without Drawer', () => {
     render(<DossiersPage />);
 
     // Check that dossier code is rendered
@@ -132,7 +132,7 @@ describe('Dossier Navigation - Full Page & Drawer Removal', () => {
     expect(codeLink).toHaveAttribute('href', '/dossiers/dossier-uuid-1234');
 
     // Check "Xem chi tiết" action link
-    const detailBtn = screen.getByText('Xem chi tiết');
+    const detailBtn = screen.getByRole('button', { name: 'Xem chi tiết' });
     const detailLink = detailBtn.closest('a');
     expect(detailLink).not.toBeNull();
     expect(detailLink).toHaveAttribute('href', '/dossiers/dossier-uuid-1234');

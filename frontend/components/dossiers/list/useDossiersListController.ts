@@ -33,6 +33,7 @@ export function useDossiersListController() {
 
   const isExecutiveAdmin = useAuthStore((state) => state.isExecutiveAdmin);
   const isOperatorFn = useAuthStore((state) => state.isOperator);
+  const isSalesFn = useAuthStore((state) => state.isSales);
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const hasRole = useAuthStore((state) => state.hasRole);
   const currentUser = useAuthStore((state) => state.user);
@@ -41,6 +42,7 @@ export function useDossiersListController() {
     typeof isExecutiveAdmin === 'function' ? isExecutiveAdmin() : false;
   const isOperator =
     typeof isOperatorFn === 'function' ? isOperatorFn() : false;
+  const isSales = typeof isSalesFn === 'function' ? isSalesFn() : false;
 
   const { mutateAsync: deleteDossierMutation } = useDeleteDossier();
   const { mutateAsync: restoreDossierMutation } = useRestoreDossier();
@@ -62,6 +64,7 @@ export function useDossiersListController() {
 
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 350);
+  const [departureDates, setDepartureDates] = useState<[string, string] | undefined>();
 
   const [statusOverride, setStatusOverride] = useState<{
     forParam: string | undefined;
@@ -85,6 +88,8 @@ export function useDossiersListController() {
     page,
     limit: pageSize,
     search: debouncedSearch || undefined,
+    departureDateFrom: departureDates?.[0],
+    departureDateTo: departureDates?.[1],
     status: status || undefined,
     priority: priority || undefined,
     salesUserId: salesUserId || undefined,
@@ -99,11 +104,10 @@ export function useDossiersListController() {
       page: archivedPage,
       limit: archivedPageSize,
       search: debouncedSearch || undefined,
+      departureDateFrom: departureDates?.[0],
+      departureDateTo: departureDates?.[1],
       status: status || undefined,
       salesUserId: salesUserId || undefined,
-    },
-    {
-      enabled: activeTab === 'archived',
     },
   );
 
@@ -203,6 +207,15 @@ export function useDossiersListController() {
     setPage(1);
   }, []);
 
+  const handleDepartureDateChange = useCallback(
+    (value?: [string, string]) => {
+      setDepartureDates(value);
+      setPage(1);
+      setArchivedPage(1);
+    },
+    [],
+  );
+
   const handleStatusChange = useCallback(
     (value: string | undefined) => {
       setStatusOverride({
@@ -227,6 +240,7 @@ export function useDossiersListController() {
 
   const handleResetFilters = useCallback(() => {
     setSearch('');
+    setDepartureDates(undefined);
     setStatusOverride({ forParam: statusParam, value: undefined });
     setPriorityOverride({ forParam: priorityParam, value: undefined });
     setPage(1);
@@ -247,15 +261,18 @@ export function useDossiersListController() {
     salesUserId,
     isCeoAdmin,
     isOperator,
+    isSales,
     currentUser,
     hasPermission,
     hasRole,
     activeTab,
     setActiveTab,
     search,
+    departureDates,
     status,
     priority,
     handleSearchChange,
+    handleDepartureDateChange,
     handleStatusChange,
     handlePriorityChange,
     handleResetFilters,

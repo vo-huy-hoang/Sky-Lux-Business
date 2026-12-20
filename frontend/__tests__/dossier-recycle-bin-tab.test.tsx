@@ -289,7 +289,7 @@ describe('Ticket 03: Dossier Recycle Bin Tab, Scoped Display & Restore/Purge Act
   });
 });
 
-describe('Ticket 05: Server-backed Dossiers KPIs & Archived Tab Gating', () => {
+describe('Ticket 05: Server-backed Dossiers KPIs & Archived Counts', () => {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -354,7 +354,7 @@ describe('Ticket 05: Server-backed Dossiers KPIs & Archived Tab Gating', () => {
     expect(screen.getAllByText('42').length).toBeGreaterThanOrEqual(1);
   });
 
-  it('does not fetch archived dossiers on initial Active tab mount, and fetches only when switching to Archived tab', async () => {
+  it('loads the archived count on initial Active tab mount', async () => {
     (dossiersService.getDossiers as jest.Mock).mockResolvedValue({
       data: [],
       meta: {
@@ -367,7 +367,7 @@ describe('Ticket 05: Server-backed Dossiers KPIs & Archived Tab Gating', () => {
     });
     (dossiersService.getArchivedDossiers as jest.Mock).mockResolvedValue({
       data: [],
-      meta: { page: 1, pageSize: 10, total: 0, totalPages: 0 },
+      meta: { page: 1, pageSize: 10, total: 7, totalPages: 1 },
     });
 
     render(
@@ -382,12 +382,9 @@ describe('Ticket 05: Server-backed Dossiers KPIs & Archived Tab Gating', () => {
       expect(dossiersService.getDossiers).toHaveBeenCalledTimes(1);
     });
 
-    expect(dossiersService.getArchivedDossiers).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByText('Thùng rác / Đã lưu trữ'));
-
     await waitFor(() => {
       expect(dossiersService.getArchivedDossiers).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('7')).toBeInTheDocument();
     });
   });
 });

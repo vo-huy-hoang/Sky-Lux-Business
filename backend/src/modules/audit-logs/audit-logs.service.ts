@@ -179,12 +179,9 @@ export class AuditLogsService {
       action: log.action,
       description: log.description ?? describeAuditAction(log.action),
       entityType: log.entityType,
-      entityId: log.entityId,
       beforeData: this.sanitizeAuditData(log.beforeData ?? null),
       afterData: this.sanitizeAuditData(log.afterData ?? null),
-      ipAddress: log.ipAddress ?? null,
       userAgent: log.userAgent ?? null,
-      requestId: log.requestId ?? null,
       createdAt: log.createdAt,
       updatedAt: log.updatedAt,
       ...(log.actor

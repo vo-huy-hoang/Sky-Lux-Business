@@ -20,7 +20,6 @@ import {
 import { Dossier } from './entities/dossier.entity';
 import { Comment } from './entities/comment.entity';
 import { Payment } from './entities/payment.entity';
-import { DossierPassenger } from './entities/dossier-passenger.entity';
 import { Estimate } from '../estimates/entities/estimate.entity';
 import { Customer } from '../customers/entities/customer.entity';
 import { CustomerAccessPolicyService } from '../customers/customer-access-policy.service';
@@ -172,6 +171,8 @@ export class DossiersService {
       search,
       status,
       statuses,
+      departureDateFrom,
+      departureDateTo,
       scheduleFrom,
       scheduleTo,
       unscheduledOnly,
@@ -195,6 +196,17 @@ export class DossiersService {
       } else if (status) {
         queryBuilder.andWhere('dossier.status = :status', { status });
       }
+    }
+
+    if (departureDateFrom) {
+      queryBuilder.andWhere('dossier.startDate >= :departureDateFrom', {
+        departureDateFrom,
+      });
+    }
+    if (departureDateTo) {
+      queryBuilder.andWhere('dossier.startDate <= :departureDateTo', {
+        departureDateTo,
+      });
     }
 
     if (unscheduledOnly) {
@@ -306,7 +318,15 @@ export class DossiersService {
       Dossier & { deletedByUser?: unknown; deletionReason?: string | null }
     >
   > {
-    const { page, limit, search, status, salesUserId } = queryDto;
+    const {
+      page,
+      limit,
+      search,
+      status,
+      salesUserId,
+      departureDateFrom,
+      departureDateTo,
+    } = queryDto;
     const organizationId = user.organizationId;
 
     const queryBuilder = this.dossierRepository
@@ -343,6 +363,17 @@ export class DossiersService {
 
     if (status) {
       queryBuilder.andWhere('dossier.status = :status', { status });
+    }
+
+    if (departureDateFrom) {
+      queryBuilder.andWhere('dossier.startDate >= :departureDateFrom', {
+        departureDateFrom,
+      });
+    }
+    if (departureDateTo) {
+      queryBuilder.andWhere('dossier.startDate <= :departureDateTo', {
+        departureDateTo,
+      });
     }
 
     if (salesUserId) {
@@ -430,7 +461,6 @@ export class DossiersService {
         marketType: true,
         salesUser: true,
         operatorUser: true,
-        passengers: true,
         estimates: true,
       },
     });
@@ -467,7 +497,7 @@ export class DossiersService {
           entityType: AuditEntityType.DOSSIER,
           entityId: id,
           afterData: {
-            fields: ['customer', 'passengers', 'estimates', 'assignment'],
+            fields: ['customer', 'estimates', 'assignment'],
           },
         })
         .catch((err: Error) => {
@@ -1242,7 +1272,6 @@ export class DossiersService {
     }
 
     await this.dataSource.transaction(async (manager) => {
-      await manager.delete(DossierPassenger, { dossierId: id });
       await manager.delete(Comment, { dossierId: id });
       await manager.delete(Estimate, {
         dossierId: id,

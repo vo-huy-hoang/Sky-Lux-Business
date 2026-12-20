@@ -11,6 +11,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { RoleScope } from '../../common/enums';
+import { AuthSessionStore } from '../auth/auth-session.store';
 
 describe('RBAC Security & Tenant Boundary (Integration)', () => {
   let controller: RolesController;
@@ -36,10 +37,27 @@ describe('RBAC Security & Tenant Boundary (Integration)', () => {
   };
 
   const mockEntityManager = {
-    delete: jest.fn(),
+    delete: jest.fn().mockResolvedValue({ affected: 1 }),
     create: jest.fn((entity: any, data: any) => data),
     save: jest.fn(),
+    query: jest.fn().mockImplementation((queryStr: string) => {
+      if (queryStr.includes('SELECT "id" FROM "roles"')) {
+        return [{ id: 'custom-role-uuid' }];
+      }
+      if (queryStr.includes('SELECT assigned."user_id"')) {
+        return [];
+      }
+      if (queryStr.includes('SELECT "user_id" FROM "user_roles"')) {
+        return [{ user_id: 'user1-uuid' }, { user_id: 'user2-uuid' }];
+      }
+      return [];
+    }),
   } as unknown as EntityManager;
+
+  const mockAuthSessionStore = {
+    bumpAuthVersionForRole: jest.fn().mockResolvedValue(['user1-uuid']),
+    invalidateCache: jest.fn().mockResolvedValue(undefined),
+  };
 
   const mockDataSource = {
     query: jest.fn().mockResolvedValue([]),
@@ -64,6 +82,10 @@ describe('RBAC Security & Tenant Boundary (Integration)', () => {
         {
           provide: AuditLogsService,
           useValue: { record: jest.fn().mockResolvedValue(undefined) },
+        },
+        {
+          provide: AuthSessionStore,
+          useValue: mockAuthSessionStore,
         },
       ],
     }).compile();
@@ -194,26 +216,24 @@ describe('RBAC Security & Tenant Boundary (Integration)', () => {
       } as Role;
 
       roleRepository.findOne.mockResolvedValue(roleWithUsers);
-      roleRepository.save.mockResolvedValue({
-        ...roleWithUsers,
-        users: [],
-      });
-      roleRepository.softRemove.mockResolvedValue({
-        ...roleWithUsers,
-        users: [],
-      });
 
       const result = await controller.remove(roleId, orgA, 'true');
 
-      expect(roleRepository.save).toHaveBeenCalledWith(
-        expect.objectContaining({ users: [] }),
+      expect(mockEntityManager.query).toHaveBeenCalledWith(
+        'DELETE FROM "user_roles" WHERE "role_id" = $1',
+        [roleId],
       );
-      expect(mockDataSource.query).toHaveBeenCalledWith(
-        expect.stringContaining('UPDATE "users"'),
-        [['user1-uuid']],
+      expect(mockEntityManager.delete).toHaveBeenCalledWith(
+        Role,
+        { id: roleId, organizationId: orgA },
       );
-      expect(roleRepository.softRemove).toHaveBeenCalled();
-      expect(result).toEqual({ message: 'Đã xóa vai trò thành công' });
+      expect(mockAuthSessionStore.bumpAuthVersionForRole).toHaveBeenCalledWith(
+        roleId,
+        mockEntityManager,
+      );
+      expect(result).toEqual({
+        message: 'Đã xóa vĩnh viễn vai trò thành công',
+      });
     });
   });
 });

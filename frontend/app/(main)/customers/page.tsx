@@ -44,6 +44,7 @@ import { useRouter } from 'next/navigation';
 import { useDebounce } from '@/hooks/use-debounce';
 import { SupplierManagementContent } from '../suppliers/components/SupplierManagementContent';
 import { PartnerDirectorySwitcher } from '@/components/common/PartnerDirectorySwitcher';
+import { TrashEntityArchiveSwitcher } from '@/components/trash/TrashEntityArchiveSwitcher';
 import {
   extractSafeCustomerErrorMessage,
   resolveCustomerDirectoryViewState,
@@ -84,6 +85,7 @@ export default function CustomersPage() {
   const [customerTypeGroup, setCustomerTypeGroup] = useState<CustomerTypeGroup | undefined>();
   const [status, setStatus] = useState<string | undefined>();
   const [activeDirectoryTab, setActiveDirectoryTab] = useState<'customers' | 'suppliers'>('customers');
+  const [customerListMode, setCustomerListMode] = useState<'active' | 'archived'>('active');
 
   const listParams = {
     page,
@@ -306,7 +308,14 @@ export default function CustomersPage() {
       {activeDirectoryTab === 'suppliers' && isCeoAdmin ? (
         <SupplierManagementContent />
       ) : (
-        <>
+        <TrashEntityArchiveSwitcher
+          entity="customers"
+          activeLabel="Khách hàng hoạt động"
+          activeCount={data?.meta?.total}
+          mode={customerListMode}
+          onModeChange={setCustomerListMode}
+          activeContent={
+            <>
       <Card className="skylux-card">
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_220px_220px_auto_auto]">
           <Input
@@ -412,7 +421,9 @@ export default function CustomersPage() {
           />
         )}
       </Card>
-        </>
+            </>
+          }
+        />
       )}
     </div>
   );

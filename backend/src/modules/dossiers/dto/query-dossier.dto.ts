@@ -46,6 +46,24 @@ export class QueryDossierDto extends PaginationQueryDto {
   statuses?: DossierStatus[];
 
   @ApiPropertyOptional({
+    description: 'Ngày đi từ (YYYY-MM-DD), lọc theo ngày khởi hành của hồ sơ',
+  })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'departureDateFrom phải đúng định dạng YYYY-MM-DD',
+  })
+  @IsOptional()
+  departureDateFrom?: string;
+
+  @ApiPropertyOptional({
+    description: 'Ngày đi đến (YYYY-MM-DD), lọc theo ngày khởi hành của hồ sơ',
+  })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'departureDateTo phải đúng định dạng YYYY-MM-DD',
+  })
+  @IsOptional()
+  departureDateTo?: string;
+
+  @ApiPropertyOptional({
     description:
       'Ngày bắt đầu cửa sổ lịch trình (YYYY-MM-DD), lọc các hồ sơ giao với khoảng thời gian',
   })

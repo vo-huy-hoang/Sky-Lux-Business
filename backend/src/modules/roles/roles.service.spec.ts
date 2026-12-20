@@ -6,7 +6,7 @@ import {
   BadRequestException,
   ForbiddenException,
 } from '@nestjs/common';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, DeleteResult, Repository } from 'typeorm';
 import { RolesService } from './roles.service';
 import { Role } from './entities/role.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
@@ -30,6 +30,7 @@ describe('RolesService', () => {
   const mockRepository = {
     create: jest.fn(),
     save: jest.fn(),
+    delete: jest.fn(),
     recover: jest.fn(),
     find: jest.fn(),
     findOne: jest.fn(),
@@ -37,12 +38,15 @@ describe('RolesService', () => {
   };
 
   const mockEntityManager = {
-    delete: jest.fn(),
+    delete: jest.fn().mockResolvedValue({ affected: 1 }),
     create: jest.fn((entity: any, data: any) => data),
     save: jest.fn(),
-    query: jest.fn().mockImplementation(async (queryStr: string) => {
-      if (queryStr.includes('SELECT "user_id"')) {
-        return [{ user_id: 'user-1' }, { user_id: 'user-2' }];
+    query: jest.fn().mockImplementation((queryStr: string) => {
+      if (queryStr.includes('SELECT "id" FROM "roles"')) {
+        return [{ id: roleId }];
+      }
+      if (queryStr.includes('SELECT "user_id" FROM "user_roles"')) {
+        return [{ user_id: 'user-1' }];
       }
       return undefined;
     }),
@@ -52,7 +56,9 @@ describe('RolesService', () => {
     transaction: jest.fn((cb: (em: any) => Promise<any>) =>
       cb(mockEntityManager as any),
     ),
-    query: jest.fn().mockResolvedValue([{ user_id: 'user-1' }, { user_id: 'user-2' }]),
+    query: jest
+      .fn()
+      .mockResolvedValue([{ user_id: 'user-1' }, { user_id: 'user-2' }]),
   };
 
   beforeEach(async () => {
@@ -118,7 +124,10 @@ describe('RolesService', () => {
 
       const result = await service.create(dto, orgId);
 
-      expect(repository.findOne).toHaveBeenCalledWith({
+      expect(repository.findOne).toHaveBeenNthCalledWith(1, {
+        where: { organizationId: orgId, code: dto.code },
+      });
+      expect(repository.findOne).toHaveBeenNthCalledWith(2, {
         where: { organizationId: orgId, code: dto.code },
         withDeleted: true,
       });
@@ -138,7 +147,7 @@ describe('RolesService', () => {
       );
     });
 
-    it('should restore a soft-deleted role when its code is reused', async () => {
+    it('should physically remove a legacy soft-deleted role before reusing its code', async () => {
       const deletedRole = {
         id: roleId,
         organizationId: orgId,
@@ -148,24 +157,31 @@ describe('RolesService', () => {
         isSystem: false,
         deletedAt: new Date(),
       } as Role;
-      repository.findOne.mockResolvedValue(deletedRole);
-      repository.recover.mockImplementation(async (role) => ({
-        ...role,
-        deletedAt: undefined,
-      } as Role));
-      repository.save.mockImplementation(async (role) => role as Role);
+      repository.findOne
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(deletedRole);
+      repository.delete.mockResolvedValue({ affected: 1 } as DeleteResult);
+      repository.create.mockReturnValue({
+        ...dto,
+        organizationId: orgId,
+        isSystem: false,
+      } as Role);
+      repository.save.mockResolvedValue({
+        id: 'new-role-uuid',
+        ...dto,
+        organizationId: orgId,
+        isSystem: false,
+      } as Role);
 
       const result = await service.create(dto, orgId);
 
-      expect(repository.recover).toHaveBeenCalledWith(
-        expect.objectContaining({
-          id: roleId,
-          name: dto.name,
-          description: dto.description,
-        }),
-      );
-      expect(result).toMatchObject({
+      expect(repository.delete).toHaveBeenCalledWith({
         id: roleId,
+        organizationId: orgId,
+      });
+      expect(repository.recover).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        id: 'new-role-uuid',
         code: dto.code,
         name: dto.name,
       });
@@ -175,7 +191,10 @@ describe('RolesService', () => {
       'should return ConflictException when the database rejects a concurrent duplicate code (%s)',
       async (constraint) => {
         repository.findOne.mockResolvedValue(null);
-        repository.create.mockReturnValue({ ...dto, organizationId: orgId } as Role);
+        repository.create.mockReturnValue({
+          ...dto,
+          organizationId: orgId,
+        } as Role);
         repository.save.mockRejectedValue({
           code: '23505',
           constraint,
@@ -187,19 +206,23 @@ describe('RolesService', () => {
       },
     );
 
-    it.each(['SUPER_ADMIN', 'CEO_ADMIN', ' super_admin ', 'SALES', 'OPERATOR', 'ACCOUNTANT'])(
-      'rejects creating custom or reserved role with protected code %s (even when soft-deleted)',
+    it.each([
+      'SUPER_ADMIN',
+      'CEO_ADMIN',
+      ' super_admin ',
+      'SALES',
+      'OPERATOR',
+      'ACCOUNTANT',
+    ])(
+      'rejects creating custom or reserved role with protected code %s',
       async (protectedCode) => {
-        repository.findOne.mockResolvedValue({
-          id: 'soft-deleted-id',
-          code: protectedCode.trim().toUpperCase(),
-          deletedAt: new Date(),
-        } as Role);
+        repository.findOne.mockResolvedValue(null);
 
         await expect(
           service.create({ code: protectedCode, name: 'Spoofed Role' }, orgId),
         ).rejects.toThrow(BadRequestException);
         expect(repository.recover).not.toHaveBeenCalled();
+        expect(repository.delete).not.toHaveBeenCalled();
         expect(repository.save).not.toHaveBeenCalled();
       },
     );
@@ -312,14 +335,27 @@ describe('RolesService', () => {
       users: [] as any[],
     } as Role;
 
-    it('should soft delete role when no active users are assigned', async () => {
+    it('should physically delete role when no users are assigned', async () => {
       repository.findOne.mockResolvedValue(customRole);
-      repository.softRemove.mockResolvedValue(customRole);
+      mockEntityManager.query.mockImplementation((queryStr: string) => {
+        if (queryStr.includes('SELECT "id" FROM "roles"')) {
+          return [{ id: roleId }];
+        }
+        if (queryStr.includes('SELECT "user_id" FROM "user_roles"')) {
+          return [];
+        }
+        return undefined;
+      });
 
       const result = await service.remove(roleId, orgId);
 
-      expect(repository.softRemove).toHaveBeenCalledWith(customRole);
-      expect(result).toEqual({ message: 'Đã xóa vai trò thành công' });
+      expect(mockEntityManager.delete).toHaveBeenCalledWith(Role, {
+        id: roleId,
+        organizationId: orgId,
+      });
+      expect(result).toEqual({
+        message: 'Đã xóa vĩnh viễn vai trò thành công',
+      });
     });
 
     it('should throw BadRequestException when trying to delete system role', async () => {
@@ -337,6 +373,15 @@ describe('RolesService', () => {
       } as Role;
 
       repository.findOne.mockResolvedValue(roleWithUsers);
+      mockEntityManager.query.mockImplementation((queryStr: string) => {
+        if (queryStr.includes('SELECT "id" FROM "roles"')) {
+          return [{ id: roleId }];
+        }
+        if (queryStr.includes('SELECT "user_id" FROM "user_roles"')) {
+          return [{ user_id: 'user1' }];
+        }
+        return undefined;
+      });
 
       await expect(service.remove(roleId, orgId)).rejects.toThrow(
         new BadRequestException({
@@ -347,29 +392,39 @@ describe('RolesService', () => {
       );
     });
 
-    it('should clear users mapping and soft delete when force is true', async () => {
+    it('should clear user links and physically delete when force is true', async () => {
       const roleWithUsers = {
         ...customRole,
         users: [{ id: 'user1' }],
       } as Role;
 
       repository.findOne.mockResolvedValue(roleWithUsers);
-      repository.save.mockResolvedValue({
-        ...roleWithUsers,
-        users: [],
-      });
-      repository.softRemove.mockResolvedValue({
-        ...roleWithUsers,
-        users: [],
+      mockEntityManager.query.mockImplementation((queryStr: string) => {
+        if (queryStr.includes('SELECT "id" FROM "roles"')) {
+          return [{ id: roleId }];
+        }
+        if (queryStr.includes('SELECT assigned."user_id"')) {
+          return [];
+        }
+        if (queryStr.includes('SELECT "user_id" FROM "user_roles"')) {
+          return [{ user_id: 'user1' }];
+        }
+        return undefined;
       });
 
       const result = await service.remove(roleId, orgId, true);
 
-      expect(repository.save).toHaveBeenCalledWith(
-        expect.objectContaining({ users: [] }),
+      expect(mockEntityManager.query).toHaveBeenCalledWith(
+        'DELETE FROM "user_roles" WHERE "role_id" = $1',
+        [roleId],
       );
-      expect(repository.softRemove).toHaveBeenCalled();
-      expect(result).toEqual({ message: 'Đã xóa vai trò thành công' });
+      expect(mockEntityManager.delete).toHaveBeenCalledWith(Role, {
+        id: roleId,
+        organizationId: orgId,
+      });
+      expect(result).toEqual({
+        message: 'Đã xóa vĩnh viễn vai trò thành công',
+      });
     });
   });
 
@@ -402,11 +457,16 @@ describe('RolesService', () => {
         [customRole.id],
       );
       expect(mockEntityManager.query).toHaveBeenCalledWith(
-        expect.stringContaining('UPDATE "refresh_tokens"'),
-        [['user-1', 'user-2']],
+        expect.stringContaining('UPDATE "users" SET "auth_version"'),
+        [customRole.id],
       );
-      expect(mockRedisService.del).toHaveBeenCalledWith('user:auth-meta:user-1');
-      expect(mockRedisService.del).toHaveBeenCalledWith('user:auth-meta:user-2');
+      expect(mockEntityManager.query).toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE "refresh_tokens"'),
+        [['user1']],
+      );
+      expect(mockRedisService.del).toHaveBeenCalledWith(
+        'user:auth-meta:user1',
+      );
       expect(result).toEqual({ message: 'Gán quyền cho vai trò thành công' });
     });
 
@@ -431,7 +491,9 @@ describe('RolesService', () => {
       repository.findOne.mockResolvedValue(customRole);
       mockEntityManager.delete.mockResolvedValue({ affected: 1 });
       mockEntityManager.save.mockResolvedValue([]);
-      mockRedisService.del.mockRejectedValue(new Error('Redis connection lost'));
+      mockRedisService.del.mockRejectedValue(
+        new Error('Redis connection lost'),
+      );
 
       const result = await service.assignPermissions(roleId, dto, orgId);
 

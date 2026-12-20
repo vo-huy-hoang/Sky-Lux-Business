@@ -13,7 +13,6 @@ import { Customer } from '../../customers/entities/customer.entity';
 import { BusinessLine } from '../../master-data/entities/business-line.entity';
 import { MarketType } from '../../master-data/entities/market-type.entity';
 import { User } from '../../users/entities/user.entity';
-import { DossierPassenger } from './dossier-passenger.entity';
 import { Estimate } from '../../estimates/entities/estimate.entity';
 import { Conversation } from '../../chat/entities/conversation.entity';
 import { DossierStatus, PriorityLevel } from '../../../common/enums';
@@ -156,11 +155,6 @@ export class Dossier extends BaseEntity {
   @ManyToOne(() => User, { onDelete: 'SET NULL', nullable: true })
   @JoinColumn({ name: 'operator_user_id' })
   operatorUser?: User;
-
-  @OneToMany(() => DossierPassenger, (passenger) => passenger.dossier, {
-    cascade: true,
-  })
-  passengers: DossierPassenger[];
 
   @OneToMany(() => Estimate, (estimate) => estimate.dossier)
   estimates: Estimate[];

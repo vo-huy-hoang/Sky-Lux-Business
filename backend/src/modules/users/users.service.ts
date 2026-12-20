@@ -882,6 +882,20 @@ export class UsersService {
     };
   }
 
+  async restoreDeletedUser(organizationId: string, id: string) {
+    const user = await this.userRepository.findOne({
+      where: { id, organizationId },
+      withDeleted: true,
+    });
+    if (!user?.deletedAt) {
+      throw new NotFoundException('Không tìm thấy tài khoản đã xóa');
+    }
+
+    await this.userRepository.restore({ id, organizationId });
+    await this.invalidateAuthMetaCache(id);
+    return { restored: true };
+  }
+
   /**
    * API-RBAC-006: Gán vai trò cho nhân viên
    */
