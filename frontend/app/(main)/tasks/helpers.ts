@@ -39,7 +39,7 @@ export const priorityMeta: Record<
   { label: string; color: string }
 > = {
   LOW: { label: 'Thấp', color: 'text-[var(--color-primary-600)]' },
-  MEDIUM: { label: 'Trung bình', color: 'text-[var(--color-warning)]' },
+  MEDIUM: { label: 'Trung bình', color: 'text-[var(--color-rank-3-text)]' },
   HIGH: { label: 'Cao', color: 'text-[var(--color-danger)]' },
   URGENT: { label: 'Khẩn cấp', color: 'text-[var(--color-danger)]' },
 };

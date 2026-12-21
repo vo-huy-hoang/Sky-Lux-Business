@@ -111,7 +111,7 @@ export const ImportCostPreviewTable: React.FC<ImportCostPreviewTableProps> = ({
 
         {hasPendingVatChanges && (
           <div className="flex items-center gap-2">
-            <span className="text-[11px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded">
+            <span className="text-xs font-bold text-amber-800 bg-amber-100 px-2 py-1 rounded">
               Có mức thuế đã thay đổi chưa lưu
             </span>
             <Button
@@ -258,18 +258,18 @@ export const ImportCostPreviewTable: React.FC<ImportCostPreviewTableProps> = ({
                           row.supplierStatus === "EXISTING" ? (
                             <Tag
                               icon={
-                                <CheckCircleOutlined className="text-[11px]" />
+                                <CheckCircleOutlined className="text-xs" />
                               }
-                              className="font-medium text-[11px] rounded-md px-2 py-0.5 border border-[var(--color-success-border)] bg-[var(--color-primary-soft)] text-[var(--color-primary-900)]"
+                              className="font-medium text-xs rounded-md px-2 py-1 border border-[var(--color-success-border)] bg-[var(--color-primary-soft)] text-[var(--color-primary-900)]"
                             >
                               {row.supplier} (NCC có sẵn)
                             </Tag>
                           ) : (
                             <Tag
                               icon={
-                                <PlusCircleOutlined className="text-[11px]" />
+                                <PlusCircleOutlined className="text-xs" />
                               }
-                              className="font-medium text-[11px] rounded-md px-2 py-0.5 border border-[var(--color-warning-border)] bg-[var(--color-warning-soft)] text-[var(--color-warning-strong)]"
+                              className="font-medium text-xs rounded-md px-2 py-1 border border-[var(--color-warning-border)] bg-[var(--color-warning-soft)] text-[var(--color-warning-strong)]"
                             >
                               {row.supplier} (Tạo NCC mới)
                             </Tag>
@@ -345,21 +345,21 @@ export const ImportCostPreviewTable: React.FC<ImportCostPreviewTableProps> = ({
                         <div className="flex items-center justify-between gap-2">
                           <div className="min-w-0">
                             {isError ? (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700 border border-rose-300">
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-700 border border-rose-300">
                                 <CloseCircleOutlined className="text-rose-600 text-xs shrink-0" />
                                 <span className="truncate">
                                   {row.statusMessage}
                                 </span>
                               </span>
                             ) : isWarning ? (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-300">
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300">
                                 <WarningOutlined className="text-amber-600 text-xs shrink-0" />
                                 <span className="truncate">
                                   {row.statusMessage}
                                 </span>
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-primary-soft)] text-[var(--color-primary-700)] border border-emerald-200/60">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-[var(--color-primary-soft)] text-[var(--color-primary-700)] border border-emerald-200/60">
                                 <CheckCircleOutlined className="text-emerald-500 text-[10px] shrink-0" />
                                 Hợp lệ
                               </span>

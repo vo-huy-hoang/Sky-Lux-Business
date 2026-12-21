@@ -268,7 +268,6 @@ describe('routes.config - Permission-Driven Dynamic Navigation', () => {
     // Includes the trash route; MainSidebar filters /messages from this list.
     expect(paths).toEqual([
       '/dashboard',
-      '/trash',
       '/approvals',
       '/tasks',
       '/dossiers',
@@ -280,6 +279,7 @@ describe('routes.config - Permission-Driven Dynamic Navigation', () => {
       '/settings',
       '/audit-logs',
       '/profile',
+      '/trash',
     ]);
 
     const reportsRoute = routes.find((r) => r.path === '/reports');

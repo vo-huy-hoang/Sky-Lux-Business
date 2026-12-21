@@ -159,7 +159,7 @@ export default function ApprovalsPage() {
   const reviewingCount = reviewingQuery.data?.meta?.total || 0;
 
   return (
-    <div className="space-y-4">
+    <div className="ceo-approvals-page space-y-4">
       <div className="ceo-toolbar grid-cols-1 md:grid-cols-[minmax(240px,1fr)_220px_auto]">
         <Input value={search} onChange={(event) => setSearch(event.target.value)} prefix={<SearchOutlined />} placeholder="Tìm mã hồ sơ, chương trình..." allowClear aria-label="Tìm hồ sơ chờ duyệt" />
         <Select value={status} onChange={setStatus} aria-label="Lọc trạng thái" options={[

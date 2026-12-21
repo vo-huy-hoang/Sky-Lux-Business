@@ -817,6 +817,7 @@ export class SuppliersService {
           ['DIRECTOR', 'ADMIN', 'OPERATOR'].includes(role),
         ) ||
         hasPermission(permissions, 'supplier.manage.all') ||
+        hasPermission(permissions, 'supplier.edit') ||
         hasPermission(permissions, 'dossier.manage.all'),
     );
   }

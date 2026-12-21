@@ -31,7 +31,6 @@ import { QueryDossierDto } from '../dossiers/dto/query-dossier.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
-import { Roles } from '../../common/decorators/roles.decorator';
 import { QueryCustomerActivityDto } from './dto/query-customer-activity.dto';
 
 @ApiTags('Customers')
@@ -52,14 +51,15 @@ export class CustomersController {
       roles.includes('DIRECTOR') ||
       roles.includes('ADMIN') ||
       permissions.includes('*') ||
+      permissions.includes('customer.view') ||
+      permissions.includes('customer.edit') ||
       permissions.includes('customer.manage') ||
       permissions.includes('customer.manage.all') ||
-      permissions.includes('customer.view') ||
       permissions.includes('customer.view.all');
 
     if (!canRead) {
       throw new ForbiddenException(
-        'Access denied: Yêu cầu quyền xem hoặc quản lý khách hàng (customer.manage hoặc customer.view.all)',
+        'Access denied: Yêu cầu quyền xem khách hàng (customer.view)',
       );
     }
   }
@@ -93,7 +93,7 @@ export class CustomersController {
   }
 
   @Post()
-  @RequirePermissions('customer.manage')
+  @RequirePermissions('customer.edit')
   @ApiOperation({ summary: 'Tạo khách hàng mới (API-CUSTOMER-003)' })
   @ApiResponse({ status: 201, description: 'Tạo thành công' })
   create(
@@ -111,7 +111,7 @@ export class CustomersController {
   }
 
   @Patch(':id')
-  @RequirePermissions('customer.manage')
+  @RequirePermissions('customer.edit')
   @ApiOperation({ summary: 'Cập nhật thông tin khách hàng (API-CUSTOMER-004)' })
   @ApiParam({ name: 'id', description: 'Customer UUID' })
   @ApiResponse({ status: 200, description: 'Cập nhật thành công' })
@@ -129,7 +129,7 @@ export class CustomersController {
   }
 
   @Patch(':id/display-code')
-  @RequirePermissions('customer.manage')
+  @RequirePermissions('customer.edit')
   @ApiOperation({
     summary: 'Cập nhật mã hiển thị khách hàng có kiểm soát & lịch sử',
   })
@@ -169,8 +169,7 @@ export class CustomersController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @RequirePermissions('customer.manage')
-  @Roles('OPERATOR', 'CEO_ADMIN', 'SUPER_ADMIN')
+  @RequirePermissions('customer.delete')
   @ApiOperation({ summary: 'Xóa khách hàng (API-CUSTOMER-005)' })
   @ApiParam({ name: 'id', description: 'Customer UUID' })
   @ApiResponse({ status: 204, description: 'Xóa thành công' })
@@ -185,7 +184,7 @@ export class CustomersController {
   }
 
   @Post(':id/contacts')
-  @RequirePermissions('customer.manage')
+  @RequirePermissions('customer.edit')
   @ApiOperation({
     summary: 'Tạo liên hệ mới cho khách hàng (API-CONTACT-002)',
   })
@@ -205,7 +204,7 @@ export class CustomersController {
   }
 
   @Patch(':id/contacts/:contactId')
-  @RequirePermissions('customer.manage')
+  @RequirePermissions('customer.edit')
   @ApiOperation({
     summary: 'Cập nhật thông tin người liên hệ (API-CONTACT-003)',
   })
@@ -228,7 +227,7 @@ export class CustomersController {
   }
 
   @Delete(':id/contacts/:contactId')
-  @RequirePermissions('customer.manage')
+  @RequirePermissions('customer.edit')
   @ApiOperation({
     summary: 'Xóa người liên hệ của khách hàng (API-CONTACT-004)',
   })

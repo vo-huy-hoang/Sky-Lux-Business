@@ -35,7 +35,7 @@ export interface RoutePolicyDefinition {
 /**
  * Kiểm tra xem người dùng có quyền thực hiện hành động hay không.
  * Hỗ trợ ký tự đại diện '*' (quyền tối cao).
- * Phân cấp quyền tự nhiên: Sở hữu quyền '.manage' thì tự động có quyền '.view' tương ứng.
+ * Phân cấp quyền tự nhiên: quyền edit/manage bao gồm quyền view tương ứng.
  * Đảm bảo tính nhất quán 1:1 với backend permission.util.
  */
 export function hasPermission(
@@ -50,10 +50,15 @@ export function hasPermission(
     return true;
   }
 
-  // Phân cấp quyền tự nhiên: Sở hữu quyền '.manage' thì tự động có quyền '.view' tương ứng
-  if (requiredPermission.endsWith('.view')) {
-    const modulePrefix = requiredPermission.slice(0, -5);
-    if (userPermissions.includes(`${modulePrefix}.manage`)) {
+  if (requiredPermission.endsWith('.view') || requiredPermission.endsWith('.edit')) {
+    const suffixLength = requiredPermission.endsWith('.view') ? 5 : 5;
+    const modulePrefix = requiredPermission.slice(0, -suffixLength);
+    if (
+      userPermissions.includes(`${modulePrefix}.manage`) ||
+      (requiredPermission.endsWith('.view') &&
+        (userPermissions.includes(`${modulePrefix}.edit`) ||
+          userPermissions.includes(`${modulePrefix}.view.all`)))
+    ) {
       return true;
     }
   }
@@ -218,7 +223,10 @@ export function canExportReports(subject?: AuthorizationSubject | null): boolean
 export function canManageCustomers(subject?: AuthorizationSubject | null): boolean {
   if (!subject) return false;
   if (isExecutiveAdmin(subject)) return true;
-  return hasPermission(subject.permissions, 'customer.manage');
+  return (
+    hasPermission(subject.permissions, 'customer.edit') ||
+    hasPermission(subject.permissions, 'customer.manage')
+  );
 }
 
 /**
@@ -266,6 +274,7 @@ export function canViewCustomers(subject?: AuthorizationSubject | null): boolean
   return (
     hasPermission(subject.permissions, 'customer.view') ||
     hasPermission(subject.permissions, 'customer.view.all') ||
+    hasPermission(subject.permissions, 'customer.edit') ||
     hasPermission(subject.permissions, 'customer.manage') ||
     hasPermission(subject.permissions, 'customer.manage.all')
   );
@@ -277,7 +286,10 @@ export function canViewCustomers(subject?: AuthorizationSubject | null): boolean
 export function canManageSuppliers(subject?: AuthorizationSubject | null): boolean {
   if (!subject) return false;
   if (isExecutiveAdmin(subject)) return true;
-  return hasPermission(subject.permissions, 'supplier.manage');
+  return (
+    hasPermission(subject.permissions, 'supplier.edit') ||
+    hasPermission(subject.permissions, 'supplier.manage')
+  );
 }
 
 /**
@@ -288,6 +300,7 @@ export function canViewSuppliers(subject?: AuthorizationSubject | null): boolean
   if (isExecutiveAdmin(subject)) return true;
   return (
     hasPermission(subject.permissions, 'supplier.view') ||
+    hasPermission(subject.permissions, 'supplier.edit') ||
     hasPermission(subject.permissions, 'supplier.manage')
   );
 }
@@ -387,7 +400,7 @@ export const ROUTE_POLICY_DEFINITIONS: RoutePolicyDefinition[] = [
     title: 'Thùng rác',
     subtitle: 'Xem và khôi phục dữ liệu đã xóa mềm trong hệ thống',
     requiredPermissions: ['trash.access'],
-    order: 16,
+    order: 150,
   },
   {
     key: '/approvals',
@@ -507,7 +520,7 @@ export const ROUTE_POLICY_DEFINITIONS: RoutePolicyDefinition[] = [
     title: (ctx) =>
       ctx.isCeoAdmin ? 'Khách hàng & nhà cung cấp' : 'Khách hàng của tôi',
     subtitle: 'Quản lý thông tin và lịch sử khách hàng',
-    requiredPermissions: ['customer.manage'],
+    requiredPermissions: ['customer.view'],
     order: 80,
   },
   {
@@ -516,7 +529,7 @@ export const ROUTE_POLICY_DEFINITIONS: RoutePolicyDefinition[] = [
     label: 'Nhà cung cấp',
     title: 'Nhà cung cấp',
     subtitle: 'Quản lý danh sách đối tác cung ứng dịch vụ (khách sạn, xe, vé, land tour)',
-    requiredPermissions: ['supplier.manage'],
+    requiredPermissions: ['supplier.view'],
     hideFromNavigationRoles: ['CEO_ADMIN', 'SUPER_ADMIN'],
     order: 85,
   },

@@ -300,7 +300,17 @@ export default function CeoDashboard() {
                   {statusRows.map((row) => (
                     <div key={row.key} className="flex items-center justify-between py-2">
                       <span className="text-slate-600 font-medium">{row.label}</span>
-                      <span className="font-bold text-sm tabular-nums" style={{ color: row.color }}>{row.count}</span>
+                      <span
+                        className="font-bold text-sm tabular-nums"
+                        style={{
+                          color:
+                            row.key === 'DRAFT'
+                              ? 'var(--color-text-muted)'
+                              : row.color,
+                        }}
+                      >
+                        {row.count}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -326,7 +336,7 @@ export default function CeoDashboard() {
                     >
                       <div className="flex min-w-0 items-center gap-2">
                         <span
-                          className={`w-[82px] shrink-0 px-1.5 py-0.5 rounded text-[10.5px] font-medium border text-center truncate ${item.status === EstimateStatus.IN_REVIEW ? 'bg-[var(--color-info-soft)] text-[var(--color-info)] border-[var(--color-info-soft)]' : 'bg-[var(--color-warning-soft)] text-[var(--color-warning)] border-[var(--color-warning-soft)]'}`}
+                          className={`w-[82px] shrink-0 px-1.5 py-0.5 rounded text-xs font-medium border text-center truncate ${item.status === EstimateStatus.IN_REVIEW ? 'bg-[var(--color-info-soft)] text-[var(--color-info-strong)] border-[var(--color-info-soft)]' : 'bg-[var(--color-warning-soft)] text-[var(--color-warning-strong)] border-[var(--color-warning-soft)]'}`}
                         >
                           {item.status === EstimateStatus.IN_REVIEW ? 'Đang xử lý' : 'Chờ duyệt'}
                         </span>
@@ -339,7 +349,7 @@ export default function CeoDashboard() {
                               {item.dossier?.name || item.dossier?.route || 'Dự toán'}
                             </span>
                           </div>
-                          <span className="mt-1 block text-[11px] text-slate-400">
+                          <span className="mt-1 block text-xs text-slate-600">
                             {formatDateTime(item.submittedAt || item.createdAt)}
                           </span>
                         </div>
@@ -396,7 +406,7 @@ export default function CeoDashboard() {
                         </div>
                         <div className="min-w-0">
                           <div className="text-xs font-bold text-slate-800 truncate">{notif.title}</div>
-                          <div className="text-[11px] text-slate-400 mt-0.5 truncate" title={notif.content}>{notif.content || formatDateTime(notif.createdAt)}</div>
+                          <div className="text-xs text-slate-600 mt-0.5 truncate" title={notif.content}>{notif.content || formatDateTime(notif.createdAt)}</div>
                         </div>
                       </div>
                       <Link href={notif.linkUrl || '/dashboard'} className="shrink-0 pl-2 text-[var(--color-primary-700)]" aria-label={`Mở thông báo ${notif.title}`}>
@@ -466,9 +476,9 @@ export default function CeoDashboard() {
                   <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[var(--color-primary-soft)]/80 text-[var(--color-primary-800)]"><ShopOutlined /></div>
                   <h2 className="text-[15px] font-bold text-slate-900">Doanh thu Nhà cung cấp</h2>
                 </div>
-                <p className="ml-9 mt-1.5 text-[11px] text-slate-500">Xếp hạng theo chi phí thuần trong kỳ</p>
+                <p className="ml-9 mt-1.5 text-xs text-slate-600">Xếp hạng theo chi phí thuần trong kỳ</p>
               </div>
-              <span className="whitespace-nowrap text-[11px] text-slate-500">
+              <span className="whitespace-nowrap text-xs text-slate-600">
                 {totalSupplierCount > supplierRows.length
                   ? `Top ${supplierRows.length} / ${totalSupplierCount} NCC`
                   : `Top ${supplierRows.length} NCC`}
@@ -587,7 +597,7 @@ export default function CeoDashboard() {
             </div>
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 border-t border-slate-100 bg-slate-50/60 px-4 py-3">
               <div className="flex items-center gap-2">
-                <span className="text-[11px] text-slate-600">Tổng chi phí toàn bộ NCC:</span>
+                <span className="text-xs text-slate-700">Tổng chi phí toàn bộ NCC:</span>
                 <span className="text-sm font-bold tabular-nums text-[var(--color-primary-700)]">
                   {new Intl.NumberFormat('vi-VN').format(Math.round(totalSupplierSpend / 1_000_000))} Tr
                 </span>

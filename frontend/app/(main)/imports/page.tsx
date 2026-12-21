@@ -26,7 +26,7 @@ export default function ImportsPage() {
   };
 
   return (
-    <div className="space-y-4 pb-28 max-w-[1600px] mx-auto">
+    <div className="imports-page space-y-4 pb-28 max-w-[1600px] mx-auto">
       {/* Page Title & Subtitle */}
       <div>
         <h2 className="text-xl font-bold text-[var(--color-text)] tracking-tight mb-0.5">
@@ -125,7 +125,7 @@ export default function ImportsPage() {
         </Col>
 
         {/* Right Column: Lưu ý kiểm tra dữ liệu & 5. Kết quả kiểm tra */}
-        <Col xs={24} xl={7}>
+        <Col xs={24} xl={7} className="imports-validation-sidebar">
           {flow.currentSessionId && !flow.hasSessionLoadError && (
             <ImportErrorSidebar
               session={flow.session}

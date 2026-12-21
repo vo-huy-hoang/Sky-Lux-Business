@@ -71,7 +71,9 @@ function DossiersContent() {
 
   return (
     <div
-      className={`space-y-5 ${isOperator ? 'op-page op-dossiers-page' : ''}`}
+      className={`dossier-directory-page space-y-5 ${
+        isOperator ? 'op-page op-dossiers-page' : ''
+      }`}
       suppressHydrationWarning
     >
       <div className="flex justify-end" suppressHydrationWarning>

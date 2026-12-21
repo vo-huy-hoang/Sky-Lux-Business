@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import {
+  App,
   Avatar,
   Button,
   Card,
@@ -15,12 +16,12 @@ import {
   Table,
   Tag,
   Typography,
-  message,
 } from 'antd';
 import {
   CalendarOutlined,
   DeleteOutlined,
   EyeOutlined,
+  HistoryOutlined,
   ReloadOutlined,
   SearchOutlined,
   StarFilled,
@@ -36,7 +37,7 @@ import {
   isCorporateCustomerType,
 } from '@/lib/customer-classification';
 import { themeTokens } from '@/lib/theme/tokens.config';
-import { formatDateOnly } from '@/lib/formatters';
+import { formatDateOnly, formatDateTime } from '@/lib/formatters';
 import { getDisplayCode } from '@/lib/display-code';
 import { queryKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/lib/stores/auth-store';
@@ -66,6 +67,7 @@ function initials(name?: string) {
 
 
 export default function CustomersPage() {
+  const { message } = App.useApp();
   const router = useRouter();
   const isCeoAdmin = useAuthStore((state) => state.isExecutiveAdmin());
   const isOperator = useAuthStore((state) => state.isOperator());
@@ -76,7 +78,7 @@ export default function CustomersPage() {
     isOperator ||
     hasPermission('customer.view.all') ||
     hasPermission('customer.manage.all');
-  const canDeleteCustomer = !isSales && (isCeoAdmin || isOperator);
+  const canDeleteCustomer = hasPermission('customer.delete');
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -119,6 +121,7 @@ export default function CustomersPage() {
     onSuccess: () => {
       message.success('Đã xóa khách hàng');
       queryClient.invalidateQueries({ queryKey: queryKeys.customers.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.trash.all });
     },
     onError: (err: any) => {
       message.error(err?.response?.data?.message || 'Không thể xóa khách hàng');
@@ -187,6 +190,22 @@ export default function CustomersPage() {
               <Text type="secondary" className="text-xs">
                 {record.email || record.address || '-'}
               </Text>
+              {record.recentlyPurgedDossiers && (
+                <div className="mt-1 flex flex-col items-start">
+                  <Tag className="skylux-status-warning mb-0">
+                    <HistoryOutlined /> Đã xóa{' '}
+                    {record.recentlyPurgedDossiers.count} hồ sơ
+                  </Tag>
+                  <Text
+                    type="secondary"
+                    className="max-w-[280px] truncate text-xs"
+                    title={`${record.recentlyPurgedDossiers.latestCode} · ${formatDateTime(record.recentlyPurgedDossiers.latestDeletedAt)}`}
+                  >
+                    {record.recentlyPurgedDossiers.latestCode} ·{' '}
+                    {formatDateTime(record.recentlyPurgedDossiers.latestDeletedAt)}
+                  </Text>
+                </div>
+              )}
             </Space>
           </div>
         );
@@ -296,7 +315,7 @@ export default function CustomersPage() {
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="partner-directory-page space-y-5">
       {isCeoAdmin && (
         <PartnerDirectorySwitcher
           activeTab={activeDirectoryTab}
