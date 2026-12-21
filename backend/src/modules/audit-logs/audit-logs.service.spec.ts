@@ -106,6 +106,9 @@ describe('AuditLogsService', () => {
       );
       expect(result.data).toHaveLength(1);
       expect(result.data[0].id).toEqual('log-uuid');
+      expect(result.data[0].entityId).toEqual('dossier-uuid-1');
+      expect(result.data[0].ipAddress).toEqual('127.0.0.1');
+      expect(result.data[0].requestId).toEqual('req-uuid-1');
       expect(result.data[0].description).toEqual('Tạo hồ sơ tour');
       expect((result.data[0].actor as any).passwordHash).toBeUndefined();
       expect(result.data[0].actor).toEqual({

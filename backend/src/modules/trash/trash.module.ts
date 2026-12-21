@@ -2,6 +2,9 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { UsersModule } from '../users/users.module';
 import { TasksModule } from '../tasks/tasks.module';
+import { CustomersModule } from '../customers/customers.module';
+import { DossierAccessModule } from '../dossiers/dossier-access.module';
+import { AuditLogsModule } from '../audit-logs/audit-logs.module';
 import { User } from '../users/entities/user.entity';
 import { Customer } from '../customers/entities/customer.entity';
 import { CustomerContact } from '../customers/entities/customer-contact.entity';
@@ -13,6 +16,7 @@ import { Document } from '../documents/entities/document.entity';
 import { Attachment } from '../attachments/entities/attachment.entity';
 import { SavedReport } from '../reports/entities/report.entity';
 import { Estimate } from '../estimates/entities/estimate.entity';
+import { Dossier } from '../dossiers/entities/dossier.entity';
 import { TrashController } from './trash.controller';
 import { TrashService } from './trash.service';
 
@@ -20,6 +24,9 @@ import { TrashService } from './trash.service';
   imports: [
     UsersModule,
     TasksModule,
+    CustomersModule,
+    DossierAccessModule,
+    AuditLogsModule,
     TypeOrmModule.forFeature([
       User,
       Customer,
@@ -32,6 +39,7 @@ import { TrashService } from './trash.service';
       Attachment,
       SavedReport,
       Estimate,
+      Dossier,
     ]),
   ],
   controllers: [TrashController],

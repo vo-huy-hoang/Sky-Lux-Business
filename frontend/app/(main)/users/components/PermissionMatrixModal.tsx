@@ -5,7 +5,6 @@ import {
   Alert,
   App,
   Modal,
-  Card,
   Checkbox,
   Row,
   Col,
@@ -16,6 +15,12 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { PermissionItem, rbacService } from '@/services/rbac.service';
 import { useRbacStore } from '../store';
 import { useShallow } from 'zustand/react/shallow';
+import { useAuthStore } from '@/lib/stores/auth-store';
+import {
+  CEO_REQUIRED_PERMISSION_CODE,
+  canEditRolePermissions,
+  isPlatformOnlyPermission,
+} from '@/lib/authorization-policy';
 import { queryKeys } from '@/lib/query-keys';
 
 const PERMISSION_MODULE_LABELS: Record<string, string> = {
@@ -23,6 +28,14 @@ const PERMISSION_MODULE_LABELS: Record<string, string> = {
   SUPPLIER: 'Nhà cung cấp',
   TRASH: 'Thùng rác',
 };
+
+const LEGACY_HIDDEN_PERMISSION_CODES = new Set([
+  'customer.manage',
+  'customer.manage.all',
+  'customer.view.all',
+  'supplier.manage',
+  'supplier.manage.all',
+]);
 
 export default function PermissionMatrixModal() {
   const { message } = App.useApp();
@@ -44,35 +57,35 @@ export default function PermissionMatrixModal() {
   );
 
 
+  const user = useAuthStore((s) => s.user);
+  const isPlatformSuperAdmin = useAuthStore((s) => s.isPlatformSuperAdmin());
+
   // 1. Fetch All Permissions
   const { data: permsData } = useQuery({
     queryKey: queryKeys.users.permissions(),
     queryFn: ({ signal }) => rbacService.getPermissions({ limit: 150 }, { signal }),
   });
-  const permissionsByModule = (permsData || [])
-    .filter(
-      (permission) =>
-        ![
-          'customer.manage',
-          'customer.manage.all',
-          'customer.view.all',
-          'supplier.manage',
-          'supplier.manage.all',
-        ].includes(permission.code),
-    )
-    .reduce<Record<string, PermissionItem[]>>(
-    (groups, permission) => {
-      const moduleName = permission.module || 'OTHER';
-      groups[moduleName] = [...(groups[moduleName] || []), permission];
-      return groups;
-    },
-    {},
-    );
+  const assignablePermissions = (permsData || []).filter(
+    (permission) =>
+      !LEGACY_HIDDEN_PERMISSION_CODES.has(permission.code) &&
+      (isPlatformSuperAdmin || !isPlatformOnlyPermission(permission)),
+  );
+  const permissionsByModule = assignablePermissions.reduce<
+    Record<string, PermissionItem[]>
+  >((groups, permission) => {
+    const moduleName = permission.module || 'OTHER';
+    groups[moduleName] = [...(groups[moduleName] || []), permission];
+    return groups;
+  }, {});
 
   // 2. Fetch Detailed Role Permissions
   const selectedRoleId = selectedRoleForPerms?.id;
+  const isCeoAdminRole = Boolean(
+    selectedRoleForPerms?.isSystem && selectedRoleForPerms.code === 'CEO_ADMIN',
+  );
+  const canEditSelectedRole = canEditRolePermissions(user, selectedRoleForPerms);
   const isReadOnlySystemRole = Boolean(
-    selectedRoleForPerms?.isSystem && selectedRoleForPerms.code !== 'CEO_ADMIN',
+    selectedRoleForPerms?.isSystem && !canEditSelectedRole,
   );
   const { data: detailedRole } = useQuery({
     queryKey: queryKeys.users.roleDetail(selectedRoleId || undefined),
@@ -83,19 +96,37 @@ export default function PermissionMatrixModal() {
   // Sync detailed permission codes to store state when details query loads
   useEffect(() => {
     if (detailedRole) {
-      const codes = detailedRole.permissions?.map((p) => p.code) || [];
+      const permissions = detailedRole.permissions || [];
+      const codes = (
+        isPlatformSuperAdmin
+          ? permissions.filter(
+              (permission) => !LEGACY_HIDDEN_PERMISSION_CODES.has(permission.code),
+            )
+          : permissions.filter(
+              (permission) =>
+                !LEGACY_HIDDEN_PERMISSION_CODES.has(permission.code) &&
+                !isPlatformOnlyPermission(permission),
+            )
+      ).map((permission) => permission.code);
+      if (isCeoAdminRole && !codes.includes(CEO_REQUIRED_PERMISSION_CODE)) {
+        codes.push(CEO_REQUIRED_PERMISSION_CODE);
+      }
       setSelectedPermCodes(codes);
     }
-  }, [detailedRole, setSelectedPermCodes]);
+  }, [detailedRole, isCeoAdminRole, isPlatformSuperAdmin, setSelectedPermCodes]);
 
   const assignPermsMutation = useMutation({
     mutationFn: async ({ roleId, codes }: { roleId: string; codes: string[] }) => {
       const permissionsByCode = new Map(
-        (permsData || []).map((permission) => [permission.code, permission]),
+        assignablePermissions.map((permission) => [permission.code, permission]),
       );
+      const effectiveCodes =
+        isCeoAdminRole && !codes.includes(CEO_REQUIRED_PERMISSION_CODE)
+          ? [...codes, CEO_REQUIRED_PERMISSION_CODE]
+          : codes;
       return rbacService.assignRolePermissions(
         roleId,
-        codes.flatMap((code) => {
+        effectiveCodes.flatMap((code) => {
           const permission = permissionsByCode.get(code);
           return permission
             ? [{ permissionId: permission.id, scope: 'ALL' as const }]
@@ -118,10 +149,10 @@ export default function PermissionMatrixModal() {
     <Modal
       title={
         <div>
-          <div className="text-base font-bold text-slate-800">
+          <div className="text-base font-bold text-[var(--color-text)]">
             Phân quyền cho vai trò: {selectedRoleForPerms?.name}
           </div>
-          <div className="text-xs text-slate-600 font-mono font-normal">
+          <div className="text-xs text-[var(--color-text-muted)] font-mono font-normal">
             Mã vai trò: {selectedRoleForPerms?.code}
           </div>
         </div>
@@ -152,11 +183,11 @@ export default function PermissionMatrixModal() {
             type="info"
             showIcon
             title="Vai trò hệ thống chỉ xem"
-            description="CEO_ADMIN có thể chỉnh quyền của vai trò CEO_ADMIN. Các vai trò hệ thống khác vẫn được bảo vệ khỏi thay đổi quyền."
+            description="Chỉ CEO_ADMIN mới được chỉnh quyền của vai trò CEO_ADMIN. Các vai trò hệ thống khác được bảo vệ khỏi thay đổi quyền."
           />
         )}
-        <div className="flex justify-between items-center bg-blue-50 p-3 rounded-xl border border-blue-100">
-          <span className="text-xs font-medium text-blue-900">
+        <div className="flex justify-between items-center bg-[var(--color-primary-soft)] p-3 rounded-xl border border-[var(--color-border)]">
+          <span className="text-xs font-medium text-[var(--color-text)] tabular-nums">
             Đã chọn: <strong>{selectedPermCodes.length}</strong> quyền
           </span>
           <Space>
@@ -175,7 +206,11 @@ export default function PermissionMatrixModal() {
             <Button
               size="small"
               disabled={isReadOnlySystemRole}
-              onClick={() => setSelectedPermCodes([])}
+              onClick={() =>
+                setSelectedPermCodes(
+                  isCeoAdminRole ? [CEO_REQUIRED_PERMISSION_CODE] : [],
+                )
+              }
             >
               Bỏ chọn hết
             </Button>
@@ -192,68 +227,82 @@ export default function PermissionMatrixModal() {
           );
 
           return (
-            <Card
+            <section
               key={moduleName}
-              size="small"
-              title={
-                <div className="flex justify-between items-center">
-                  <span className="font-bold text-slate-800 text-sm">
-                    Phân hệ: {PERMISSION_MODULE_LABELS[moduleName] || moduleName}
-                  </span>
-                  <Checkbox
-                    className="permission-module-checkbox"
-                    checked={isSomeSelected}
-                    disabled={isReadOnlySystemRole}
-                    onChange={() => {
-                      if (isAllSelected) {
-                        setSelectedPermCodes(
-                          selectedPermCodes.filter(
-                            (c) => !moduleCodes.includes(c),
-                          ),
-                        );
-                      } else {
-                        const merged = Array.from(
-                          new Set([...selectedPermCodes, ...moduleCodes]),
-                        );
-                        setSelectedPermCodes(merged);
-                      }
-                    }}
-                  >
-                    <span className="text-xs">Chọn cả nhóm</span>
-                  </Checkbox>
-                </div>
-              }
-              className="border-slate-200 shadow-2xs"
+              className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden"
             >
-              <Row gutter={[16, 12]}>
-                {permList.map((perm) => (
-                  <Col xs={24} sm={12} key={perm.id}>
-                    <Checkbox
-                      checked={selectedPermCodes.includes(perm.code)}
-                      disabled={isReadOnlySystemRole}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setSelectedPermCodes([...selectedPermCodes, perm.code]);
-                        } else {
-                          setSelectedPermCodes(
-                            selectedPermCodes.filter((c) => c !== perm.code),
-                          );
+              <div className="flex justify-between items-center px-4 py-2.5 bg-[var(--color-surface-muted)] border-b border-[var(--color-divider)]">
+                <span className="font-bold text-[var(--color-text)] text-sm">
+                  Phân hệ: {PERMISSION_MODULE_LABELS[moduleName] || moduleName}
+                </span>
+                <Checkbox
+                  className="permission-module-checkbox"
+                  checked={isAllSelected}
+                  indeterminate={!isAllSelected && isSomeSelected}
+                  disabled={isReadOnlySystemRole}
+                  onChange={(e) => {
+                    if (e.target.checked) {
+                      const merged = Array.from(
+                        new Set([...selectedPermCodes, ...moduleCodes]),
+                      );
+                      setSelectedPermCodes(merged);
+                    } else {
+                      const nextCodes = selectedPermCodes.filter(
+                        (c) =>
+                          !moduleCodes.includes(c) ||
+                          (isCeoAdminRole && c === CEO_REQUIRED_PERMISSION_CODE),
+                      );
+                      setSelectedPermCodes(nextCodes);
+                    }
+                  }}
+                >
+                  <span className="text-xs text-[var(--color-text-muted)]">
+                    Chọn cả nhóm
+                  </span>
+                </Checkbox>
+              </div>
+              <div className="p-4">
+                <Row gutter={[16, 12]}>
+                {permList.map((perm) => {
+                  const isLockedRequiredPerm =
+                    isCeoAdminRole && perm.code === CEO_REQUIRED_PERMISSION_CODE;
+                  return (
+                    <Col xs={24} sm={12} key={perm.id}>
+                      <Checkbox
+                        checked={
+                          isLockedRequiredPerm ||
+                          selectedPermCodes.includes(perm.code)
                         }
-                      }}
-                    >
-                      <div>
-                        <div className="font-semibold text-xs text-slate-800">
-                          {perm.name}
+                        disabled={isReadOnlySystemRole || isLockedRequiredPerm}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedPermCodes(
+                              Array.from(
+                                new Set([...selectedPermCodes, perm.code]),
+                              ),
+                            );
+                          } else if (!isLockedRequiredPerm) {
+                            setSelectedPermCodes(
+                              selectedPermCodes.filter((c) => c !== perm.code),
+                            );
+                          }
+                        }}
+                      >
+                        <div>
+                          <div className="font-semibold text-xs text-[var(--color-text)]">
+                            {perm.name}
+                          </div>
+                          <div className="text-[11px] text-[var(--color-text-soft)] font-mono">
+                            {perm.code}
+                          </div>
                         </div>
-                        <div className="text-xs text-slate-600 font-mono">
-                          {perm.code}
-                        </div>
-                      </div>
-                    </Checkbox>
-                  </Col>
-                ))}
-              </Row>
-            </Card>
+                      </Checkbox>
+                    </Col>
+                  );
+                })}
+                </Row>
+              </div>
+            </section>
           );
         })}
       </div>

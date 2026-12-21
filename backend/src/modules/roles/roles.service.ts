@@ -8,7 +8,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
+import { Repository, DataSource, In } from 'typeorm';
 import { Role } from './entities/role.entity';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
@@ -25,6 +25,8 @@ import { RedisService } from '../../common/redis/redis.service';
 import { AuthSessionStore } from '../auth/auth-session.store';
 import { syncBaselinePermissionsForRole } from '../../database/bootstrap/baseline-role-permissions';
 import {
+  isAuthenticSystemRole,
+  isPlatformOnlyPermissionCode,
   isProtectedBaselineRoleCode,
   isReservedSystemRoleCode,
   normalizeRoleCode,
@@ -321,12 +323,15 @@ export class RolesService {
     organizationId: string,
     actorUserId?: string,
     actorRoles: string[] = [],
+    actorIsSystem = false,
   ): Promise<{ message: string }> {
     const role = await this.findOne(id, organizationId);
+    const isAuthenticPlatformAdmin =
+      actorIsSystem === true && actorRoles.includes('SUPER_ADMIN');
+    const isCeoAdminRole = isAuthenticSystemRole(role, 'CEO_ADMIN');
     const canManageCeoAdminRole =
-      role.isSystem &&
-      role.code === 'CEO_ADMIN' &&
-      actorRoles.includes('CEO_ADMIN');
+      isCeoAdminRole &&
+      (actorRoles.includes('CEO_ADMIN') || isAuthenticPlatformAdmin);
     if (role.isSystem && !canManageCeoAdminRole) {
       throw new BadRequestException(
         'Không thể gán hoặc thay đổi quyền hạn của vai trò mặc định hệ thống',
@@ -353,6 +358,64 @@ export class RolesService {
       }
     }
 
+    const deduplicatedPermissions = Array.from(
+      new Map(
+        (assignPermissionsDto.permissions ?? []).map((p) => [
+          p.permissionId,
+          p,
+        ]),
+      ).values(),
+    );
+    const uniquePermissionIds = deduplicatedPermissions.map(
+      (p) => p.permissionId,
+    );
+
+    if (isCeoAdminRole && uniquePermissionIds.length === 0) {
+      throw new BadRequestException(
+        'Vai trò CEO_ADMIN bắt buộc phải giữ quyền quản lý vai trò (role.manage) và không thể xóa trắng quyền',
+      );
+    }
+
+    const permissionRepo =
+      typeof this.dataSource?.getRepository === 'function'
+        ? this.dataSource.getRepository(Permission)
+        : null;
+    if (
+      permissionRepo &&
+      typeof permissionRepo.find === 'function' &&
+      uniquePermissionIds.length > 0
+    ) {
+      const matchedPermissions = await permissionRepo.find({
+        where: { id: In(uniquePermissionIds) },
+      });
+      if (matchedPermissions.length !== uniquePermissionIds.length) {
+        throw new BadRequestException(
+          'Một hoặc nhiều quyền được chọn không hợp lệ',
+        );
+      }
+
+      if (
+        !isAuthenticPlatformAdmin &&
+        matchedPermissions.some(
+          (p) =>
+            isPlatformOnlyPermissionCode(p.code) || p.module === 'ORGANIZATION',
+        )
+      ) {
+        throw new ForbiddenException(
+          'Không thể gán quyền quản trị cấp nền tảng cho vai trò trong doanh nghiệp',
+        );
+      }
+
+      if (
+        isCeoAdminRole &&
+        !matchedPermissions.some((p) => p.code === 'role.manage')
+      ) {
+        throw new BadRequestException(
+          'Vai trò CEO_ADMIN bắt buộc phải giữ quyền quản lý vai trò (role.manage) và không thể xóa trắng quyền',
+        );
+      }
+    }
+
     // Thực hiện trong Transaction để đảm bảo tính nhất quán
     const previousPermissionIds = (role.rolePermissions ?? [])
       .map((permission) => permission.permissionId)
@@ -365,11 +428,8 @@ export class RolesService {
         });
 
         // 2. Thêm mới danh sách quyền được tích chọn
-        if (
-          assignPermissionsDto.permissions &&
-          assignPermissionsDto.permissions.length > 0
-        ) {
-          const rolePermissions = assignPermissionsDto.permissions.map((p) =>
+        if (deduplicatedPermissions.length > 0) {
+          const rolePermissions = deduplicatedPermissions.map((p) =>
             transactionalEntityManager.create(RolePermission, {
               roleId: role.id,
               permissionId: p.permissionId,
@@ -401,9 +461,7 @@ export class RolesService {
       entityId: id,
       beforeData: { permissionIds: previousPermissionIds },
       afterData: {
-        permissionIds: (assignPermissionsDto.permissions ?? [])
-          .map((permission) => permission.permissionId)
-          .sort(),
+        permissionIds: uniquePermissionIds.slice().sort(),
       },
     });
 
@@ -413,10 +471,18 @@ export class RolesService {
   /**
    * Lấy danh sách tất cả các quyền hạn hệ thống sắp xếp theo module và mã quyền.
    */
-  async findAllPermissions(): Promise<Permission[]> {
-    return this.dataSource.getRepository(Permission).find({
+  async findAllPermissions(includePlatform = true): Promise<Permission[]> {
+    const permissions = await this.dataSource.getRepository(Permission).find({
       order: { module: 'ASC', code: 'ASC' },
     });
+    if (includePlatform) {
+      return permissions;
+    }
+    return permissions.filter(
+      (permission) =>
+        !isPlatformOnlyPermissionCode(permission.code) &&
+        permission.module !== 'ORGANIZATION',
+    );
   }
 
   async ensureBaselinePermissionsForRole(role: Role): Promise<void> {

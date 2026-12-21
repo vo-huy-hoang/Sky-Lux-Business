@@ -25,6 +25,8 @@ import { useRbacStore } from '../store';
 import { useShallow } from 'zustand/react/shallow';
 import { themeTokens } from '@/lib/theme/tokens.config';
 import { queryKeys } from '@/lib/query-keys';
+import { canEditRolePermissions } from '@/lib/authorization-policy';
+import { useAuthStore } from '@/lib/stores/auth-store';
 
 export interface RoleTableSectionProps {
   roles: RoleItem[];
@@ -37,6 +39,7 @@ export default function RoleTableSection({
 }: RoleTableSectionProps) {
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
+  const currentUser = useAuthStore((s) => s.user);
   const {
     roleSearch,
     setRoleSearch,
@@ -105,9 +108,11 @@ export default function RoleTableSection({
       key: 'code',
       render: (code: string, record: RoleItem) => (
         <Space>
-          <span className="font-mono font-bold text-blue-700">{code}</span>
+          <span className="font-mono font-bold text-[var(--color-primary-700)]">
+            {code}
+          </span>
           {record.isSystem && (
-            <Tag color="volcano" className="text-[10px] uppercase font-bold">
+            <Tag className="text-[10px] uppercase font-bold border border-[var(--color-warning-border)] bg-[var(--color-warning-soft)] text-[var(--color-warning-strong)]">
               Hệ thống
             </Tag>
           )}
@@ -119,7 +124,7 @@ export default function RoleTableSection({
       dataIndex: 'name',
       key: 'name',
       render: (name: string) => (
-        <span className="font-semibold text-slate-800">{name}</span>
+        <span className="font-semibold text-[var(--color-text)]">{name}</span>
       ),
     },
     {
@@ -127,7 +132,9 @@ export default function RoleTableSection({
       dataIndex: 'description',
       key: 'description',
       render: (desc: string) => (
-        <span className="text-slate-500 text-xs">{desc || '-'}</span>
+        <span className="text-[var(--color-text-muted)] text-xs">
+          {desc || '-'}
+        </span>
       ),
     },
     {
@@ -152,14 +159,15 @@ export default function RoleTableSection({
           <Tooltip title="Chỉnh sửa thông tin">
             <Button
               size="small"
-              icon={<EditOutlined />}
+              aria-label={`Chỉnh sửa vai trò ${record.name}`}
+              icon={<EditOutlined aria-hidden="true" />}
               onClick={() => openEditRole(record)}
             />
           </Tooltip>
           <Button
             size="small"
             type="primary"
-            icon={<SafetyCertificateOutlined />}
+            icon={<SafetyCertificateOutlined aria-hidden="true" />}
             onClick={() =>
               openPermMatrix(
                 record,
@@ -168,7 +176,7 @@ export default function RoleTableSection({
             }
             className="bg-[var(--color-primary-900)] hover:bg-[var(--color-primary-950)] border-none text-xs"
           >
-            Phân quyền
+            {canEditRolePermissions(currentUser, record) ? 'Phân quyền' : 'Xem quyền'}
           </Button>
           {!record.isSystem && (
             <Popconfirm
@@ -184,7 +192,7 @@ export default function RoleTableSection({
                   size="small"
                   danger
                   aria-label={`Xóa vai trò ${record.name}`}
-                  icon={<DeleteOutlined />}
+                  icon={<DeleteOutlined aria-hidden="true" />}
                   loading={
                     deleteRoleMutation.isPending &&
                     deleteRoleMutation.variables?.id === record.id
@@ -203,7 +211,12 @@ export default function RoleTableSection({
       <div className="flex justify-between items-center gap-4">
         <Input
           placeholder="Tìm theo mã hoặc tên vai trò..."
-          prefix={<SearchOutlined className="text-slate-400" />}
+          prefix={
+            <SearchOutlined
+              aria-hidden="true"
+              className="text-[var(--color-text-soft)]"
+            />
+          }
           value={roleSearch}
           onChange={(e) => setRoleSearch(e.target.value)}
           className="max-w-md"
@@ -211,7 +224,7 @@ export default function RoleTableSection({
         />
         <Button
           type="primary"
-          icon={<PlusOutlined />}
+          icon={<PlusOutlined aria-hidden="true" />}
           onClick={openCreateRole}
           className="bg-[var(--color-primary-900)] hover:bg-[var(--color-primary-950)] border-none"
         >
@@ -225,6 +238,7 @@ export default function RoleTableSection({
         rowKey="id"
         loading={isLoading}
         pagination={{ pageSize: 20 }}
+        className="border border-[var(--color-border)] rounded-lg overflow-hidden"
         scroll={{ x: 700 }}
       />
     </div>
