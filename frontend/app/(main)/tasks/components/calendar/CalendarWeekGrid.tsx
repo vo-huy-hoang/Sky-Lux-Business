@@ -64,8 +64,6 @@ export default function CalendarWeekGrid({
                           backgroundColor: seg.bgTint,
                           borderColor: seg.borderColor,
                           color: seg.textColor,
-                          borderLeftColor: seg.accentBorder,
-                          borderLeftWidth: '3.5px',
                         }}
                         className="cursor-pointer rounded border p-1.5 text-xs font-semibold hover:brightness-95"
                       >

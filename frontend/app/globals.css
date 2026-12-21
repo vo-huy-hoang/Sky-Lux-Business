@@ -111,6 +111,17 @@
 }
 
 @layer components {
+  .permission-module-checkbox .ant-checkbox-inner {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+  }
+
+  .permission-module-checkbox .ant-checkbox-checked .ant-checkbox-inner {
+    background-color: var(--color-primary-700);
+    border-color: var(--color-primary-700);
+  }
+
   .skylux-card {
     border: 1px solid var(--color-border);
     border-radius: 9px;
@@ -250,6 +261,10 @@
     background: transparent;
   }
 
+  .skylux-side-menu .ant-menu-item .ant-menu-title-content {
+    font-size: 14px;
+  }
+
   .skylux-side-menu.ant-menu-dark .ant-menu-item .ant-menu-title-content {
     overflow: visible;
   }
@@ -258,17 +273,6 @@
     position: relative;
     background: rgb(255 255 255 / 0.11);
     color: var(--color-surface);
-  }
-
-  .skylux-side-menu .ant-menu-item-selected::before {
-    position: absolute;
-    top: 10px;
-    bottom: 10px;
-    left: 0;
-    width: 3px;
-    border-radius: 0 3px 3px 0;
-    background: var(--color-gold-strong);
-    content: '';
   }
 
   .skylux-side-menu .ant-menu-item-selected a,
@@ -462,6 +466,105 @@
   .ceo-shell {
     background: var(--color-bg);
     color: var(--color-text);
+  }
+
+  .ceo-dashboard .ant-empty-description {
+    color: var(--color-text-muted);
+  }
+
+  .ceo-dashboard .skylux-status-info {
+    color: var(--color-info-strong);
+  }
+
+  .ceo-approvals-page .ant-input::placeholder {
+    color: var(--color-text-muted);
+    opacity: 1;
+  }
+
+  .ceo-approvals-page .ant-typography-secondary,
+  .ceo-approvals-page .ant-empty-description {
+    color: var(--color-text-muted);
+  }
+
+  .dossier-directory-page .ant-input::placeholder,
+  .dossier-directory-page .ant-picker-input > input::placeholder {
+    color: #59635f;
+    opacity: 1;
+  }
+
+  .dossier-directory-page .ant-select-placeholder,
+  .dossier-directory-page .ant-select-selection-placeholder,
+  .dossier-directory-page .ant-typography-secondary {
+    color: #59635f;
+  }
+
+  .dossier-directory-page .ant-tag.skylux-status-info {
+    color: var(--color-info-strong);
+  }
+
+  .dossier-directory-page .ant-tag.skylux-status-warning,
+  .partner-directory-page .ant-tag.skylux-status-warning {
+    color: #9a4b00;
+  }
+
+  .dossier-directory-page .ant-tag.skylux-status-danger {
+    color: #b4232c;
+  }
+
+  .dossier-directory-page .ant-avatar {
+    background-color: var(--color-primary-800);
+    color: #ffffff;
+  }
+
+  .reports-page .ant-input::placeholder,
+  .partner-directory-page .ant-input::placeholder,
+  .partner-directory-page .ant-select-placeholder,
+  .partner-directory-page .ant-select-selection-placeholder,
+  .supplier-form-modal .ant-input::placeholder,
+  .supplier-form-modal .ant-select-placeholder,
+  .supplier-form-modal .ant-select-selection-placeholder {
+    color: #59635f;
+    opacity: 1;
+  }
+
+  .reports-page .ant-typography-secondary,
+  .partner-directory-page .ant-typography-secondary {
+    color: #59635f;
+  }
+
+  .reports-page .ant-tag.ant-tag-green {
+    color: #237804;
+  }
+
+  .partner-directory-page .ant-segmented .ant-tag.text-slate-500 {
+    color: #4b5563;
+  }
+
+  .users-rbac-page .ant-input::placeholder,
+  .users-rbac-page .ant-select-placeholder,
+  .users-rbac-page .ant-select-selection-placeholder {
+    color: #59635f;
+    opacity: 1;
+  }
+
+  .users-rbac-page .ant-tag-cyan {
+    color: #006d75;
+  }
+
+  .users-rbac-modal .ant-input::placeholder,
+  .users-rbac-modal .ant-select-placeholder,
+  .users-rbac-modal .ant-select-selection-placeholder {
+    color: #59635f;
+    opacity: 1;
+  }
+
+  .users-rbac-drawer .ant-btn-dangerous:not(.ant-btn-primary) {
+    color: #b4232c;
+  }
+
+  .ant-popconfirm-buttons .ant-btn-primary.ant-btn-dangerous {
+    background-color: #b4232c;
+    border-color: #b4232c;
   }
 
   .ceo-shell .skylux-sidebar.ant-layout-sider {
@@ -673,17 +776,26 @@
   }
 
   .skylux-task-card {
-    border: 1px solid var(--color-task-card-border);
-    border-radius: 8px;
-    background: var(--color-surface);
-    padding: 13px;
-    box-shadow: 0 1px 2px rgb(16 24 20 / 0.035);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 12px 8px;
+    box-shadow: none;
     transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
   }
 
   .skylux-task-card:hover {
-    border-color: var(--color-task-card-hover-border);
-    box-shadow: 0 4px 12px rgb(0 66 48 / 0.07);
+    background: var(--color-surface-muted);
+  }
+
+  .skylux-tasks-page .ant-input::placeholder {
+    color: var(--color-text-muted);
+    opacity: 1;
+  }
+
+  .skylux-tasks-page .ant-select-placeholder,
+  .skylux-tasks-page .ant-select-selection-placeholder {
+    color: var(--color-text-muted);
   }
 
   .skylux-task-card:focus-visible,
@@ -1037,7 +1149,7 @@
 
   .operator-shell .skylux-task-card {
     border-color: var(--color-border);
-    box-shadow: 0 1px 2px rgb(16 24 20 / 0.04);
+    box-shadow: none;
   }
 
   @media (min-width: 1024px) {
@@ -1063,14 +1175,12 @@
 
   /* Calendar Diagonal Hatch Pattern (Image 1 replica) */
   .calendar-diagonal-hatch {
-    background-color: #fafbfe;
-    background-image: repeating-linear-gradient(
-      45deg,
-      #ffffff,
-      #ffffff 7px,
-      #e4ecfb 7px,
-      #e4ecfb 8.5px
-    );
+    background-color: #f4f6f5;
+    background-image: none;
+  }
+
+  .skylux-tasks-page .ant-empty-description {
+    color: var(--color-text-muted);
   }
 
   /* Borderless DatePicker reset */
@@ -1222,6 +1332,32 @@
 @layer utilities {
   .skylux-task-reminder:hover .text-slate-700 {
     color: var(--color-primary-600);
+  }
+
+  .imports-page .text-slate-400,
+  .imports-page .text-slate-500,
+  .imports-page .text-emerald-800\/80,
+  .imports-page [class~="text-[var(--color-text-soft)]"] {
+    color: #59635f;
+  }
+
+  .imports-page [class~="text-[var(--color-warning-strong)]"],
+  .imports-page .skylux-status-warning,
+  .imports-page .ant-tag-warning {
+    color: #9a4b00;
+  }
+
+  .imports-page [class~="text-[11px]"] {
+    font-size: 12px;
+  }
+
+  @media (min-width: 1200px) {
+    .imports-page .imports-validation-sidebar {
+      position: sticky;
+      top: 96px;
+      align-self: flex-start;
+      height: fit-content;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -19,6 +19,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { queryKeys } from '@/lib/query-keys';
 
 const PERMISSION_MODULE_LABELS: Record<string, string> = {
+  CUSTOMER: 'Khách hàng',
+  SUPPLIER: 'Nhà cung cấp',
   TRASH: 'Thùng rác',
 };
 
@@ -47,14 +49,25 @@ export default function PermissionMatrixModal() {
     queryKey: queryKeys.users.permissions(),
     queryFn: ({ signal }) => rbacService.getPermissions({ limit: 150 }, { signal }),
   });
-  const permissionsByModule = (permsData || []).reduce<Record<string, PermissionItem[]>>(
+  const permissionsByModule = (permsData || [])
+    .filter(
+      (permission) =>
+        ![
+          'customer.manage',
+          'customer.manage.all',
+          'customer.view.all',
+          'supplier.manage',
+          'supplier.manage.all',
+        ].includes(permission.code),
+    )
+    .reduce<Record<string, PermissionItem[]>>(
     (groups, permission) => {
       const moduleName = permission.module || 'OTHER';
       groups[moduleName] = [...(groups[moduleName] || []), permission];
       return groups;
     },
     {},
-  );
+    );
 
   // 2. Fetch Detailed Role Permissions
   const selectedRoleId = selectedRoleForPerms?.id;
@@ -108,12 +121,13 @@ export default function PermissionMatrixModal() {
           <div className="text-base font-bold text-slate-800">
             Phân quyền cho vai trò: {selectedRoleForPerms?.name}
           </div>
-          <div className="text-xs text-slate-500 font-mono font-normal">
+          <div className="text-xs text-slate-600 font-mono font-normal">
             Mã vai trò: {selectedRoleForPerms?.code}
           </div>
         </div>
       }
       open={isPermModalOpen}
+      rootClassName="users-rbac-modal"
       onCancel={closePermModal}
       onOk={() => {
         if (isReadOnlySystemRole) {
@@ -187,21 +201,21 @@ export default function PermissionMatrixModal() {
                     Phân hệ: {PERMISSION_MODULE_LABELS[moduleName] || moduleName}
                   </span>
                   <Checkbox
-                    checked={isAllSelected}
-                    indeterminate={!isAllSelected && isSomeSelected}
+                    className="permission-module-checkbox"
+                    checked={isSomeSelected}
                     disabled={isReadOnlySystemRole}
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        const merged = Array.from(
-                          new Set([...selectedPermCodes, ...moduleCodes]),
-                        );
-                        setSelectedPermCodes(merged);
-                      } else {
+                    onChange={() => {
+                      if (isAllSelected) {
                         setSelectedPermCodes(
                           selectedPermCodes.filter(
                             (c) => !moduleCodes.includes(c),
                           ),
                         );
+                      } else {
+                        const merged = Array.from(
+                          new Set([...selectedPermCodes, ...moduleCodes]),
+                        );
+                        setSelectedPermCodes(merged);
                       }
                     }}
                   >
@@ -231,7 +245,7 @@ export default function PermissionMatrixModal() {
                         <div className="font-semibold text-xs text-slate-800">
                           {perm.name}
                         </div>
-                        <div className="text-[11px] text-slate-400 font-mono">
+                        <div className="text-xs text-slate-600 font-mono">
                           {perm.code}
                         </div>
                       </div>

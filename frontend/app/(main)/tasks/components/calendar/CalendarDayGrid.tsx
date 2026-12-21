@@ -44,7 +44,7 @@ export default function CalendarDayGrid({
       {activeToday.length === 0 ? (
         <Empty
           description={
-            <span className="text-xs text-slate-400">
+            <span className="text-xs text-slate-600">
               Không có hồ sơ nào chạy trong ngày {currentDate.format('DD/MM/YYYY')}
             </span>
           }
@@ -62,8 +62,6 @@ export default function CalendarDayGrid({
                 style={{
                   backgroundColor: seg.bgTint,
                   borderColor: seg.borderColor,
-                  borderLeftColor: seg.accentBorder,
-                  borderLeftWidth: '4px',
                 }}
                 className="cursor-pointer rounded-lg border p-4 transition-all hover:shadow-md"
               >

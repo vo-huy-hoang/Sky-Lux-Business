@@ -32,7 +32,8 @@ describe('Baseline Role Permissions Catalog Integrity', () => {
   it('should guarantee dashboard.sales is in SALES baseline and enforce own-only dossier isolation', () => {
     expect(BASELINE_ROLE_PERMISSIONS.SALES).toContain('dashboard.sales');
     expect(BASELINE_ROLE_PERMISSIONS.SALES).toContain('dossier.view.own');
-    expect(BASELINE_ROLE_PERMISSIONS.SALES).toContain('customer.manage');
+    expect(BASELINE_ROLE_PERMISSIONS.SALES).toContain('customer.view');
+    expect(BASELINE_ROLE_PERMISSIONS.SALES).toContain('customer.edit');
     expect(BASELINE_ROLE_PERMISSIONS.SALES).toContain('import.manage');
     expect(BASELINE_ROLE_PERMISSIONS.SALES).not.toContain('dossier.view.team');
     expect(BASELINE_ROLE_PERMISSIONS.SALES).not.toContain('dossier.view.all');
@@ -43,7 +44,8 @@ describe('Baseline Role Permissions Catalog Integrity', () => {
     expect(BASELINE_ROLE_PERMISSIONS.OPERATOR).toContain('dashboard.operator');
     expect(BASELINE_ROLE_PERMISSIONS.OPERATOR).toContain('dossier.view.all');
     expect(BASELINE_ROLE_PERMISSIONS.OPERATOR).toContain('approval.view');
-    expect(BASELINE_ROLE_PERMISSIONS.OPERATOR).toContain('supplier.manage');
+    expect(BASELINE_ROLE_PERMISSIONS.OPERATOR).toContain('supplier.view');
+    expect(BASELINE_ROLE_PERMISSIONS.OPERATOR).toContain('supplier.edit');
   });
 
   it('should keep dossier.view.team in PERMISSION_CATALOG for optional custom roles', () => {

@@ -120,7 +120,7 @@ export default function UserTableSection({
             <div className="font-semibold text-slate-800 group-hover:text-blue-600 transition-colors">
               {record.fullName}
             </div>
-            <div className="text-xs text-slate-500 font-mono">
+            <div className="text-xs text-slate-600 font-mono">
               {record.employeeCode}
             </div>
           </div>
@@ -133,7 +133,7 @@ export default function UserTableSection({
       render: (_: any, record: UserItem) => (
         <div>
           <div className="text-slate-700 text-sm">{record.email}</div>
-          <div className="text-xs text-slate-400">
+          <div className="text-xs text-slate-600">
             {record.phone || 'Chưa có SĐT'}
           </div>
         </div>
@@ -335,6 +335,7 @@ export default function UserTableSection({
             onChange={(value) => setUserStatusFilter(value || '')}
             allowClear
             className="w-40"
+            placement="topLeft"
             options={[
               { label: 'Tất cả trạng thái', value: '' },
               { label: 'Hoạt động', value: 'ACTIVE' },
@@ -349,6 +350,7 @@ export default function UserTableSection({
             onChange={(value) => setUserRoleFilter(value || undefined)}
             allowClear
             className="w-48"
+            placement="topLeft"
             options={roles.map((r) => ({
               label: `${r.name} (${r.code})`,
               value: r.id,
@@ -363,7 +365,7 @@ export default function UserTableSection({
                 setUserStatusFilter('');
                 if (!isSuperAdmin) setUserRoleFilter(undefined);
               }}
-              className="text-xs text-slate-500"
+              className="text-xs text-slate-600"
             >
               Xóa bộ lọc
             </Button>
@@ -398,7 +400,6 @@ export default function UserTableSection({
             setUserPageSize(pageSize);
           },
         }}
-        className="border border-slate-100 rounded-lg overflow-hidden"
         scroll={{ x: isSuperAdmin ? 1120 : 800 }}
       />
     </div>

@@ -61,7 +61,7 @@ export function MetricCard({
               {label}
             </span>
             {href && (
-              <span className="text-[11px] text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity ml-1 shrink-0 font-mono">
+              <span className="text-xs text-slate-600 opacity-0 group-hover:opacity-100 transition-opacity ml-1 shrink-0 font-mono">
                 ↗
               </span>
             )}
@@ -70,7 +70,7 @@ export function MetricCard({
             {loading ? <Skeleton.Input active size="small" /> : value}
           </div>
           {hint && (
-            <div className="text-[11px] text-slate-400 mt-1 truncate font-normal">
+            <div className="text-xs text-slate-600 mt-1 truncate font-normal">
               {hint}
             </div>
           )}

@@ -184,6 +184,7 @@ export default function UserModal() {
         </div>
       }
       open={isUserModalOpen}
+      rootClassName="users-rbac-modal"
       onCancel={closeUserModal}
       onOk={handleOk}
       confirmLoading={saveUserMutation.isPending}
@@ -198,8 +199,13 @@ export default function UserModal() {
         form={form}
         layout="vertical"
         className="pt-4"
-        requiredMark="optional"
+        requiredMark={(_label, { required }) =>
+          required ? <span className="text-[#b4232c]">*</span> : null
+        }
       >
+        <div className="mb-3 text-sm text-slate-600">
+          Dấu <span className="font-semibold text-[#b4232c]">*</span> là trường bắt buộc.
+        </div>
         {isSuperAdmin && !isEditing && (
           <Form.Item
             name="organizationId"

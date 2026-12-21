@@ -111,7 +111,7 @@ export default function TaskSidePanel({
             </button>
           ))
         ) : (
-          <div className="rounded-lg border border-dashed border-slate-200 px-4 py-5 text-center text-xs text-slate-400">
+          <div className="rounded-lg border border-dashed border-slate-200 px-4 py-5 text-center text-xs text-slate-600">
             Chưa có công việc gắn hồ sơ
           </div>
         )}

@@ -96,7 +96,7 @@ export default function UsersAndRbacPage() {
   );
 
   return (
-    <div className="space-y-4">
+    <div className="users-rbac-page space-y-4">
       {/* Metric summary counters */}
       <UserSummaryCards
         totalUsers={visibleTotal}

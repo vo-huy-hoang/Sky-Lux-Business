@@ -45,6 +45,12 @@ export interface CustomerItem {
   contacts?: CustomerContact[];
   /** Number of dossiers for this customer. */
   dossierCount?: number;
+  /** Purged dossier activity from the last 24 hours (visible to admins). */
+  recentlyPurgedDossiers?: {
+    count: number;
+    latestCode: string;
+    latestDeletedAt: string;
+  };
   createdAt: string;
   updatedAt: string;
 }

@@ -106,6 +106,7 @@ export default function UserDetailDrawer() {
     <Drawer
       title="Chi tiết hồ sơ nhân viên"
       placement="right"
+      rootClassName="users-rbac-drawer"
       styles={{ wrapper: { width: 540, maxWidth: '100vw' } }}
       onClose={closeUserDetail}
       open={isUserDrawerOpen}
@@ -131,7 +132,7 @@ export default function UserDetailDrawer() {
       ) : (
         <div className="space-y-6">
           {/* User Header Profile Card */}
-          <div className="flex items-center gap-4 p-5 bg-gradient-to-br from-slate-50 to-slate-100 rounded-2xl border border-slate-200">
+          <div className="flex items-center gap-4 border-b border-slate-200 pb-5">
             <Avatar
               size={64}
               src={user.avatarUrl}
@@ -143,9 +144,9 @@ export default function UserDetailDrawer() {
             </Avatar>
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <h3 className="text-lg font-bold text-slate-800 m-0">
+                <h2 className="text-lg font-bold text-slate-800 m-0">
                   {user.fullName}
-                </h3>
+                </h2>
                 <Tag
                   color={
                     user.status === 'ACTIVE'
@@ -163,7 +164,7 @@ export default function UserDetailDrawer() {
                     : 'Chưa kích hoạt'}
                 </Tag>
               </div>
-              <div className="text-xs text-slate-500 font-mono">
+              <div className="text-xs text-slate-600 font-mono">
                 Mã NV: <span className="font-semibold text-slate-700">{user.employeeCode}</span>
               </div>
             </div>
@@ -178,15 +179,15 @@ export default function UserDetailDrawer() {
           >
             <Descriptions.Item label="Email">{user.email}</Descriptions.Item>
             <Descriptions.Item label="Số điện thoại">
-              {user.phone || <span className="text-slate-400">Chưa cập nhật</span>}
+              {user.phone || <span className="text-slate-600">Chưa cập nhật</span>}
             </Descriptions.Item>
             <Descriptions.Item label="Phòng ban">
-              {user.department?.name || <span className="text-slate-400">Chưa phân bổ</span>}
+              {user.department?.name || <span className="text-slate-600">Chưa phân bổ</span>}
             </Descriptions.Item>
             <Descriptions.Item label="Lần đăng nhập cuối">
               {user.lastLoginAt
                 ? dayjs(user.lastLoginAt).format('DD/MM/YYYY HH:mm:ss')
-                : <span className="text-slate-400">Chưa từng đăng nhập</span>}
+                : <span className="text-slate-600">Chưa từng đăng nhập</span>}
             </Descriptions.Item>
             <Descriptions.Item label="Ngày tạo tài khoản">
               {dayjs(user.createdAt).format('DD/MM/YYYY HH:mm')}
@@ -211,7 +212,7 @@ export default function UserDetailDrawer() {
                 Thay đổi vai trò
               </Button>
             </div>
-            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+            <div className="pt-1">
               {user.roles && user.roles.length > 0 ? (
                 <div className="flex flex-wrap gap-2">
                   {user.roles.map((role) => (
@@ -225,7 +226,7 @@ export default function UserDetailDrawer() {
                   ))}
                 </div>
               ) : (
-                <span className="text-xs text-slate-400">Chưa được gán vai trò nào.</span>
+                <span className="text-xs text-slate-600">Chưa được gán vai trò nào.</span>
               )}
             </div>
           </div>
@@ -241,7 +242,7 @@ export default function UserDetailDrawer() {
                   icon={<UnlockOutlined />}
                   onClick={() => unlockMutation.mutate(user.id)}
                   loading={unlockMutation.isPending}
-                  className="border-emerald-500 text-emerald-600 hover:bg-emerald-50"
+                  className="border-emerald-700 text-emerald-800 hover:bg-emerald-50"
                 >
                   Mở khóa tài khoản
                 </Button>

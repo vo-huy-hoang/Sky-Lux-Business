@@ -46,7 +46,7 @@ export default function TaskFilterBar({
             className={`rounded-full px-5 ${
               timeRange === value
                 ? 'bg-white font-semibold text-[var(--color-primary-700)] shadow-sm'
-                : 'text-slate-500'
+                : 'text-slate-700'
             }`}
           >
             {label}

@@ -35,7 +35,7 @@ export class SuppliersController {
   constructor(private readonly suppliersService: SuppliersService) {}
 
   @Get()
-  @RequirePermissions('supplier.manage')
+  @RequirePermissions('supplier.view')
   @ApiOperation({
     summary: 'Lấy danh sách nhà cung cấp phân trang và lọc (API-SUPPLIER-001)',
   })
@@ -70,7 +70,7 @@ export class SuppliersController {
   }
 
   @Get(':id')
-  @RequirePermissions('supplier.manage')
+  @RequirePermissions('supplier.view')
   @ApiOperation({
     summary: 'Lấy chi tiết nhà cung cấp theo ID (API-SUPPLIER-002)',
   })
@@ -88,7 +88,7 @@ export class SuppliersController {
   }
 
   @Post('batch')
-  @RequirePermissions('supplier.manage')
+  @RequirePermissions('supplier.edit')
   @ApiOperation({
     summary: 'Nhập hàng loạt nhà cung cấp trong một giao dịch (API-SUPPLIER-BATCH)',
   })
@@ -105,7 +105,7 @@ export class SuppliersController {
   }
 
   @Post()
-  @RequirePermissions('supplier.manage')
+  @RequirePermissions('supplier.edit')
   @ApiOperation({ summary: 'Tạo nhà cung cấp mới (API-SUPPLIER-003)' })
   @ApiResponse({ status: 201, description: 'Tạo thành công' })
   @ApiResponse({ status: 400, description: 'Dữ liệu đầu vào không hợp lệ' })
@@ -120,7 +120,7 @@ export class SuppliersController {
   }
 
   @Patch(':id')
-  @RequirePermissions('supplier.manage')
+  @RequirePermissions('supplier.edit')
   @ApiOperation({
     summary: 'Cập nhật thông tin nhà cung cấp (API-SUPPLIER-004)',
   })
@@ -141,7 +141,7 @@ export class SuppliersController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @RequirePermissions('supplier.manage')
+  @RequirePermissions('supplier.delete')
   @ApiOperation({ summary: 'Xóa mềm nhà cung cấp (API-SUPPLIER-005)' })
   @ApiParam({ name: 'id', description: 'Supplier UUID' })
   @ApiResponse({ status: 204, description: 'Xóa thành công' })

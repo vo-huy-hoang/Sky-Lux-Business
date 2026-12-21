@@ -420,7 +420,7 @@ export default function ReportsPage() {
           <Empty description="Bạn không có quyền xem báo cáo" />
         </Card>
       ) : (
-        <div className="space-y-4">
+        <div className="reports-page space-y-4">
           {/* 2. Bộ Lọc Báo Cáo Tinh Gọn Full-Width */}
           <Card className="ceo-card" title="Bộ lọc báo cáo">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
