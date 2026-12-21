@@ -420,6 +420,17 @@ describe('Ticket 05: 2FA Switch Removal, Strong Password Policy & Forced First-L
 
   describe('MainLayout forced first-login password rotation', () => {
     it('blocks normal workspace content and forces password change when user.mustChangePassword is true', async () => {
+      (authService.getMe as jest.Mock).mockResolvedValue({
+        id: 'u-temp',
+        organizationId: 'org-1',
+        employeeCode: 'EMP099',
+        fullName: 'Temp Staff',
+        email: 'nv@skylux.vn',
+        roles: ['SALES'],
+        permissions: ['dossier.view.own'],
+        mustChangePassword: true,
+      });
+
       useAuthStore.setState({
         hasHydrated: true,
         isAuthenticated: true,

@@ -342,6 +342,7 @@ export default function UserModal() {
                 label={<span className="font-medium text-slate-700">Gán vai trò (Roles)</span>}
               >
                 <Select
+                  aria-label="Gán vai trò (Roles)"
                   mode="multiple"
                   allowClear
                   placeholder="Chọn một hoặc nhiều vai trò..."
