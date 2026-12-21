@@ -62,6 +62,11 @@ export interface CustomerSummaryMetrics {
 
 type CustomerListItem = Customer & {
   dossierCount: number;
+  recentlyPurgedDossiers?: {
+    count: number;
+    latestCode: string;
+    latestDeletedAt: string;
+  };
 };
 
 export type PaginatedCustomersResult = PaginatedResponse<CustomerListItem> & {
@@ -164,9 +169,15 @@ export class CustomersService {
 
     const [customers, total] = await queryBuilder.getManyAndCount();
     const pageCustomerIds = customers.map((c) => c.id);
-    const [dossierCounts, summary] = await Promise.all([
+    const canViewPurgedDossiers = Boolean(
+      user && this.dossierAccessPolicy?.isAdmin?.(user),
+    );
+    const [dossierCounts, summary, recentlyPurgedDossiers] = await Promise.all([
       this.getDossierCounts(organizationId, pageCustomerIds, user),
       this.getScopedSummary(organizationId, user),
+      canViewPurgedDossiers
+        ? this.getRecentlyPurgedDossiers(organizationId, pageCustomerIds)
+        : Promise.resolve(new Map()),
     ]);
     const totalPages = Math.ceil(total / limit) || (total === 0 ? 0 : 1);
 
@@ -180,6 +191,7 @@ export class CustomersService {
         ) as typeof customer.assignedSales;
         return Object.assign(customer, {
           dossierCount: dossierCounts.get(customer.id) || 0,
+          recentlyPurgedDossiers: recentlyPurgedDossiers.get(customer.id),
         });
       }),
       meta: {
@@ -281,6 +293,65 @@ export class CustomersService {
       counts.set(row.customerId, Number(row.count) || 0);
     });
     return counts;
+  }
+
+  private async getRecentlyPurgedDossiers(
+    organizationId: string,
+    customerIds: string[],
+  ): Promise<
+    Map<
+      string,
+      { count: number; latestCode: string; latestDeletedAt: string }
+    >
+  > {
+    const results = new Map<
+      string,
+      { count: number; latestCode: string; latestDeletedAt: string }
+    >();
+    if (!this.dataSource || customerIds.length === 0) return results;
+
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const rows = await this.dataSource.query<
+      Array<{
+        customerId: string;
+        count: string | number;
+        latestCode: string | null;
+        latestDeletedAt: Date | string;
+      }>
+    >(
+      `SELECT
+         before_data->>'customerId' AS "customerId",
+         COUNT(*) AS "count",
+         (ARRAY_AGG(
+           COALESCE(before_data->>'displayCode', before_data->>'code')
+           ORDER BY created_at DESC
+         ))[1] AS "latestCode",
+         MAX(created_at) AS "latestDeletedAt"
+       FROM audit_logs
+       WHERE organization_id = $1
+         AND entity_type = $2
+         AND action = $3
+         AND created_at >= $4
+         AND before_data->>'customerId' = ANY($5::text[])
+       GROUP BY before_data->>'customerId'`,
+      [
+        organizationId,
+        AuditEntityType.DOSSIER,
+        AuditAction.DOSSIER_PURGED,
+        since,
+        customerIds,
+      ],
+    );
+
+    for (const row of rows) {
+      if (!row.latestCode || !row.latestDeletedAt) continue;
+      results.set(row.customerId, {
+        count: Number(row.count) || 0,
+        latestCode: row.latestCode,
+        latestDeletedAt: new Date(row.latestDeletedAt).toISOString(),
+      });
+    }
+    return results;
   }
 
   private resolveActorContext(userOrActorId?: string | CurrentUserPayload): {

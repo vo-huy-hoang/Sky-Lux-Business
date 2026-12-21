@@ -142,6 +142,7 @@ export const SupplierFormModal: React.FC<SupplierFormModalProps> = ({
 
   return (
     <Modal
+      className="supplier-form-modal"
       title={isEdit ? 'Chỉnh sửa nhà cung cấp' : 'Thêm mới nhà cung cấp'}
       open={visible}
       onCancel={onCancel}

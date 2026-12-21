@@ -218,11 +218,11 @@ export const ImportMetadataSummaryCard: React.FC<
         />
       )}
 
-      <div className="bg-white border border-[var(--color-border)] rounded-xl p-5 shadow-xs">
+      <div className="px-1 py-1">
         <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--color-divider)]">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-primary-950)] bg-[var(--color-primary-soft)] px-2.5 py-0.5 rounded-full border border-emerald-200/60">
+              <span className="text-xs font-bold uppercase tracking-wider text-[var(--color-primary-950)] bg-[var(--color-primary-soft)] px-2.5 py-1 rounded-full border border-emerald-200/60">
                 Thẻ 1: Thông tin Tour & Khách hàng
               </span>
               <Tag className="font-semibold text-xs m-0 border border-emerald-300 bg-[var(--color-primary-soft)] text-[var(--color-primary-900)]">
@@ -352,15 +352,15 @@ export const ImportMetadataSummaryCard: React.FC<
             </div>
             {metadata.customerStatus === "EXISTING" ? (
               <Tag
-                icon={<CheckCircleOutlined className="text-[11px]" />}
-                className="font-medium text-[11px] rounded-md px-2 py-0.5 border border-[var(--color-success-border)] bg-[var(--color-primary-soft)] text-[var(--color-primary-900)] mt-1.5 inline-flex items-center gap-1"
+                icon={<CheckCircleOutlined className="text-xs" />}
+                className="font-medium text-xs rounded-md px-2 py-1 border border-[var(--color-success-border)] bg-[var(--color-primary-soft)] text-[var(--color-primary-900)] mt-1.5 inline-flex items-center gap-1"
               >
                 Khách hàng có sẵn (Tái sử dụng)
               </Tag>
             ) : (
               <Tag
-                icon={<PlusCircleOutlined className="text-[11px]" />}
-                className="font-medium text-[11px] rounded-md px-2 py-0.5 border border-[var(--color-warning-border)] bg-[var(--color-warning-soft)] text-[var(--color-warning-strong)] mt-1.5 inline-flex items-center gap-1"
+                icon={<PlusCircleOutlined className="text-xs" />}
+                className="font-medium text-xs rounded-md px-2 py-1 border border-[var(--color-warning-border)] bg-[var(--color-warning-soft)] text-[#9a4b00] mt-1.5 inline-flex items-center gap-1"
               >
                 Tạo KH mới khi xác nhận
               </Tag>
@@ -399,7 +399,7 @@ export const ImportMetadataSummaryCard: React.FC<
             <div className="font-bold text-[var(--color-primary-950)] text-sm tabular-nums font-mono">
               {totalPax} khách (PAX)
             </div>
-            <div className="text-[var(--color-text-soft)] mt-0.5">
+            <div className="text-[var(--color-text-muted)] mt-0.5">
               {costCount} dịch vụ cấu thành
             </div>
           </div>

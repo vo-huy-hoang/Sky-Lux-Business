@@ -50,6 +50,7 @@ export class CustomerAccessPolicyService {
     const permissions = user.permissions || [];
     return (
       roles.includes('SALES') ||
+      permissions.includes('customer.edit') ||
       permissions.includes('customer.manage') ||
       permissions.includes('customer.view')
     );

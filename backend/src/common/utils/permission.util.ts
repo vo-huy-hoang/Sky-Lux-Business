@@ -14,10 +14,13 @@ export function hasPermission(
     return true;
   }
 
-  // Phân cấp quyền tự nhiên: Sở hữu quyền '.manage' thì tự động có quyền '.view' tương ứng
+  // Edit/manage permissions also allow reading the corresponding records.
   if (requiredPermission.endsWith('.view')) {
     const modulePrefix = requiredPermission.slice(0, -5);
-    if (userPermissions.includes(`${modulePrefix}.manage`)) {
+    if (
+      userPermissions.includes(`${modulePrefix}.edit`) ||
+      userPermissions.includes(`${modulePrefix}.manage`)
+    ) {
       return true;
     }
   }
