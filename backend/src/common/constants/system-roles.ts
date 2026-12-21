@@ -1,7 +1,4 @@
-export const RESERVED_SYSTEM_ROLE_CODES = [
-  'SUPER_ADMIN',
-  'CEO_ADMIN',
-] as const;
+export const RESERVED_SYSTEM_ROLE_CODES = ['SUPER_ADMIN', 'CEO_ADMIN'] as const;
 
 export const PROTECTED_BASELINE_ROLE_CODES = [
   'SALES',
@@ -9,11 +6,26 @@ export const PROTECTED_BASELINE_ROLE_CODES = [
   'ACCOUNTANT',
 ] as const;
 
+export const PLATFORM_ONLY_PERMISSION_CODES = [
+  'organization.manage',
+  'trash.organizations.view',
+  'trash.organizations.restore',
+] as const;
+
 const RESERVED_SYSTEM_SET = new Set<string>(RESERVED_SYSTEM_ROLE_CODES);
 const PROTECTED_BASELINE_SET = new Set<string>(PROTECTED_BASELINE_ROLE_CODES);
+const PLATFORM_ONLY_PERMISSION_SET = new Set<string>(
+  PLATFORM_ONLY_PERMISSION_CODES,
+);
+
+export function isPlatformOnlyPermissionCode(code?: string | null): boolean {
+  return PLATFORM_ONLY_PERMISSION_SET.has(String(code ?? '').trim());
+}
 
 export function normalizeRoleCode(code?: string | null): string {
-  return String(code ?? '').trim().toUpperCase();
+  return String(code ?? '')
+    .trim()
+    .toUpperCase();
 }
 
 export function isReservedSystemRoleCode(code?: string | null): boolean {
@@ -30,8 +42,8 @@ export function isAuthenticSystemRole(
 ): boolean {
   return Boolean(
     role &&
-      role.isSystem === true &&
-      normalizeRoleCode(role.code) === normalizeRoleCode(expectedCode),
+    role.isSystem === true &&
+    normalizeRoleCode(role.code) === normalizeRoleCode(expectedCode),
   );
 }
 
@@ -40,9 +52,9 @@ export function hasAuthenticSuperAdmin(
 ): boolean {
   return Boolean(
     user &&
-      Array.isArray(user.roles) &&
-      user.roles.includes('SUPER_ADMIN') &&
-      user.isSystem === true,
+    Array.isArray(user.roles) &&
+    user.roles.includes('SUPER_ADMIN') &&
+    user.isSystem === true,
   );
 }
 
@@ -52,9 +64,9 @@ export function hasConfiguredTenantAdmin(
 ): boolean {
   return Boolean(
     user &&
-      Array.isArray(user.roles) &&
-      user.roles.some(
-        (role) => role !== 'SUPER_ADMIN' && adminRoles.includes(role),
-      ),
+    Array.isArray(user.roles) &&
+    user.roles.some(
+      (role) => role !== 'SUPER_ADMIN' && adminRoles.includes(role),
+    ),
   );
 }

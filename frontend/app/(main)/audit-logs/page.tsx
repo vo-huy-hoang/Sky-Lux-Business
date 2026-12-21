@@ -36,19 +36,35 @@ import { formatDateTimeWithSeconds } from '@/lib/formatters';
 const { Text } = Typography;
 const { RangePicker } = DatePicker;
 
-const actionColorMap: Record<string, string> = {
-  CREATE: 'green',
-  INSERT: 'green',
-  UPDATE: 'blue',
-  MODIFY: 'blue',
-  DELETE: 'red',
-  REMOVE: 'red',
-  LOCK: 'gold',
-  UNLOCK: 'orange',
-  APPROVE: 'cyan',
-  SUBMIT: 'purple',
-  EXPORT: 'geekblue',
+const ACTION_BADGE_CLASS_MAP: Record<string, string> = {
+  CREATE:
+    'border-[var(--color-success-border)] bg-[var(--color-success-soft)] text-[var(--color-success-badge)]',
+  INSERT:
+    'border-[var(--color-success-border)] bg-[var(--color-success-soft)] text-[var(--color-success-badge)]',
+  TRASH_RESTORED:
+    'border-[var(--color-success-border)] bg-[var(--color-success-soft)] text-[var(--color-success-badge)]',
+  UPDATE:
+    'border-[var(--color-info-border)] bg-[var(--color-info-soft)] text-[var(--color-info-strong)]',
+  MODIFY:
+    'border-[var(--color-info-border)] bg-[var(--color-info-soft)] text-[var(--color-info-strong)]',
+  DELETE:
+    'border-[var(--color-danger-border)] bg-[var(--color-danger-soft)] text-[var(--color-danger-strong)]',
+  REMOVE:
+    'border-[var(--color-danger-border)] bg-[var(--color-danger-soft)] text-[var(--color-danger-strong)]',
+  LOCK:
+    'border-[var(--color-warning-border)] bg-[var(--color-gold-soft)] text-[var(--color-gold-strong)]',
+  UNLOCK:
+    'border-[var(--color-warning-border)] bg-[var(--color-warning-soft)] text-[var(--color-warning-strong)]',
+  APPROVE:
+    'border-[var(--color-primary-soft-2)] bg-[var(--color-primary-soft)] text-[var(--color-primary-700)]',
+  SUBMIT:
+    'border-[var(--color-border)] bg-[var(--color-purple-soft)] text-[var(--color-purple)]',
+  EXPORT:
+    'border-[var(--color-info-border)] bg-[var(--color-info-soft)] text-[var(--color-info-strong)]',
 };
+
+const DEFAULT_ACTION_BADGE_CLASS =
+  'border-[var(--color-border)] bg-[var(--color-surface-muted)] text-[var(--color-text-muted)]';
 
 const actionDescriptionMap: Record<string, string> = {
   CUSTOMER_CREATED: 'Tạo khách hàng',
@@ -82,6 +98,7 @@ const actionDescriptionMap: Record<string, string> = {
   ROLE_UPDATED: 'Cập nhật vai trò',
   ROLE_DELETED: 'Xóa vai trò',
   ROLE_PERMISSIONS_CHANGED: 'Thay đổi quyền của vai trò',
+  TRASH_RESTORED: 'Khôi phục dữ liệu từ thùng rác',
   CREATE_DOSSIER: 'Tạo hồ sơ tour',
   UPDATE_ESTIMATE: 'Cập nhật báo giá',
   DELETE_CUSTOMER: 'Xóa khách hàng',
@@ -133,10 +150,15 @@ const auditValueLabelMap: Record<string, string> = {
 const entityTypeLabelMap: Record<string, string> = {
   dossier: 'Hồ sơ tour',
   customer: 'Khách hàng',
+  customer_contact: 'Người liên hệ',
   supplier: 'Nhà cung cấp',
+  department: 'Phòng ban',
+  organization: 'Doanh nghiệp',
   estimate: 'Báo giá',
   document: 'Tài liệu',
+  attachment: 'Tệp đính kèm',
   task: 'Công việc',
+  report: 'Báo cáo đã lưu',
   payment: 'Thanh toán',
   user: 'Tài khoản người dùng',
   role: 'Vai trò',
@@ -194,25 +216,27 @@ function AuditDataSummary({
 
   if (!entries.length) {
     return (
-      <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-500">
+      <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)] px-4 py-3 text-sm text-[var(--color-text-muted)]">
         {emptyMessage}
       </div>
     );
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+    <div className="overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
       {entries.map((entry, index) => (
         <div
           key={entry.label}
           className={`grid grid-cols-[minmax(140px,0.4fr)_minmax(0,1fr)] gap-4 px-4 py-3 text-sm ${
-            index > 0 ? 'border-t border-slate-100' : ''
+            index > 0 ? 'border-t border-[var(--color-divider)]' : ''
           }`}
         >
           <Text type="secondary" className="font-medium">
             {entry.label}
           </Text>
-          <Text className="break-words text-slate-700">{entry.value}</Text>
+          <Text className="break-words text-[var(--color-text)]">
+            {entry.value}
+          </Text>
         </div>
       ))}
     </div>
@@ -223,14 +247,14 @@ function getActionDescription(action: string, description?: string | null): stri
   return description || actionDescriptionMap[action] || 'Thao tác hệ thống';
 }
 
-function getActionColor(action: string): string {
+function getActionBadgeClass(action: string): string {
   const upper = action?.toUpperCase() || '';
-  for (const [key, color] of Object.entries(actionColorMap)) {
+  for (const [key, className] of Object.entries(ACTION_BADGE_CLASS_MAP)) {
     if (upper.includes(key)) {
-      return color;
+      return className;
     }
   }
-  return 'default';
+  return DEFAULT_ACTION_BADGE_CLASS;
 }
 
 function formatDate(val?: string) {
@@ -297,7 +321,7 @@ export default function AuditLogsPage() {
       key: 'createdAt',
       width: 170,
       render: (val: string) => (
-        <span className="text-xs font-medium text-slate-700">
+        <span className="font-mono tabular-nums text-xs font-medium text-[var(--color-text-muted)]">
           {formatDate(val)}
         </span>
       ),
@@ -314,14 +338,17 @@ export default function AuditLogsPage() {
             {actor?.avatarUrl ? (
               <Avatar size="small" src={actor.avatarUrl} />
             ) : (
-              <Avatar size="small" icon={<UserOutlined />} />
+              <Avatar
+                size="small"
+                icon={<UserOutlined aria-hidden="true" />}
+              />
             )}
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-slate-800 truncate">
+              <div className="text-xs font-semibold text-[var(--color-text)] truncate">
                 {actor?.fullName || 'Hệ thống'}
               </div>
               {actor?.email && (
-                <div className="text-[11px] text-slate-400 truncate">
+                <div className="text-[11px] text-[var(--color-text-soft)] truncate">
                   {actor.email}
                 </div>
               )}
@@ -343,8 +370,7 @@ export default function AuditLogsPage() {
         return (
           <Tooltip title={`Mã thao tác: ${record.action}`}>
             <Tag
-              color={getActionColor(action)}
-              className="font-semibold text-xs whitespace-normal"
+              className={`border font-semibold text-xs whitespace-normal ${getActionBadgeClass(action)}`}
             >
               {description}
             </Tag>
@@ -359,7 +385,7 @@ export default function AuditLogsPage() {
       width: 130,
       render: (type: string) => (
         <Tooltip title={`Loại đối tượng: ${type}`}>
-          <Tag color="blue" className="text-xs">
+          <Tag className="text-xs border border-[var(--color-border)] bg-[var(--color-surface-muted)] text-[var(--color-text-muted)]">
             {getEntityTypeLabel(type)}
           </Tag>
         </Tooltip>
@@ -374,7 +400,7 @@ export default function AuditLogsPage() {
         <Button
           type="link"
           size="small"
-          icon={<EyeOutlined />}
+          icon={<EyeOutlined aria-hidden="true" />}
           onClick={() => setSelectedLog(record)}
         >
           Chi tiết
@@ -391,7 +417,12 @@ export default function AuditLogsPage() {
           <Col xs={24} sm={12} md={6}>
             <Input
               placeholder="Tìm theo hành động, loại đối tượng, IP..."
-              prefix={<SearchOutlined className="text-slate-400" />}
+              prefix={
+                <SearchOutlined
+                  aria-hidden="true"
+                  className="text-[var(--color-text-soft)]"
+                />
+              }
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -418,6 +449,7 @@ export default function AuditLogsPage() {
                 { label: 'Khóa', value: 'LOCK' },
                 { label: 'Phê duyệt', value: 'APPROVE' },
                 { label: 'Gửi duyệt', value: 'SUBMIT' },
+                { label: 'Khôi phục từ thùng rác', value: 'TRASH_RESTORED' },
                 { label: 'Xuất dữ liệu', value: 'EXPORT' },
                 { label: 'Xem thông tin', value: 'VIEWED' },
               ]}
@@ -437,10 +469,15 @@ export default function AuditLogsPage() {
                 { label: 'Tất cả đối tượng', value: '' },
                 { label: 'Hồ sơ tour', value: 'dossier' },
                 { label: 'Khách hàng', value: 'customer' },
+                { label: 'Người liên hệ', value: 'customer_contact' },
                 { label: 'Nhà cung cấp', value: 'supplier' },
+                { label: 'Phòng ban', value: 'department' },
+                { label: 'Doanh nghiệp', value: 'organization' },
                 { label: 'Báo giá', value: 'estimate' },
                 { label: 'Tài liệu', value: 'document' },
+                { label: 'Tệp đính kèm', value: 'attachment' },
                 { label: 'Công việc', value: 'task' },
+                { label: 'Báo cáo đã lưu', value: 'report' },
                 { label: 'Thanh toán', value: 'payment' },
                 { label: 'Tài khoản người dùng', value: 'user' },
                 { label: 'Vai trò', value: 'role' },
@@ -458,7 +495,8 @@ export default function AuditLogsPage() {
             <Button onClick={handleReset}>Đặt lại</Button>
             <Tooltip title="Làm mới dữ liệu">
               <Button
-                icon={<ReloadOutlined spin={isFetching} />}
+                aria-label="Làm mới nhật ký hoạt động"
+                icon={<ReloadOutlined spin={isFetching} aria-hidden="true" />}
                 onClick={() => refetch()}
               />
             </Tooltip>
@@ -472,9 +510,11 @@ export default function AuditLogsPage() {
         className="ceo-card"
         title={
           <div className="flex items-center gap-2">
-            <HistoryOutlined />
-            <span>Danh sách nhật ký hoạt động (API-AUDIT-001)</span>
-            <Tag color="blue">{total} bản ghi</Tag>
+            <HistoryOutlined aria-hidden="true" />
+            <span>Danh sách nhật ký hoạt động</span>
+            <Tag className="border border-[var(--color-border)] bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] font-mono tabular-nums">
+              {total} bản ghi
+            </Tag>
           </div>
         }
       >
@@ -503,8 +543,8 @@ export default function AuditLogsPage() {
       <Drawer
         title={
           <div className="flex items-center gap-2">
-            <HistoryOutlined />
-            <span>Chi tiết nhật ký hoạt động (API-AUDIT-002)</span>
+            <HistoryOutlined aria-hidden="true" />
+            <span>Chi tiết nhật ký hoạt động</span>
           </div>
         }
         placement="right"
@@ -526,7 +566,9 @@ export default function AuditLogsPage() {
                 </Text>
               </Descriptions.Item>
               <Descriptions.Item label="Thời gian thực hiện">
-                <Text strong>{formatDate(detailLog.createdAt)}</Text>
+                <Text strong className="font-mono tabular-nums">
+                  {formatDate(detailLog.createdAt)}
+                </Text>
               </Descriptions.Item>
               <Descriptions.Item label="Người thực hiện">
                 <Space>
@@ -538,7 +580,9 @@ export default function AuditLogsPage() {
               </Descriptions.Item>
               <Descriptions.Item label="Hành động">
                 <Space orientation="vertical" size={2}>
-                  <Tag color={getActionColor(detailLog.action)}>
+                  <Tag
+                    className={`border font-semibold text-xs whitespace-normal ${getActionBadgeClass(detailLog.action)}`}
+                  >
                     {getActionDescription(
                       detailLog.action,
                       detailLog.description,
@@ -550,7 +594,7 @@ export default function AuditLogsPage() {
                 </Space>
               </Descriptions.Item>
               <Descriptions.Item label="Loại đối tượng">
-                <Tag color="blue">
+                <Tag className="border border-[var(--color-border)] bg-[var(--color-surface-muted)] text-[var(--color-text-muted)]">
                   {getEntityTypeLabel(detailLog.entityType)}
                 </Tag>
               </Descriptions.Item>

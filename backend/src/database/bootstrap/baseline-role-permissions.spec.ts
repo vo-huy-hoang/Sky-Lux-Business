@@ -20,13 +20,26 @@ describe('Baseline Role Permissions Catalog Integrity', () => {
     expect(BASELINE_ROLE_PERMISSIONS.CEO_ADMIN.length).toBeGreaterThan(25);
   });
 
-  it('should guarantee dashboard.ceo is in CEO_ADMIN baseline', () => {
+  it('should guarantee dashboard.ceo is in CEO_ADMIN baseline and include tenant trash permissions (excluding organizations)', () => {
     expect(BASELINE_ROLE_PERMISSIONS.CEO_ADMIN).toContain('dashboard.ceo');
     expect(BASELINE_ROLE_PERMISSIONS.CEO_ADMIN).toContain('dossier.view.all');
     expect(BASELINE_ROLE_PERMISSIONS.CEO_ADMIN).toContain('dossier.approve');
     expect(BASELINE_ROLE_PERMISSIONS.CEO_ADMIN).toContain('approval.view');
     expect(BASELINE_ROLE_PERMISSIONS.CEO_ADMIN).toContain('report.view.all');
     expect(BASELINE_ROLE_PERMISSIONS.CEO_ADMIN).toContain('user.manage');
+    expect(BASELINE_ROLE_PERMISSIONS.CEO_ADMIN).toContain('trash.access');
+    expect(BASELINE_ROLE_PERMISSIONS.CEO_ADMIN).toContain(
+      'trash.customers.view',
+    );
+    expect(BASELINE_ROLE_PERMISSIONS.CEO_ADMIN).toContain(
+      'trash.customers.restore',
+    );
+    expect(BASELINE_ROLE_PERMISSIONS.CEO_ADMIN).not.toContain(
+      'trash.organizations.view',
+    );
+    expect(BASELINE_ROLE_PERMISSIONS.CEO_ADMIN).not.toContain(
+      'trash.organizations.restore',
+    );
   });
 
   it('should guarantee dashboard.sales is in SALES baseline and enforce own-only dossier isolation', () => {

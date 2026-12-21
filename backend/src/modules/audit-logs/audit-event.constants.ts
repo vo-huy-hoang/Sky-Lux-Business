@@ -35,6 +35,7 @@ export const AuditAction = {
   ROLE_UPDATED: 'ROLE_UPDATED',
   ROLE_DELETED: 'ROLE_DELETED',
   ROLE_PERMISSIONS_CHANGED: 'ROLE_PERMISSIONS_CHANGED',
+  TRASH_RESTORED: 'TRASH_RESTORED',
 } as const;
 
 export const AuditEntityType = {
@@ -82,6 +83,7 @@ export const AuditActionDescription: Record<string, string> = {
   ROLE_UPDATED: 'Cập nhật vai trò',
   ROLE_DELETED: 'Xóa vai trò',
   ROLE_PERMISSIONS_CHANGED: 'Thay đổi quyền của vai trò',
+  TRASH_RESTORED: 'Khôi phục dữ liệu từ thùng rác',
   CREATE_DOSSIER: 'Tạo hồ sơ tour',
   UPDATE_ESTIMATE: 'Cập nhật báo giá',
   DELETE_CUSTOMER: 'Xóa khách hàng',

@@ -52,6 +52,10 @@ describe('RolesService', () => {
     }),
   };
 
+  const mockPermissionRepo = {
+    find: jest.fn(),
+  };
+
   const mockDataSource = {
     transaction: jest.fn((cb: (em: any) => Promise<any>) =>
       cb(mockEntityManager as any),
@@ -59,6 +63,7 @@ describe('RolesService', () => {
     query: jest
       .fn()
       .mockResolvedValue([{ user_id: 'user-1' }, { user_id: 'user-2' }]),
+    getRepository: jest.fn(() => mockPermissionRepo),
   };
 
   beforeEach(async () => {
@@ -440,6 +445,10 @@ describe('RolesService', () => {
       };
 
       repository.findOne.mockResolvedValue(customRole);
+      mockPermissionRepo.find.mockResolvedValue([
+        { id: 'p1-uuid', code: 'dossier.view.own', module: 'DOSSIER' },
+        { id: 'p2-uuid', code: 'customer.view', module: 'CRM' },
+      ]);
       mockEntityManager.delete.mockResolvedValue({ affected: 2 });
       mockEntityManager.save.mockResolvedValue([]);
 
@@ -464,9 +473,7 @@ describe('RolesService', () => {
         expect.stringContaining('UPDATE "refresh_tokens"'),
         [['user1']],
       );
-      expect(mockRedisService.del).toHaveBeenCalledWith(
-        'user:auth-meta:user1',
-      );
+      expect(mockRedisService.del).toHaveBeenCalledWith('user:auth-meta:user1');
       expect(result).toEqual({ message: 'Gán quyền cho vai trò thành công' });
     });
 
@@ -489,6 +496,9 @@ describe('RolesService', () => {
       };
 
       repository.findOne.mockResolvedValue(customRole);
+      mockPermissionRepo.find.mockResolvedValue([
+        { id: 'p1-uuid', code: 'dossier.view.own', module: 'DOSSIER' },
+      ]);
       mockEntityManager.delete.mockResolvedValue({ affected: 1 });
       mockEntityManager.save.mockResolvedValue([]);
       mockRedisService.del.mockRejectedValue(
@@ -508,6 +518,130 @@ describe('RolesService', () => {
       await expect(
         service.assignPermissions(roleId, dto, orgId),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it('blocks CEO_ADMIN from assigning platform-only permissions (organization.manage / trash.organizations.*) to CEO_ADMIN or custom roles', async () => {
+      const ceoRole = {
+        id: 'ceo-role-id',
+        code: 'CEO_ADMIN',
+        isSystem: true,
+      } as Role;
+      repository.findOne.mockResolvedValue(ceoRole);
+      mockPermissionRepo.find.mockResolvedValue([
+        { id: 'p-role', code: 'role.manage', module: 'USER' },
+        { id: 'p-org', code: 'organization.manage', module: 'ORGANIZATION' },
+      ]);
+
+      await expect(
+        service.assignPermissions(
+          'ceo-role-id',
+          {
+            permissions: [
+              { permissionId: 'p-role', scope: 'ALL' as any },
+              { permissionId: 'p-org', scope: 'ALL' as any },
+            ],
+          },
+          orgId,
+          'ceo-user',
+          ['CEO_ADMIN'],
+        ),
+      ).rejects.toThrow(ForbiddenException);
+
+      repository.findOne.mockResolvedValue(customRole);
+      mockDataSource.query.mockResolvedValueOnce([]);
+      mockPermissionRepo.find.mockResolvedValue([
+        {
+          id: 'p-trash-org',
+          code: 'trash.organizations.restore',
+          module: 'TRASH',
+        },
+      ]);
+
+      await expect(
+        service.assignPermissions(
+          customRole.id,
+          {
+            permissions: [{ permissionId: 'p-trash-org', scope: 'ALL' as any }],
+          },
+          orgId,
+          'ceo-user',
+          ['CEO_ADMIN'],
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockDataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it('prevents CEO_ADMIN from stripping role.manage or clearing all permissions on CEO_ADMIN role', async () => {
+      const ceoRole = {
+        id: 'ceo-role-id',
+        code: 'CEO_ADMIN',
+        isSystem: true,
+      } as Role;
+      repository.findOne.mockResolvedValue(ceoRole);
+      mockPermissionRepo.find.mockResolvedValue([
+        { id: 'p-view', code: 'dossier.view.all', module: 'DOSSIER' },
+      ]);
+
+      await expect(
+        service.assignPermissions(
+          'ceo-role-id',
+          { permissions: [{ permissionId: 'p-view', scope: 'ALL' as any }] },
+          orgId,
+          'ceo-user',
+          ['CEO_ADMIN'],
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.assignPermissions(
+          'ceo-role-id',
+          { permissions: [] },
+          orgId,
+          'ceo-user',
+          ['CEO_ADMIN'],
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockDataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects unknown permission IDs when validating against catalog', async () => {
+      repository.findOne.mockResolvedValue(customRole);
+      mockDataSource.query.mockResolvedValueOnce([]);
+      mockPermissionRepo.find.mockResolvedValue([]);
+
+      await expect(
+        service.assignPermissions(
+          customRole.id,
+          {
+            permissions: [
+              { permissionId: 'non-existent', scope: 'ALL' as any },
+            ],
+          },
+          orgId,
+          'ceo-user',
+          ['CEO_ADMIN'],
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('findAllPermissions', () => {
+    it('excludes platform-only permissions when includePlatform is false', async () => {
+      mockPermissionRepo.find.mockResolvedValue([
+        { id: '1', code: 'dossier.view.own', module: 'DOSSIER' },
+        { id: '2', code: 'organization.manage', module: 'ORGANIZATION' },
+        { id: '3', code: 'trash.organizations.view', module: 'TRASH' },
+        { id: '4', code: 'trash.customers.view', module: 'TRASH' },
+      ]);
+
+      const tenantPerms = await service.findAllPermissions(false);
+      expect(tenantPerms.map((p) => p.code)).toEqual([
+        'dossier.view.own',
+        'trash.customers.view',
+      ]);
+
+      const platformPerms = await service.findAllPermissions(true);
+      expect(platformPerms).toHaveLength(4);
     });
   });
 });

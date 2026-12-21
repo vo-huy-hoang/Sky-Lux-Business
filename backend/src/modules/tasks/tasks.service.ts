@@ -630,6 +630,21 @@ export class TasksService {
       throw new NotFoundException('Không tìm thấy công việc đã xóa');
     }
 
+    const isAdmin = this.taskAccessPolicy
+      ? this.taskAccessPolicy.isAdmin(user)
+      : Boolean(
+          user.roles?.some((role) =>
+            ['SUPER_ADMIN', 'CEO_ADMIN', 'DIRECTOR', 'ADMIN'].includes(role),
+          ),
+        );
+    const isOwnerOrAssignee =
+      task.createdBy === user.id || task.assignedTo === user.id;
+    if (!isAdmin && !isOwnerOrAssignee) {
+      throw new ForbiddenException(
+        'Bạn không có quyền khôi phục công việc này',
+      );
+    }
+
     await this.taskRepository.restore({
       id,
       organizationId: user.organizationId,
