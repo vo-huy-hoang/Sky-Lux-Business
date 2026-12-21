@@ -1,11 +1,13 @@
 'use client';
 
-import React, { useMemo, useEffect, useState } from 'react';
+import React, { useMemo, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Layout, Button, Result, Spin } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/lib/stores/auth-store';
+import { authService } from '@/services/auth.service';
 import {
+  normalizeProfile,
   safeRedirectPath,
   restoreSession,
   teardownSession,
@@ -55,6 +57,7 @@ export default function MainLayout({
   const [authRestoreTimedOut, setAuthRestoreTimedOut] = useState(false);
   const [authRestoreError, setAuthRestoreError] = useState(false);
   const [authRestoreRetryKey, setAuthRestoreRetryKey] = useState(0);
+  const didRefreshProfileRef = useRef(false);
 
   useEffect(() => {
     registerQueryClient(queryClient);
@@ -117,6 +120,40 @@ export default function MainLayout({
       active = false;
     };
   }, [authRestoreTimedOut, hasMounted, hasHydrated, pathname, user, authRestoreRetryKey, queryClient]);
+
+  // Persisted browser profiles can have outdated role permissions after an
+  // administrator changes a role. Refresh once per layout mount from /auth/me.
+  useEffect(() => {
+    if (!hasMounted || !hasHydrated || !user || didRefreshProfileRef.current) {
+      return;
+    }
+
+    didRefreshProfileRef.current = true;
+    let active = true;
+
+    void authService
+      .getMe()
+      .then((profile) => {
+        if (active) {
+          useAuthStore.getState().setUser(normalizeProfile(profile));
+        }
+      })
+      .catch((error: any) => {
+        if (!active || (error?.status !== 401 && error?.response?.status !== 401)) {
+          return;
+        }
+
+        const target = pathname ? safeRedirectPath(pathname) : '/dashboard';
+        void teardownSession({
+          queryClient,
+          redirectTo: `/login?redirect=${encodeURIComponent(target)}`,
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [hasMounted, hasHydrated, user, pathname, queryClient]);
 
   useEffect(() => {
     const handlePasswordChangeRequired = () => {
@@ -290,7 +327,7 @@ export default function MainLayout({
       <Layout>
         <MainHeader routeMeta={routeMeta} userCtx={userCtx} />
         <Content className="skylux-content-shell overflow-y-auto bg-[var(--color-bg)]">
-          <div className="mx-auto max-w-[1540px]">
+          <div className="mx-auto">
             {showFinancialHubNav ? (
               <FinancialReportingHubProvider>
                 <FinancialReportingHubNav />

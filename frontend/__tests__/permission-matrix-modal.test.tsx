@@ -31,6 +31,9 @@ describe('PermissionMatrixModal security boundaries', () => {
   const catalog = [
     { id: 'p-role', code: 'role.manage', name: 'Quản lý vai trò', module: 'USER' },
     { id: 'p-dossier', code: 'dossier.view.all', name: 'Xem toàn bộ hồ sơ', module: 'DOSSIER' },
+    { id: 'p-cust-edit', code: 'customer.edit', name: 'Thêm / sửa khách hàng', module: 'CUSTOMER' },
+    { id: 'p-cust-legacy', code: 'customer.manage', name: 'Quản lý KH (cũ)', module: 'CUSTOMER' },
+    { id: 'p-sup-legacy', code: 'supplier.manage', name: 'Quản lý NCC (cũ)', module: 'SUPPLIER' },
     { id: 'p-org', code: 'organization.manage', name: 'Quản lý tổ chức', module: 'ORGANIZATION' },
     { id: 'p-trash-org', code: 'trash.organizations.view', name: 'Xem DN đã xóa', module: 'TRASH' },
   ];
@@ -74,6 +77,10 @@ describe('PermissionMatrixModal security boundaries', () => {
 
     expect(screen.queryByText('organization.manage')).not.toBeInTheDocument();
     expect(screen.queryByText('trash.organizations.view')).not.toBeInTheDocument();
+    expect(screen.queryByText('customer.manage')).not.toBeInTheDocument();
+    expect(screen.queryByText('supplier.manage')).not.toBeInTheDocument();
+    expect(screen.getByText('customer.edit')).toBeInTheDocument();
+    expect(screen.getByText('Phân hệ: Khách hàng')).toBeInTheDocument();
 
     const roleManageCheckbox = screen
       .getByText('role.manage')

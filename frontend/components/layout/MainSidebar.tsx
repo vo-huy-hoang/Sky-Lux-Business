@@ -45,6 +45,7 @@ export function MainSidebar({ userCtx }: MainSidebarProps) {
     const navigationRoutes = getAccessibleRoutes(userCtx).filter(
       (route) =>
         route.path !== '/messages' &&
+        route.path !== '/settings' &&
         isRouteVisibleInNavigation(route, userCtx),
     );
     return navigationRoutes.map((r) => ({

@@ -55,11 +55,11 @@ export default function CeoExportActions({
     <div className="rounded-xl border border-[var(--color-border)] bg-white p-3.5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-1 items-center">
-          <div className="flex min-h-[56px] w-full max-w-[400px] items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 transition-colors hover:border-slate-300">
+          <div className="flex min-h-[56px] w-full max-w-[400px] items-center gap-2 px-1 py-1.5">
             <div className="flex min-w-0 items-center gap-2">
               <CalendarOutlined className="shrink-0 text-sm text-slate-500" />
               <div className="min-w-0">
-                <div className="text-[11px] leading-tight text-slate-600">Kỳ báo cáo</div>
+                <div className="text-xs leading-tight text-slate-700">Kỳ báo cáo</div>
                 <div className="flex items-center gap-1">
                   <Select
                     aria-label="Chế độ kỳ báo cáo"

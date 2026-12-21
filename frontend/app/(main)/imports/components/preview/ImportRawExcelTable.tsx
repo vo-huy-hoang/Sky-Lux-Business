@@ -125,13 +125,13 @@ export const ImportRawExcelTable: React.FC<ImportRawExcelTableProps> = ({
                           `Hồ sơ "${primaryDuplicateWarning.existingDossierCode || ""}" đang hoạt động trong hệ thống.`
                         }
                       >
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-900 border border-amber-300">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-900 border border-amber-300">
                           <WarningOutlined className="text-amber-600 text-xs" />
                           ⚠️ Trùng hồ sơ hiện có
                         </span>
                       </Tooltip>
                     ) : (
-                      <span className="inline-block px-3 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-primary-soft)] text-[var(--color-primary-700)] border border-emerald-200/60">
+                      <span className="inline-block px-3 py-1 rounded-full text-xs font-medium bg-[var(--color-primary-soft)] text-[var(--color-primary-700)] border border-emerald-200/60">
                         Hợp lệ
                       </span>
                     )}

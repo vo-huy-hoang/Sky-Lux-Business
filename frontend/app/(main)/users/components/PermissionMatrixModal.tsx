@@ -24,8 +24,18 @@ import {
 import { queryKeys } from '@/lib/query-keys';
 
 const PERMISSION_MODULE_LABELS: Record<string, string> = {
+  CUSTOMER: 'Khách hàng',
+  SUPPLIER: 'Nhà cung cấp',
   TRASH: 'Thùng rác',
 };
+
+const LEGACY_HIDDEN_PERMISSION_CODES = new Set([
+  'customer.manage',
+  'customer.manage.all',
+  'customer.view.all',
+  'supplier.manage',
+  'supplier.manage.all',
+]);
 
 export default function PermissionMatrixModal() {
   const { message } = App.useApp();
@@ -56,7 +66,9 @@ export default function PermissionMatrixModal() {
     queryFn: ({ signal }) => rbacService.getPermissions({ limit: 150 }, { signal }),
   });
   const assignablePermissions = (permsData || []).filter(
-    (permission) => isPlatformSuperAdmin || !isPlatformOnlyPermission(permission),
+    (permission) =>
+      !LEGACY_HIDDEN_PERMISSION_CODES.has(permission.code) &&
+      (isPlatformSuperAdmin || !isPlatformOnlyPermission(permission)),
   );
   const permissionsByModule = assignablePermissions.reduce<
     Record<string, PermissionItem[]>
@@ -87,8 +99,14 @@ export default function PermissionMatrixModal() {
       const permissions = detailedRole.permissions || [];
       const codes = (
         isPlatformSuperAdmin
-          ? permissions
-          : permissions.filter((permission) => !isPlatformOnlyPermission(permission))
+          ? permissions.filter(
+              (permission) => !LEGACY_HIDDEN_PERMISSION_CODES.has(permission.code),
+            )
+          : permissions.filter(
+              (permission) =>
+                !LEGACY_HIDDEN_PERMISSION_CODES.has(permission.code) &&
+                !isPlatformOnlyPermission(permission),
+            )
       ).map((permission) => permission.code);
       if (isCeoAdminRole && !codes.includes(CEO_REQUIRED_PERMISSION_CODE)) {
         codes.push(CEO_REQUIRED_PERMISSION_CODE);
@@ -140,6 +158,7 @@ export default function PermissionMatrixModal() {
         </div>
       }
       open={isPermModalOpen}
+      rootClassName="users-rbac-modal"
       onCancel={closePermModal}
       onOk={() => {
         if (isReadOnlySystemRole) {
@@ -217,6 +236,7 @@ export default function PermissionMatrixModal() {
                   Phân hệ: {PERMISSION_MODULE_LABELS[moduleName] || moduleName}
                 </span>
                 <Checkbox
+                  className="permission-module-checkbox"
                   checked={isAllSelected}
                   indeterminate={!isAllSelected && isSomeSelected}
                   disabled={isReadOnlySystemRole}

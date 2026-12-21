@@ -94,7 +94,7 @@ function TaskCard({
               }}
             />
           </div>
-          <span className="text-[11px] font-medium text-slate-500">
+          <span className="text-xs font-medium text-slate-600">
             {task.progressPercent || 0}%
           </span>
         </div>
@@ -127,13 +127,13 @@ function TaskColumn({
         </Text>
       </div>
 
-      <div className="space-y-2">
+      <div className="divide-y divide-[var(--color-divider)]">
         {tasks.length ? (
           tasks.map((task) => (
             <TaskCard key={task.id} task={task} onOpen={onOpen} />
           ))
         ) : (
-          <div className="rounded-lg border border-dashed border-slate-200 bg-white/70 px-4 py-7 text-center text-xs text-slate-400">
+          <div className="rounded-lg border border-dashed border-slate-200 bg-white/70 px-4 py-7 text-center text-xs text-slate-600">
             Chưa có công việc
           </div>
         )}

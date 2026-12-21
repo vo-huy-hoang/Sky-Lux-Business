@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
-import { Alert, App, Card, Spin } from "antd";
+import { Alert, App, Spin } from "antd";
 import {
   BarChartOutlined,
   CalculatorOutlined,
@@ -72,7 +72,7 @@ export function ImportPreviewTable({
   const { message } = App.useApp();
   const fallbackStagingMutation = useImportStagingMutation();
 
-  const [activeTab, setActiveTab] = useState<PreviewTab>("ALL");
+  const [activeTab, setActiveTab] = useState<PreviewTab>("SUMMARY");
   const [statusFilter, setStatusFilter] = useState<PreviewStatusFilter>("ALL");
   const [vatOverrides, setVatOverrides] = useState<Record<string, number>>({});
   const [reconciliationChoice, setReconciliationChoice] =
@@ -299,59 +299,40 @@ export function ImportPreviewTable({
   };
 
   return (
-    <Card
-      className="skylux-card shadow-xs rounded-xl overflow-hidden border border-[var(--color-border)]"
-      styles={{
-        header: {
-          borderBottom: "1px solid var(--color-divider)",
-          padding: "12px 18px",
-          background: "var(--color-surface)",
-        },
-        body: {
-          padding: "16px",
-          display: "flex",
-          flexDirection: "column",
-          gap: "16px",
-        },
-      }}
-      title={
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-bold text-slate-800">
-              4. Xem trước dữ liệu dự toán (Kiểm soát 3 thẻ chuyên sâu)
-            </span>
-            {isLoading && <Spin size="small" />}
-          </div>
-
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs">
-            {PREVIEW_TABS.map((tab) => {
-              const isActive = activeTab === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setActiveTab(tab.key)}
-                  className={`${
-                    tab.key === "RAW" ? "px-2.5" : "px-3"
-                  } py-1.5 rounded-lg font-semibold transition-all cursor-pointer border-0 flex items-center gap-1.5 ${
-                    isActive
-                      ? tab.key === "RAW"
-                        ? "bg-white text-slate-800 shadow-xs"
-                        : "bg-white text-emerald-800 shadow-xs"
-                      : tab.key === "RAW"
-                        ? "bg-transparent text-slate-400 hover:text-slate-700"
-                        : "bg-transparent text-slate-500 hover:text-slate-800"
-                  }`}
-                >
-                  {tab.icon}
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
+    <section className="space-y-4">
+      <div className="flex flex-col gap-3 border-b border-[var(--color-divider)] pb-3 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-bold text-slate-800">
+            4. Xem trước dữ liệu dự toán (Kiểm soát 3 thẻ chuyên sâu)
+          </span>
+          {isLoading && <Spin size="small" />}
         </div>
-      }
-    >
+
+        <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs">
+          {PREVIEW_TABS.map((tab) => {
+            const isActive = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setActiveTab(tab.key)}
+                className={`${
+                  tab.key === "RAW" ? "px-2.5" : "px-3"
+                } py-1.5 rounded-lg font-semibold transition-all cursor-pointer border-0 flex items-center gap-1.5 ${
+                  isActive
+                    ? tab.key === "RAW"
+                      ? "bg-white text-slate-800 shadow-xs"
+                      : "bg-white text-emerald-800 shadow-xs"
+                    : "bg-transparent text-slate-600 hover:text-slate-800"
+                }`}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
       {lookupWarnings.length > 0 && (
         <Alert
           type="warning"
@@ -447,7 +428,7 @@ export function ImportPreviewTable({
           primaryDuplicateWarning={primaryDuplicateWarning}
         />
       )}
-    </Card>
+    </section>
   );
 }
 

@@ -96,17 +96,17 @@ export const ImportRevenuePreviewTable: React.FC<
                   </td>
                   <td className="py-2.5 px-3">
                     {isWarning ? (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-300">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300">
                         <WarningOutlined className="text-amber-600 text-xs" />
                         {row.statusMessage || "Cảnh báo"}
                       </span>
                     ) : isError ? (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-800 border border-rose-300">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-800 border border-rose-300">
                         <CloseCircleOutlined className="text-rose-600 text-xs" />
                         {row.statusMessage || "Lỗi dữ liệu"}
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-primary-soft)] text-[var(--color-primary-700)] border border-emerald-200/60">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-[var(--color-primary-soft)] text-[var(--color-primary-700)] border border-emerald-200/60">
                         <CheckCircleOutlined className="text-emerald-500 text-[10px]" />
                         Hợp lệ
                       </span>

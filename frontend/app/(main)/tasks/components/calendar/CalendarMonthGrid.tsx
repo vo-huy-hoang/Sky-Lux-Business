@@ -21,7 +21,7 @@ export default function CalendarMonthGrid({
 }: CalendarMonthGridProps) {
   return (
     <div className="w-full overflow-x-auto pb-1">
-      <div className="min-w-[680px] overflow-hidden rounded-xl border border-[var(--color-border)]">
+      <div className="min-w-[680px]">
         {/* Header: MON, TUE, WED, THU, FRI, SAT, SUN */}
         <div className="grid grid-cols-7 border-b border-[var(--color-border)] bg-[var(--color-surface-muted)] text-center">
           {WEEKDAYS.map((day) => (
@@ -72,7 +72,7 @@ export default function CalendarMonthGrid({
                             className={`text-[13px] ${
                               day.isCurrentMonth
                                 ? 'font-semibold text-[var(--color-text)]'
-                                : 'font-medium text-[var(--color-text-soft)]'
+                                : 'font-medium text-[var(--color-text-muted)]'
                             }`}
                           >
                             {day.dayNumber}
@@ -152,21 +152,15 @@ export default function CalendarMonthGrid({
                               backgroundColor: ev.segment.bgTint,
                               borderColor: ev.segment.borderColor,
                               color: ev.segment.textColor,
-                              borderLeftColor: ev.isStartOfEvent
-                                ? ev.segment.accentBorder
-                                : ev.segment.borderColor,
-                              borderLeftWidth: ev.isStartOfEvent ? '3.5px' : '1px',
                             }}
-                            className={`flex h-full w-full cursor-pointer items-center justify-between gap-1 border px-2 text-[11.5px] font-semibold transition-all hover:brightness-95 hover:shadow-xs ${
-                              ev.isStartOfEvent ? 'rounded-l-[4px]' : 'rounded-l-none'
-                            } ${
-                              ev.isEndOfEvent ? 'rounded-r-[4px]' : 'rounded-r-none'
+                            className={`flex h-full w-full cursor-pointer items-center justify-between gap-1 rounded border px-2 text-[11.5px] font-semibold transition-all hover:brightness-95 hover:shadow-xs ${
+                              !ev.isEndOfEvent ? 'rounded-r-none' : ''
                             }`}
                           >
                             <span className="truncate">{ev.customerName}</span>
                             {ev.isStartOfEvent && (
                               <span
-                                className="shrink-0 whitespace-nowrap rounded border px-1 py-0 text-[9.5px] font-bold"
+                                className="shrink-0 whitespace-nowrap rounded border px-1 py-0 text-[11px] font-bold"
                                 style={statusMeta.badgeStyle}
                               >
                                 {statusMeta.shortLabel}

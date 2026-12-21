@@ -36,7 +36,7 @@ export const ImportValidationErrorBanner: React.FC<
         <div>
           <div className="text-xs font-bold text-slate-800">
             Phát hiện{" "}
-            <span className="text-rose-600 font-extrabold bg-rose-100/90 px-1.5 py-0.5 rounded">
+            <span className="text-rose-800 font-extrabold bg-rose-100/90 px-1.5 py-0.5 rounded">
               {errorCount} dòng lỗi
             </span>{" "}
             và{" "}

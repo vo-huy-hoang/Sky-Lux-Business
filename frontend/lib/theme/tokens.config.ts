@@ -287,6 +287,8 @@ export const antThemeConfig = {
     colorBorder: themeTokens.neutral.border,
     colorBgLayout: themeTokens.neutral.bgLayout,
     colorBgContainer: themeTokens.neutral.surface,
+    motionEaseInBack: 'cubic-bezier(0.2, 0, 0, 1)',
+    motionEaseOutBack: 'cubic-bezier(0.2, 0, 0, 1)',
     borderRadius: themeTokens.radius.base,
     fontFamily: themeTokens.font.sans,
   },

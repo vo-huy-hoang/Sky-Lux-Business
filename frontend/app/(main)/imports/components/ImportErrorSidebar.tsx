@@ -158,7 +158,7 @@ export function ImportErrorSidebar({ session, previewData, errorsData }: ImportE
           ))}
         </div>
 
-        <div className="mt-4 p-3 rounded-xl bg-emerald-50/70 border border-emerald-100/90 text-xs text-emerald-900 flex items-start gap-2.5 leading-relaxed">
+        <div className="mt-4 border-l-2 border-emerald-600 pl-3 text-xs text-emerald-900 flex items-start gap-2.5 leading-relaxed">
           <InfoCircleOutlined className="text-emerald-600 text-sm shrink-0 mt-0.5" />
           <div>
             <div className="font-semibold text-emerald-950">
@@ -166,7 +166,7 @@ export function ImportErrorSidebar({ session, previewData, errorsData }: ImportE
                 ? "Đã hoàn tất nhập các dòng hợp lệ vào hệ thống."
                 : "Chỉ những dòng hợp lệ mới được import."}
             </div>
-            <div className="text-emerald-800/80 text-[11px] mt-0.5">
+            <div className="text-emerald-900 text-xs mt-0.5">
               {isConfirmed
                 ? "Bạn có thể mở chi tiết hồ sơ hoặc tải lên tệp Excel mới."
                 : "Các dòng lỗi sẽ được hiển thị để bạn kiểm tra."}
@@ -247,7 +247,7 @@ export function ImportErrorSidebar({ session, previewData, errorsData }: ImportE
             <div
               key={item.key}
               role="alert"
-              className="p-3 rounded-lg border-l-2 border-[var(--color-warning)] bg-[var(--color-warning-soft)] text-xs text-[var(--color-text)] space-y-1"
+              className="px-1 py-2 border-t border-amber-200 text-xs text-[var(--color-text)] space-y-1"
             >
               <div className="font-bold flex items-center gap-1.5 text-[var(--color-text)]">
                 <WarningOutlined
@@ -263,7 +263,7 @@ export function ImportErrorSidebar({ session, previewData, errorsData }: ImportE
           ))}
 
           {importErrorRowCount > 0 && (
-            <div className="p-3 rounded-lg border-l-2 border-[var(--color-danger)] bg-[var(--color-danger-soft)] text-xs text-[var(--color-danger)]">
+            <div className="px-1 py-2 border-t border-rose-200 text-xs text-[var(--color-danger)]">
               <div className="font-bold">
                 Lỗi hồ sơ: {importErrorRowCount}
               </div>
@@ -284,7 +284,7 @@ export function ImportErrorSidebar({ session, previewData, errorsData }: ImportE
                 {errorsData.data.map((err, idx) => (
                   <div
                     key={idx}
-                    className="p-2.5 rounded-lg border-l-2 border-[var(--color-danger)] bg-[var(--color-danger-soft)] text-xs text-[var(--color-danger)] font-medium flex gap-2 items-start"
+                    className="px-1 py-2 border-t border-rose-200 text-xs text-[var(--color-danger)] font-medium flex gap-2 items-start"
                   >
                     <ExclamationCircleOutlined className="text-[var(--color-danger)] mt-0.5 shrink-0" />
                     <span>{err.errorMessage}</span>

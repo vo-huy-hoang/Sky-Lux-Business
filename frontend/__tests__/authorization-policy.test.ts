@@ -982,6 +982,18 @@ describe('AuthorizationPolicy Module', () => {
           ),
         ).toBe(true);
       });
+      it('verifies customer and supplier .edit permissions grant .manage and .view parity', () => {
+        const editUser: UserContext = {
+          roles: ['SALES'],
+          permissions: ['customer.edit', 'supplier.edit'],
+        };
+        expect(hasPermission(editUser.permissions, 'customer.view')).toBe(true);
+        expect(hasPermission(editUser.permissions, 'supplier.view')).toBe(true);
+        expect(canManageCustomers(editUser)).toBe(true);
+        expect(canViewCustomers(editUser)).toBe(true);
+        expect(canManageSuppliers(editUser)).toBe(true);
+        expect(canViewSuppliers(editUser)).toBe(true);
+      });
     });
   });
 });

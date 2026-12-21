@@ -59,6 +59,7 @@ export default function UserRoleModal() {
   return (
     <Modal
       title={`Gán vai trò cho: ${selectedUserForRoles?.fullName}`}
+      rootClassName="users-rbac-modal"
       open={isUserRoleModalOpen}
       onCancel={closeUserRoleModal}
       onOk={() => {
@@ -79,7 +80,7 @@ export default function UserRoleModal() {
           <div className="font-medium text-sm text-slate-800">
             {selectedUserForRoles?.fullName} ({selectedUserForRoles?.employeeCode})
           </div>
-          <div className="text-xs text-slate-500 font-mono">
+          <div className="text-xs text-slate-600 font-mono">
             {selectedUserForRoles?.email}
           </div>
         </div>
@@ -104,11 +105,11 @@ export default function UserRoleModal() {
                   <span className="font-medium text-sm text-slate-800">
                     {r.name}
                   </span>
-                  <span className="text-xs text-slate-400 font-mono ml-2">
+                  <span className="text-xs text-slate-600 font-mono ml-2">
                     ({r.code})
                   </span>
                 </Checkbox>
-                <span className="text-xs text-emerald-600 font-medium">
+                <span className="text-xs text-emerald-800 font-medium">
                   {r.permissionCount} quyền
                 </span>
               </div>

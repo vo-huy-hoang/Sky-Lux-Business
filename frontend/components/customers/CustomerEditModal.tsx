@@ -110,6 +110,17 @@ export const CustomerEditModal: React.FC<CustomerEditModalProps> = ({
         form={form}
         layout="vertical"
         preserve={false}
+        initialValues={{
+          displayName: customer?.displayName || '',
+          phone: customer?.phone || '',
+          email: customer?.email || '',
+          address: customer?.address || '',
+          taxCode: customer?.taxCode || '',
+          dateOfBirth: customer?.dateOfBirth
+            ? dayjs(customer.dateOfBirth)
+            : null,
+          status: customer?.status || 'ACTIVE',
+        }}
       >
         <Form.Item
           name="displayName"

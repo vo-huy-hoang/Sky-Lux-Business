@@ -42,6 +42,7 @@ import dayjs from 'dayjs';
 import { formatCurrency } from '@/lib/financial-calculations';
 import { queryKeys } from '@/lib/query-keys';
 import { useDebounce } from '@/hooks/use-debounce';
+import { useAuthStore } from '@/lib/stores/auth-store';
 import { TrashEntityArchiveSwitcher } from '@/components/trash/TrashEntityArchiveSwitcher';
 import {
   parseSupplierExcel,
@@ -59,6 +60,8 @@ const EMPTY_SUPPLIER_IMPORT_ROWS: SupplierImportParseResult['rows'] = [];
 export function SupplierManagementContent() {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
+  const canDeleteSupplier = useAuthStore((state) => state.hasPermission('supplier.delete'));
+  const canEditSupplier = useAuthStore((state) => state.hasPermission('supplier.edit'));
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [search, setSearch] = useState('');
@@ -123,6 +126,7 @@ export function SupplierManagementContent() {
     onSuccess: () => {
       message.success('Đã xóa nhà cung cấp');
       queryClient.invalidateQueries({ queryKey: queryKeys.suppliers.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.trash.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.kpis.all });
     },
     onError: (err: any) => {
@@ -353,25 +357,27 @@ export function SupplierManagementContent() {
               onClick={() => handleViewDetail(record.id)}
             />
           </Tooltip>
-          <Tooltip title="Chỉnh sửa">
+          {canEditSupplier && <Tooltip title="Chỉnh sửa">
             <Button
               type="text"
               icon={<EditOutlined />}
               onClick={() => handleOpenEdit(record)}
             />
-          </Tooltip>
-          <Tooltip title="Xóa">
-            <Popconfirm
-              title="Xác nhận xóa nhà cung cấp"
-              description={`Bạn có chắc chắn muốn xóa nhà cung cấp "${record.name}"?`}
-              onConfirm={() => deleteMutation.mutate(record.id)}
-              okText="Xóa"
-              cancelText="Hủy"
-              okButtonProps={{ danger: true, loading: deleteMutation.isPending }}
-            >
-              <Button type="text" danger icon={<DeleteOutlined />} />
-            </Popconfirm>
-          </Tooltip>
+          </Tooltip>}
+          {canDeleteSupplier && (
+            <Tooltip title="Xóa">
+              <Popconfirm
+                title="Xác nhận xóa nhà cung cấp"
+                description={`Bạn có chắc chắn muốn xóa nhà cung cấp "${record.name}"?`}
+                onConfirm={() => deleteMutation.mutate(record.id)}
+                okText="Xóa"
+                cancelText="Hủy"
+                okButtonProps={{ danger: true, loading: deleteMutation.isPending }}
+              >
+                <Button type="text" danger icon={<DeleteOutlined />} />
+              </Popconfirm>
+            </Tooltip>
+          )}
         </Space>
       ),
     },
@@ -389,7 +395,10 @@ export function SupplierManagementContent() {
         }}
       >
         <div>
-          <Title level={3} style={{ margin: 0 }}>
+          <Title
+            level={2}
+            style={{ margin: 0, fontSize: 24, lineHeight: '32px' }}
+          >
             <ShopOutlined style={{ marginRight: 8 }} />
             Quản lý nhà cung cấp (NCC)
           </Title>
@@ -406,21 +415,21 @@ export function SupplierManagementContent() {
             style={{ display: 'none' }}
             aria-label="Chọn file Excel nhà cung cấp"
           />
-          <Button
+          {canEditSupplier && <Button
             icon={<ImportOutlined />}
             size="large"
             onClick={() => importFileRef.current?.click()}
           >
             Import Excel
-          </Button>
-          <Button
+          </Button>}
+          {canEditSupplier && <Button
             type="primary"
             icon={<PlusOutlined />}
             size="large"
             onClick={handleOpenCreate}
           >
             Thêm nhà cung cấp
-          </Button>
+          </Button>}
         </Space>}
       </div>
 
@@ -521,10 +530,10 @@ export function SupplierManagementContent() {
           setSelectedSupplierId(null);
         }}
         supplierId={selectedSupplierId}
-        onEdit={(supplier) => {
+        onEdit={canEditSupplier ? (supplier) => {
           setDetailDrawerVisible(false);
           handleOpenEdit(supplier);
-        }}
+        } : undefined}
       />
 
       <Modal
