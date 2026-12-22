@@ -42,13 +42,14 @@ export default function TrashPage() {
     return visibleEntities[0] || 'customers';
   }, [selectedTab, visibleEntities]);
 
-  const { canRestore, query, restoreMutation } = useTrashRecords({
-    entity: activeTab,
-    page,
-    pageSize,
-    search: debouncedSearch,
-    enabled: hasTrashAccess && visibleEntities.length > 0,
-  });
+  const { canRestore, query, restoreMutation, restoreAllMutation } =
+    useTrashRecords({
+      entity: activeTab,
+      page,
+      pageSize,
+      search: debouncedSearch,
+      enabled: hasTrashAccess && visibleEntities.length > 0,
+    });
 
   if (!hasTrashAccess || visibleEntities.length === 0) {
     return (
@@ -130,6 +131,10 @@ export default function TrashPage() {
           page={page}
           pageSize={pageSize}
           canRestore={canRestore}
+          restoringAll={restoreAllMutation.isPending}
+          restoreBusy={
+            restoreMutation.isPending || restoreAllMutation.isPending
+          }
           restoringId={
             restoreMutation.isPending ? restoreMutation.variables : undefined
           }
@@ -138,6 +143,9 @@ export default function TrashPage() {
             setPageSize(nextPageSize);
           }}
           onRestore={(id) => restoreMutation.mutate(id)}
+          onRestoreAll={() =>
+            restoreAllMutation.mutate(debouncedSearch.trim() || undefined)
+          }
           onOpenRoute={(href) => router.push(href)}
           onSelectEntityTab={(entityTab) => {
             setSelectedTab(entityTab);

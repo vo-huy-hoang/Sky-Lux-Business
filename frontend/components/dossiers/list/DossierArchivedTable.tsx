@@ -53,9 +53,9 @@ export const DossierArchivedTable: React.FC<DossierArchivedTableProps> = ({
         key: 'code',
         width: 200,
         render: (_: unknown, record: DossierItem) => (
-          <Space className="whitespace-nowrap font-mono font-bold text-slate-700">
+          <Space className="max-w-full flex-wrap whitespace-normal font-mono font-bold text-slate-700">
             <FileExcelOutlined className="text-slate-400" />
-            <span>{getDisplayCode(record)}</span>
+            <span className="min-w-0 break-all">{getDisplayCode(record)}</span>
           </Space>
         ),
       },

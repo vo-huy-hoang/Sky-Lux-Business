@@ -45,14 +45,15 @@ export function TrashEntityArchiveSwitcher({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
 
-  const { canView, canRestore, query, restoreMutation } = useTrashRecords({
-    entity,
-    page,
-    pageSize,
-    search: debouncedSearch,
-    enabled: mode === 'archived',
-    onRestored,
-  });
+  const { canView, canRestore, query, restoreMutation, restoreAllMutation } =
+    useTrashRecords({
+      entity,
+      page,
+      pageSize,
+      search: debouncedSearch,
+      enabled: mode === 'archived',
+      onRestored,
+    });
 
   if (!canView) {
     return <>{activeContent}</>;
@@ -232,6 +233,10 @@ export function TrashEntityArchiveSwitcher({
               page={page}
               pageSize={pageSize}
               canRestore={canRestore}
+              restoringAll={restoreAllMutation.isPending}
+              restoreBusy={
+                restoreMutation.isPending || restoreAllMutation.isPending
+              }
               restoringId={
                 restoreMutation.isPending
                   ? restoreMutation.variables
@@ -242,6 +247,9 @@ export function TrashEntityArchiveSwitcher({
                 setPageSize(nextPageSize);
               }}
               onRestore={(id) => restoreMutation.mutate(id)}
+              onRestoreAll={() =>
+                restoreAllMutation.mutate(debouncedSearch.trim() || undefined)
+              }
               onOpenRoute={(href) => router.push(href)}
             />
           </div>

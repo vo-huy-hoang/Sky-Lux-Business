@@ -149,11 +149,7 @@ export const DisplayCodeEditModal: React.FC<DisplayCodeEditModalProps> = ({
               ]}
             >
               <Input
-                placeholder={
-                  entityType === 'DOSSIER'
-                    ? 'Ví dụ: 203696-MINH-HUY'
-                    : 'Ví dụ: KH-MINH-HUY-01'
-                }
+                placeholder={entityType === 'DOSSIER' ? 'Ví dụ: 203696-MINH-HUY' : undefined}
                 maxLength={DISPLAY_CODE_MAX_LENGTH}
                 className="font-mono uppercase"
               />

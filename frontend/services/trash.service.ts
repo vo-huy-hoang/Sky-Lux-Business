@@ -1,5 +1,9 @@
 import { http, RequestOptions } from '@/lib/http-transport';
-import { TrashEntityType, TrashResponse } from '@/types/trash';
+import {
+  TrashEntityType,
+  TrashResponse,
+  TrashRestoreAllResponse,
+} from '@/types/trash';
 
 export interface TrashQueryParams {
   page?: number;
@@ -27,5 +31,16 @@ export const trashService = {
       `/trash/${entity}/${id}/restore`,
       {},
       { signal: options?.signal },
+    ),
+
+  restoreAll: (
+    entity: TrashEntityType,
+    params?: Pick<TrashQueryParams, 'search'>,
+    options?: RequestOptions,
+  ): Promise<TrashRestoreAllResponse> =>
+    http.post<TrashRestoreAllResponse>(
+      `/trash/${entity}/restore-all`,
+      {},
+      { params, signal: options?.signal },
     ),
 };

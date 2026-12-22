@@ -38,6 +38,12 @@ export const dossiersService = {
     return http.get<DossierItem>(`/dossiers/${id}`, options);
   },
 
+  downloadOriginalFile: (id: string, options?: RequestOptions): Promise<Blob> =>
+    http.get<Blob>(`/dossiers/${id}/original-file`, {
+      signal: options?.signal,
+      responseType: 'blob',
+    }),
+
   /**
    * API-DOSSIER-003: Cập nhật metadata hồ sơ
    */

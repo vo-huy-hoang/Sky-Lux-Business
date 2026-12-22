@@ -24,9 +24,12 @@ export interface TrashItemsTableProps {
   pageSize: number;
   canRestore: boolean;
   restoringId?: string;
+  restoringAll?: boolean;
+  restoreBusy?: boolean;
   emptyDescription?: string;
   onPageChange: (page: number, pageSize: number) => void;
   onRestore: (id: string) => void;
+  onRestoreAll?: () => void;
   onOpenRoute?: (href: string) => void;
   onSelectEntityTab?: (entity: TrashEntityType) => void;
 }
@@ -40,9 +43,12 @@ export function TrashItemsTable({
   pageSize,
   canRestore,
   restoringId,
+  restoringAll = false,
+  restoreBusy = false,
   emptyDescription,
   onPageChange,
   onRestore,
+  onRestoreAll,
   onOpenRoute,
   onSelectEntityTab,
 }: TrashItemsTableProps) {
@@ -142,6 +148,7 @@ export function TrashItemsTable({
                       type="primary"
                       icon={<UndoOutlined aria-hidden="true" />}
                       loading={restoringId === record.id}
+                      disabled={restoringAll}
                       aria-label={`Khôi phục ${record.name}`}
                     >
                       Khôi phục
@@ -191,29 +198,52 @@ export function TrashItemsTable({
       onOpenRoute,
       onRestore,
       onSelectEntityTab,
+      restoringAll,
       restoringId,
     ],
   );
 
   return (
-    <Table<TrashItem>
-      rowKey="id"
-      loading={loading}
-      columns={columns}
-      dataSource={items}
-      locale={{
-        emptyText:
-          emptyDescription ||
-          `Không có ${TRASH_ENTITY_LABELS[entity].toLowerCase()} nào trong thùng rác`,
-      }}
-      pagination={{
-        current: page,
-        pageSize,
-        total,
-        showSizeChanger: true,
-        onChange: onPageChange,
-      }}
-      scroll={{ x: 760 }}
-    />
+    <>
+      {onRestoreAll && canRestore && total > 0 && (
+        <div className="flex justify-end px-4 py-3 border-b border-[var(--color-divider)]">
+          <Popconfirm
+            title={`Khôi phục tất cả ${TRASH_ENTITY_LABELS[entity].toLowerCase()}?`}
+            description={`Khôi phục toàn bộ ${total} mục trong danh sách, kể cả ở trang khác. Các mục đang bị chặn sẽ được giữ trong thùng rác.`}
+            onConfirm={onRestoreAll}
+            okText="Khôi phục tất cả"
+            cancelText="Hủy"
+          >
+            <Button
+              size="small"
+              icon={<UndoOutlined aria-hidden="true" />}
+              loading={restoringAll}
+              disabled={loading || restoreBusy}
+            >
+              Khôi phục tất cả
+            </Button>
+          </Popconfirm>
+        </div>
+      )}
+      <Table<TrashItem>
+        rowKey="id"
+        loading={loading}
+        columns={columns}
+        dataSource={items}
+        locale={{
+          emptyText:
+            emptyDescription ||
+            `Không có ${TRASH_ENTITY_LABELS[entity].toLowerCase()} nào trong thùng rác`,
+        }}
+        pagination={{
+          current: page,
+          pageSize,
+          total,
+          showSizeChanger: true,
+          onChange: onPageChange,
+        }}
+        scroll={{ x: 760 }}
+      />
+    </>
   );
 }

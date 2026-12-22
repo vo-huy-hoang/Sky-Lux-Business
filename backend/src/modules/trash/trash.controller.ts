@@ -59,4 +59,16 @@ export class TrashController {
   ) {
     return this.trashService.restore(user, entity, id);
   }
+
+  @Post(':entity/restore-all')
+  @ApiOperation({
+    summary: 'Khôi phục toàn bộ dữ liệu trong một nhóm thùng rác',
+  })
+  restoreAll(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param('entity', ParseTrashEntityPipe) entity: TrashEntityType,
+    @Query() query: QueryTrashDto,
+  ) {
+    return this.trashService.restoreAll(user, entity, query.search);
+  }
 }

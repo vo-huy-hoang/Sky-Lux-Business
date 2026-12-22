@@ -367,6 +367,7 @@ export default function KpiDashboard() {
       <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
         <Space wrap>
           <Select
+            size="large"
             aria-label="Chu kỳ"
             value={selectedPeriod}
             onChange={(value) => {
@@ -382,6 +383,7 @@ export default function KpiDashboard() {
             style={{ width: 130 }}
           />
           <DatePicker
+            size="large"
             picker={getAntdPickerForPeriodType(selectedPeriod)}
             value={selectedDate ?? dayjs(periodStart)}
             onChange={(date) => {
@@ -391,7 +393,9 @@ export default function KpiDashboard() {
             }}
             allowClear={false}
           />
-          <Button icon={<ReloadOutlined />} onClick={handleRefresh}>Làm mới</Button>
+          <Button size="large" icon={<ReloadOutlined />} onClick={handleRefresh}>
+            Làm mới
+          </Button>
         </Space>
 
         <Space wrap>
