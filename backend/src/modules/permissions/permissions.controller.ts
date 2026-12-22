@@ -6,8 +6,11 @@ import {
   ApiBearerAuth,
 } from '@nestjs/swagger';
 import { PermissionsService } from './permissions.service';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
+import { hasAuthenticSuperAdmin } from '../../common/constants/system-roles';
 
 @ApiTags('Permissions')
 @ApiBearerAuth('JWT-auth')
@@ -22,7 +25,9 @@ export class PermissionsController {
     summary: 'Lấy danh sách tất cả các quyền hạn hệ thống (API-RBAC-004)',
   })
   @ApiResponse({ status: 200, description: 'Danh sách quyền hạn thành công' })
-  findAll() {
-    return this.permissionsService.findAll();
+  findAll(@CurrentUser() user?: CurrentUserPayload) {
+    return this.permissionsService.findAll(
+      Boolean(user && hasAuthenticSuperAdmin(user)),
+    );
   }
 }

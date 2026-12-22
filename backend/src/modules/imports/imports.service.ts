@@ -70,6 +70,7 @@ import {
 import { DossierWorkflowService } from '../approvals/dossier-workflow.service';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { ImportAccessPolicyService } from './import-access-policy.service';
+import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
 import {
   computeLineAmounts,
   toFiniteNumber,
@@ -184,11 +185,92 @@ export class ImportsService {
     @Optional()
     @InjectRepository(Estimate)
     private readonly estimateRepository?: Repository<Estimate>,
+    @Optional()
+    private readonly dossierAccessPolicy?: DossierAccessPolicyService,
   ) {
     // Ensure upload directory exists
     if (!fs.existsSync(this.uploadDir)) {
       fs.mkdirSync(this.uploadDir, { recursive: true });
     }
+  }
+
+  async getDossierOriginalFile(
+    user: CurrentUserPayload,
+    dossierId: string,
+  ): Promise<{ buffer: Buffer; originalName: string; mimeType: string }> {
+    if (!this.dossierAccessPolicy) {
+      throw new NotFoundException('Không tìm thấy tệp gốc của hồ sơ');
+    }
+    await this.dossierAccessPolicy.assertCanView(user, dossierId);
+
+    const sourceEstimate = this.estimateRepository
+      ? await this.estimateRepository
+          .createQueryBuilder('estimate')
+          .where('estimate.organizationId = :organizationId', {
+            organizationId: user.organizationId,
+          })
+          .andWhere('estimate.dossierId = :dossierId', { dossierId })
+          .andWhere('estimate.sourceImportSessionId IS NOT NULL')
+          .orderBy('estimate.versionNo', 'ASC')
+          .addOrderBy('estimate.createdAt', 'ASC')
+          .getOne()
+      : null;
+
+    if (!sourceEstimate?.sourceImportSessionId) {
+      throw new NotFoundException('Hồ sơ này không có tệp Excel gốc');
+    }
+
+    const session = await this.sessionRepository.findOne({
+      where: {
+        id: sourceEstimate.sourceImportSessionId,
+        organizationId: user.organizationId,
+      },
+    });
+    if (!session) {
+      throw new NotFoundException('Không tìm thấy phiên nhập của tệp gốc');
+    }
+
+    const expectedPrefix = `imports/${user.organizationId}/`;
+    if (!session.fileUrl.startsWith(expectedPrefix)) {
+      throw new NotFoundException('Không tìm thấy tệp gốc của hồ sơ');
+    }
+
+    const fileLeaf = path.posix.basename(session.fileUrl.replace(/\\/g, '/'));
+    const organizationDirectory = path.resolve(
+      this.uploadDir,
+      user.organizationId,
+    );
+    const filePath = path.resolve(organizationDirectory, fileLeaf);
+    if (
+      !fileLeaf ||
+      !filePath.startsWith(`${organizationDirectory}${path.sep}`)
+    ) {
+      throw new NotFoundException('Không tìm thấy tệp gốc của hồ sơ');
+    }
+
+    let buffer: Buffer;
+    try {
+      buffer = await fs.promises.readFile(filePath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        throw new NotFoundException('Tệp Excel gốc không còn trong bộ lưu trữ');
+      }
+      throw error;
+    }
+
+    const extension = path.extname(session.fileName).toLowerCase();
+    const mimeTypeByExtension: Record<string, string> = {
+      '.xlsx':
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      '.xls': 'application/vnd.ms-excel',
+      '.csv': 'text/csv; charset=utf-8',
+    };
+
+    return {
+      buffer,
+      originalName: session.fileName,
+      mimeType: mimeTypeByExtension[extension] || 'application/octet-stream',
+    };
   }
 
   async upload(

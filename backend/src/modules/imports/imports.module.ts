@@ -23,6 +23,8 @@ import { ImportAccessPolicyService } from './import-access-policy.service';
 import { AuditLogsModule } from '../audit-logs/audit-logs.module';
 import { StorageModule } from '../../shared/storage/storage.module';
 import { ApprovalsModule } from '../approvals/approvals.module';
+import { DossierAccessModule } from '../dossiers/dossier-access.module';
+import { DossierOriginalFileController } from './dossier-original-file.controller';
 
 @Module({
   imports: [
@@ -49,8 +51,9 @@ import { ApprovalsModule } from '../approvals/approvals.module';
     AuditLogsModule,
     StorageModule,
     ApprovalsModule,
+    DossierAccessModule,
   ],
-  controllers: [ImportsController],
+  controllers: [ImportsController, DossierOriginalFileController],
   providers: [ImportsService, ImportProcessor, ImportAccessPolicyService],
   exports: [ImportsService, ImportAccessPolicyService, TypeOrmModule],
 })

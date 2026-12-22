@@ -36,6 +36,11 @@ import {
   getUserRoleTagColor,
   countUsersByRole,
   countExecutiveUsers,
+  canAccessTrash,
+  canViewTrashEntity,
+  canRestoreTrashEntity,
+  canEditRolePermissions,
+  isPlatformOnlyPermission,
   ROUTE_POLICY_DEFINITIONS,
   RoutePolicyDefinition,
   UserContext,
@@ -891,6 +896,104 @@ describe('AuthorizationPolicy Module', () => {
           permissions: ['customer.manage.all'],
         }),
       ).toBe(false);
+    });
+
+    describe('Trash & Role permission matrix helpers', () => {
+      const localSuperAdmin: UserContext = {
+        roles: ['SUPER_ADMIN'],
+        permissions: ['*'],
+      };
+      const localCeoAdmin: UserContext = {
+        roles: ['CEO_ADMIN'],
+        permissions: ['*'],
+      };
+
+      it('enforces trash.access before allowing entity view or restore', () => {
+        const missingBaseAccess: UserContext = {
+          roles: ['SALES'],
+          permissions: ['trash.customers.view', 'trash.customers.restore'],
+        };
+        expect(canAccessTrash(missingBaseAccess)).toBe(false);
+        expect(canViewTrashEntity(missingBaseAccess, 'customers')).toBe(false);
+        expect(canRestoreTrashEntity(missingBaseAccess, 'customers')).toBe(false);
+
+        const scopedStaff: UserContext = {
+          roles: ['SALES'],
+          permissions: [
+            'trash.access',
+            'trash.customers.view',
+            'trash.customers.restore',
+            'trash.users.view',
+            'trash.organizations.view',
+          ],
+        };
+        expect(canAccessTrash(scopedStaff)).toBe(true);
+        expect(canViewTrashEntity(scopedStaff, 'customers')).toBe(true);
+        expect(canRestoreTrashEntity(scopedStaff, 'customers')).toBe(true);
+        expect(canViewTrashEntity(scopedStaff, 'users')).toBe(false);
+        expect(canViewTrashEntity(scopedStaff, 'organizations')).toBe(false);
+      });
+
+      it('restricts organizations trash to SUPER_ADMIN while CEO_ADMIN manages tenant trash', () => {
+        expect(canViewTrashEntity(localCeoAdmin, 'users')).toBe(true);
+        expect(canRestoreTrashEntity(localCeoAdmin, 'users')).toBe(true);
+        expect(canViewTrashEntity(localCeoAdmin, 'organizations')).toBe(false);
+        expect(canRestoreTrashEntity(localCeoAdmin, 'organizations')).toBe(false);
+        expect(canViewTrashEntity(localSuperAdmin, 'organizations')).toBe(true);
+        expect(canRestoreTrashEntity(localSuperAdmin, 'organizations')).toBe(true);
+      });
+
+      it('identifies platform-only permissions and editable system roles', () => {
+        expect(
+          isPlatformOnlyPermission({
+            code: 'organization.view',
+            module: 'ORGANIZATION',
+          }),
+        ).toBe(true);
+        expect(
+          isPlatformOnlyPermission({
+            code: 'trash.organizations.view',
+            module: 'TRASH',
+          }),
+        ).toBe(true);
+        expect(
+          isPlatformOnlyPermission({
+            code: 'dossier.view.all',
+            module: 'DOSSIER',
+          }),
+        ).toBe(false);
+
+        const ceoRole = { code: 'CEO_ADMIN', isSystem: true };
+        const salesRole = { code: 'SALES', isSystem: true };
+        const customRole = { code: 'TEAM_LEAD', isSystem: false };
+
+        expect(canEditRolePermissions(localCeoAdmin, ceoRole)).toBe(true);
+        expect(canEditRolePermissions(localCeoAdmin, salesRole)).toBe(false);
+        expect(
+          canEditRolePermissions(
+            { roles: ['CUSTOM'], permissions: ['role.manage'] },
+            ceoRole,
+          ),
+        ).toBe(false);
+        expect(
+          canEditRolePermissions(
+            { roles: ['CUSTOM'], permissions: ['role.manage'] },
+            customRole,
+          ),
+        ).toBe(true);
+      });
+      it('verifies customer and supplier .edit permissions grant .manage and .view parity', () => {
+        const editUser: UserContext = {
+          roles: ['SALES'],
+          permissions: ['customer.edit', 'supplier.edit'],
+        };
+        expect(hasPermission(editUser.permissions, 'customer.view')).toBe(true);
+        expect(hasPermission(editUser.permissions, 'supplier.view')).toBe(true);
+        expect(canManageCustomers(editUser)).toBe(true);
+        expect(canViewCustomers(editUser)).toBe(true);
+        expect(canManageSuppliers(editUser)).toBe(true);
+        expect(canViewSuppliers(editUser)).toBe(true);
+      });
     });
   });
 });

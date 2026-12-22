@@ -11,6 +11,8 @@ export type TrashEntityType =
   | 'reports'
   | 'estimates';
 
+export type TrashParentEntityType = 'dossiers' | TrashEntityType;
+
 export interface TrashItem {
   id: string;
   name: string;
@@ -19,6 +21,7 @@ export interface TrashItem {
   deletedAt: string;
   canRestore: boolean;
   restoreBlockedReason?: string;
+  parentArchivedEntity?: TrashParentEntityType;
 }
 
 export interface TrashResponse {
@@ -29,4 +32,12 @@ export interface TrashResponse {
     total: number;
     totalPages: number;
   };
+}
+
+export interface TrashRestoreAllResponse {
+  total: number;
+  restored: number;
+  failed: number;
+  failures: Array<{ id: string; message: string }>;
+  omittedFailureDetails: number;
 }

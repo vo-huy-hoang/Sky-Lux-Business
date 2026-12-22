@@ -36,6 +36,7 @@ import {
 import { RedisService } from '../../common/redis/redis.service';
 import { generateTemporaryPassword } from '../../common/validators/password-policy.validator';
 import { AuthSessionStore } from '../auth/auth-session.store';
+import { hasAuthenticSuperAdmin } from '../../common/constants/system-roles';
 
 @Injectable()
 export class UsersService {
@@ -882,16 +883,38 @@ export class UsersService {
     };
   }
 
-  async restoreDeletedUser(organizationId: string, id: string) {
+  async restoreDeletedUser(
+    organizationId: string,
+    id: string,
+    actor?: { roles?: string[]; isSystem?: boolean },
+  ) {
     const user = await this.userRepository.findOne({
       where: { id, organizationId },
+      relations: { roles: true },
       withDeleted: true,
     });
     if (!user?.deletedAt) {
       throw new NotFoundException('Không tìm thấy tài khoản đã xóa');
     }
 
-    await this.userRepository.restore({ id, organizationId });
+    const isAuthenticPlatformAdmin = Boolean(
+      actor && hasAuthenticSuperAdmin(actor),
+    );
+    if (!isAuthenticPlatformAdmin) {
+      const nonPlatformRoles = (actor?.roles ?? []).filter(
+        (role) => role !== 'SUPER_ADMIN',
+      );
+      this.assertTenantStaffTarget(user, nonPlatformRoles);
+    }
+
+    try {
+      await this.userRepository.restore({ id, organizationId });
+    } catch (error: any) {
+      this.handleUniqueConstraintViolation(error, {
+        email: user.email,
+        employeeCode: user.employeeCode,
+      });
+    }
     await this.invalidateAuthMetaCache(id);
     return { restored: true };
   }

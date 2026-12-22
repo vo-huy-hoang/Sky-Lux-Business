@@ -20,12 +20,19 @@ import {
 import { DossierDangerDeleteModal } from "@/components/dossiers/DossierDangerDeleteModal";
 import { DisplayCodeEditModal } from "@/components/common/DisplayCodeEditModal";
 import { DossierItem } from "@/types/dossier";
+import { EstimateItem, EstimateStatus } from "@/types/estimate";
 import { getDossierDeleteEligibility } from "@/lib/dossier-delete-policy";
 import {
   canEditDossierDisplayCode,
   matchesActorFlagOrRole,
 } from "@/lib/authorization-policy";
 import { getDisplayCode } from "@/lib/display-code";
+import { estimatesService } from "@/services/estimates.service";
+import { dossiersService } from "@/services/dossiers.service";
+import {
+  buildDossierPdfDefinition,
+  loadDossierPdfLogo,
+} from "@/lib/dossier-pdf";
 
 export interface DossierHeaderProps {
   dossier: Partial<DossierItem> | null | undefined;
@@ -33,6 +40,9 @@ export interface DossierHeaderProps {
   isOperator?: boolean;
   isCeoAdmin?: boolean;
   hasPayments?: boolean;
+  currentEstimate?: EstimateItem;
+  hasOriginalFile?: boolean;
+  isLoadingEstimate?: boolean;
   onDeleted?: () => void;
 }
 
@@ -42,6 +52,9 @@ export function DossierHeader({
   isOperator = false,
   isCeoAdmin = false,
   hasPayments = false,
+  currentEstimate,
+  hasOriginalFile = false,
+  isLoadingEstimate = false,
   onDeleted,
 }: DossierHeaderProps) {
   const { message } = App.useApp();
@@ -49,6 +62,8 @@ export function DossierHeader({
   const [dangerModalOpen, setDangerModalOpen] = useState(false);
   const [displayCodeModalOpen, setDisplayCodeModalOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isDownloadingOriginal, setIsDownloadingOriginal] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   const currentUser = useAuthStore((state) => state.user);
   const hasPermission = useAuthStore((state) => state.hasPermission);
@@ -166,6 +181,92 @@ export function DossierHeader({
       message.error(errorMsg);
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  const handleDownloadOriginal = async () => {
+    if (!dossier?.id || !hasOriginalFile) return;
+    try {
+      setIsDownloadingOriginal(true);
+      const file = await dossiersService.downloadOriginalFile(dossier.id);
+      const extension = file.type.toLowerCase().includes('spreadsheetml')
+        ? '.xlsx'
+        : file.type.toLowerCase().includes('ms-excel')
+          ? '.xls'
+          : file.type.toLowerCase().includes('csv')
+            ? '.csv'
+            : '.xlsx';
+      const objectUrl = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = `${displayCode || dossier.code || 'ho-so'}-file-goc${extension}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      message.success('Đã tải tệp Excel gốc');
+    } catch (error: any) {
+      const errorText = error?.response?.data?.message || error?.message;
+      message.error(errorText || 'Không thể tải tệp Excel gốc');
+    } finally {
+      setIsDownloadingOriginal(false);
+    }
+  };
+
+  const handleExportPdf = async () => {
+    if (!dossier?.id) return;
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      message.warning('Trình duyệt đang chặn cửa sổ xuất PDF. Vui lòng cho phép popup rồi thử lại.');
+      return;
+    }
+    printWindow.document.write(
+      '<!doctype html><html lang="vi"><meta charset="utf-8"><title>Đang tạo PDF</title><body style="font:16px Arial,sans-serif;padding:32px;color:#075d4b">Đang tạo bản xem trước PDF…</body></html>',
+    );
+    printWindow.document.close();
+
+    try {
+      setIsExportingPdf(true);
+      const estimateResponse = await estimatesService.getDossierEstimates(dossier.id);
+      const latestEstimate = [...(estimateResponse.data || [])].sort(
+        (left, right) => right.versionNo - left.versionNo,
+      )[0];
+      if (!latestEstimate || latestEstimate.status !== EstimateStatus.APPROVED) {
+        printWindow.close();
+        message.info('Chỉ có thể xuất PDF khi dự toán mới nhất đã được duyệt');
+        return;
+      }
+      const estimate = latestEstimate?.id
+        ? await estimatesService.getEstimate(latestEstimate.id)
+        : undefined;
+
+      if (printWindow.closed) return;
+      const [{ default: pdfMake }, { default: vfs }] = await Promise.all([
+        import('pdfmake/build/pdfmake'),
+        import('pdfmake/build/vfs_fonts'),
+      ]);
+      pdfMake.addVirtualFileSystem(vfs);
+      const logoDataUrl = await loadDossierPdfLogo();
+      const pdfBlob = await pdfMake
+        .createPdf(buildDossierPdfDefinition(dossier, estimate!, logoDataUrl))
+        .getBlob();
+      if (printWindow.closed) return;
+
+      const previewUrl = URL.createObjectURL(pdfBlob);
+      printWindow.location.replace(previewUrl);
+      const cleanupPreviewUrl = window.setInterval(() => {
+        if (printWindow.closed) {
+          URL.revokeObjectURL(previewUrl);
+          window.clearInterval(cleanupPreviewUrl);
+        }
+      }, 1500);
+      message.success('Đã tạo bản xem trước PDF');
+    } catch (error: any) {
+      if (!printWindow.closed) printWindow.close();
+      const errorText = error?.response?.data?.message || error?.message;
+      message.error(errorText || 'Không thể chuẩn bị bản PDF hồ sơ');
+    } finally {
+      setIsExportingPdf(false);
     }
   };
 
@@ -304,15 +405,29 @@ export function DossierHeader({
         )}
         <Button
           icon={<DownloadOutlined />}
-          disabled
-          title="Chưa có API tải file gốc"
+          loading={isDownloadingOriginal}
+          disabled={isLoadingEstimate || !hasOriginalFile}
+          title={
+            isLoadingEstimate
+              ? 'Đang kiểm tra tệp Excel gốc'
+              : hasOriginalFile
+                ? 'Tải tệp Excel đã dùng để nhập hồ sơ'
+                : 'Hồ sơ này chưa có tệp Excel gốc được lưu'
+          }
+          onClick={handleDownloadOriginal}
         >
           Tải file gốc
         </Button>
         <Button
           icon={<FilePdfOutlined />}
-          disabled
-          title="Chưa có API xuất PDF"
+          loading={isExportingPdf}
+          disabled={!dossier?.id || currentEstimate?.status !== EstimateStatus.APPROVED}
+          title={
+            currentEstimate?.status === EstimateStatus.APPROVED
+              ? 'Xem trước PDF rồi tải xuống từ thanh công cụ của trình xem'
+              : 'Chỉ khả dụng sau khi dự toán mới nhất được duyệt'
+          }
+          onClick={handleExportPdf}
         >
           Xuất PDF
         </Button>

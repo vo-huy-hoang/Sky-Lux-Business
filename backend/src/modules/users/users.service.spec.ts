@@ -4,6 +4,7 @@ import {
   NotFoundException,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { UsersService } from './users.service';
 import { User } from './entities/user.entity';
@@ -35,6 +36,7 @@ describe('UsersService', () => {
     create: jest.fn(),
     save: jest.fn(),
     recover: jest.fn((entity) => Promise.resolve(entity)),
+    restore: jest.fn().mockResolvedValue({ affected: 1 }),
     softRemove: jest.fn(),
     createQueryBuilder: jest.fn(() => mockQueryBuilder),
     manager: {
@@ -156,14 +158,19 @@ describe('UsersService', () => {
       ];
       mockQueryBuilder.getManyAndCount.mockResolvedValue([mockUsers, 1]);
 
-      const result = await service.findAll(orgId, new QueryUserDto(), ['CEO_ADMIN']);
+      const result = await service.findAll(orgId, new QueryUserDto(), [
+        'CEO_ADMIN',
+      ]);
 
       const andWhereCalls = mockQueryBuilder.andWhere.mock.calls;
-      const hasNotExistsSubquery = andWhereCalls.some(([clause]: [any]) =>
-        typeof clause === 'string' && clause.includes('NOT EXISTS'),
+      const hasNotExistsSubquery = andWhereCalls.some(
+        ([clause]: [any]) =>
+          typeof clause === 'string' && clause.includes('NOT EXISTS'),
       );
-      const hasStrictRoleCodeIn = andWhereCalls.some(([clause]: [any]) =>
-        typeof clause === 'string' && clause.includes('role.code IN (:...staffRoleCodes)'),
+      const hasStrictRoleCodeIn = andWhereCalls.some(
+        ([clause]: [any]) =>
+          typeof clause === 'string' &&
+          clause.includes('role.code IN (:...staffRoleCodes)'),
       );
 
       expect(hasNotExistsSubquery).toBe(true);
@@ -452,7 +459,9 @@ describe('UsersService', () => {
           email: 'race@skylux.vn',
         }),
       ).rejects.toThrow(
-        new ConflictException('Email "race@skylux.vn" đã tồn tại trong hệ thống'),
+        new ConflictException(
+          'Email "race@skylux.vn" đã tồn tại trong hệ thống',
+        ),
       );
     });
 
@@ -462,7 +471,10 @@ describe('UsersService', () => {
         .mockResolvedValueOnce(null) // phone ok
         .mockResolvedValueOnce(null); // code ok
 
-      mockUserRepository.create.mockReturnValue({ email: 'race2@skylux.vn', phone: '0912345678' });
+      mockUserRepository.create.mockReturnValue({
+        email: 'race2@skylux.vn',
+        phone: '0912345678',
+      });
       mockUserRepository.save.mockRejectedValueOnce({
         code: '23505',
         detail: 'Key (phone)=(0912345678) already exists.',
@@ -475,7 +487,9 @@ describe('UsersService', () => {
           phone: '0912345678',
         }),
       ).rejects.toThrow(
-        new ConflictException('Số điện thoại "0912345678" đã tồn tại trong hệ thống'),
+        new ConflictException(
+          'Số điện thoại "0912345678" đã tồn tại trong hệ thống',
+        ),
       );
     });
 
@@ -672,9 +686,7 @@ describe('UsersService', () => {
     it('should defensively detach user.roles before softRemove to prevent cascading role deletion', async () => {
       const orgId = 'org-uuid';
       const userId = 'user-uuid';
-      const mockRoles = [
-        { id: 'role-sales', code: 'SALES', name: 'Sales' },
-      ];
+      const mockRoles = [{ id: 'role-sales', code: 'SALES', name: 'Sales' }];
       const mockUser: any = {
         id: userId,
         organizationId: orgId,
@@ -732,7 +744,9 @@ describe('UsersService', () => {
       expect(result).toEqual({
         message: 'Gán vai trò cho nhân viên thành công',
       });
-      expect(mockRedisService.del).toHaveBeenCalledWith('user:auth-meta:user-uuid');
+      expect(mockRedisService.del).toHaveBeenCalledWith(
+        'user:auth-meta:user-uuid',
+      );
     });
   });
 
@@ -741,24 +755,42 @@ describe('UsersService', () => {
     const orgId = 'org-uuid-sec';
 
     it('lockUser invalidates user auth-meta in Redis', async () => {
-      const mockUser = { id: userId, organizationId: orgId, status: UserStatus.ACTIVE };
+      const mockUser = {
+        id: userId,
+        organizationId: orgId,
+        status: UserStatus.ACTIVE,
+      };
       mockUserRepository.findOne.mockResolvedValue(mockUser);
-      mockUserRepository.save.mockResolvedValue({ ...mockUser, status: UserStatus.LOCKED });
+      mockUserRepository.save.mockResolvedValue({
+        ...mockUser,
+        status: UserStatus.LOCKED,
+      });
       mockRefreshTokenRepository.update.mockResolvedValue({ affected: 1 });
 
       await service.lockUser(orgId, userId);
 
-      expect(mockRedisService.del).toHaveBeenCalledWith(`user:auth-meta:${userId}`);
+      expect(mockRedisService.del).toHaveBeenCalledWith(
+        `user:auth-meta:${userId}`,
+      );
     });
 
     it('unlockUser invalidates user auth-meta in Redis', async () => {
-      const mockUser = { id: userId, organizationId: orgId, status: UserStatus.LOCKED };
+      const mockUser = {
+        id: userId,
+        organizationId: orgId,
+        status: UserStatus.LOCKED,
+      };
       mockUserRepository.findOne.mockResolvedValue(mockUser);
-      mockUserRepository.save.mockResolvedValue({ ...mockUser, status: UserStatus.ACTIVE });
+      mockUserRepository.save.mockResolvedValue({
+        ...mockUser,
+        status: UserStatus.ACTIVE,
+      });
 
       await service.unlockUser(orgId, userId);
 
-      expect(mockRedisService.del).toHaveBeenCalledWith(`user:auth-meta:${userId}`);
+      expect(mockRedisService.del).toHaveBeenCalledWith(
+        `user:auth-meta:${userId}`,
+      );
     });
 
     it('remove invalidates user auth-meta in Redis', async () => {
@@ -769,17 +801,28 @@ describe('UsersService', () => {
 
       await service.remove(orgId, userId);
 
-      expect(mockRedisService.del).toHaveBeenCalledWith(`user:auth-meta:${userId}`);
+      expect(mockRedisService.del).toHaveBeenCalledWith(
+        `user:auth-meta:${userId}`,
+      );
     });
 
     it('update invalidates user auth-meta in Redis', async () => {
-      const mockUser = { id: userId, organizationId: orgId, fullName: 'Old Name' };
+      const mockUser = {
+        id: userId,
+        organizationId: orgId,
+        fullName: 'Old Name',
+      };
       mockUserRepository.findOne.mockResolvedValue(mockUser);
-      mockUserRepository.save.mockResolvedValue({ ...mockUser, fullName: 'New Name' });
+      mockUserRepository.save.mockResolvedValue({
+        ...mockUser,
+        fullName: 'New Name',
+      });
 
       await service.update(orgId, userId, { fullName: 'New Name' });
 
-      expect(mockRedisService.del).toHaveBeenCalledWith(`user:auth-meta:${userId}`);
+      expect(mockRedisService.del).toHaveBeenCalledWith(
+        `user:auth-meta:${userId}`,
+      );
     });
   });
 
@@ -791,7 +834,9 @@ describe('UsersService', () => {
         id: `user-${Math.random().toString(36).slice(2, 8)}`,
         ...entityData,
       }));
-      mockUserRepository.save.mockImplementation((u: any) => Promise.resolve(u));
+      mockUserRepository.save.mockImplementation((u: any) =>
+        Promise.resolve(u),
+      );
 
       const res1 = await service.create(orgId, {
         fullName: 'Staff One',
@@ -829,7 +874,9 @@ describe('UsersService', () => {
         passwordHash: 'old-hash',
       };
       mockUserRepository.findOne.mockResolvedValue(existingUser);
-      mockUserRepository.save.mockImplementation((u: any) => Promise.resolve(u));
+      mockUserRepository.save.mockImplementation((u: any) =>
+        Promise.resolve(u),
+      );
       mockRefreshTokenRepository.update.mockResolvedValue({ affected: 1 });
 
       const res = await service.update(orgId, userId, {
@@ -845,7 +892,103 @@ describe('UsersService', () => {
       expect((res.data as any).mustChangePassword).toBe(true);
       expect((res.data as any).temporaryPassword).toBeUndefined();
       expect((res.data as any).passwordHash).toBeUndefined();
-      expect(mockRedisService.del).toHaveBeenCalledWith(`user:auth-meta:${userId}`);
+      expect(mockRedisService.del).toHaveBeenCalledWith(
+        `user:auth-meta:${userId}`,
+      );
+    });
+  });
+
+  describe('restoreDeletedUser security', () => {
+    it('forbids CEO_ADMIN from restoring a soft-deleted CEO_ADMIN or SUPER_ADMIN account', async () => {
+      mockUserRepository.findOne.mockResolvedValue({
+        id: 'deleted-ceo',
+        organizationId: 'org-uuid',
+        deletedAt: new Date(),
+        roles: [{ id: 'role-ceo', code: 'CEO_ADMIN' }],
+      });
+
+      await expect(
+        service.restoreDeletedUser('org-uuid', 'deleted-ceo', {
+          roles: ['CEO_ADMIN'],
+          isSystem: false,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockUserRepository.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          relations: { roles: true },
+          withDeleted: true,
+        }),
+      );
+      expect(mockUserRepository.restore).not.toHaveBeenCalled();
+    });
+
+    it('forbids non-authentic SUPER_ADMIN (isSystem=false) from restoring elevated accounts', async () => {
+      mockUserRepository.findOne.mockResolvedValue({
+        id: 'deleted-ceo',
+        organizationId: 'org-uuid',
+        deletedAt: new Date(),
+        roles: [{ id: 'role-ceo', code: 'CEO_ADMIN' }],
+      });
+
+      await expect(
+        service.restoreDeletedUser('org-uuid', 'deleted-ceo', {
+          roles: ['SUPER_ADMIN'],
+          isSystem: false,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockUserRepository.restore).not.toHaveBeenCalled();
+    });
+
+    it('allows CEO_ADMIN to restore soft-deleted SALES/OPERATOR staff and authentic SUPER_ADMIN to restore CEO_ADMIN', async () => {
+      mockUserRepository.findOne.mockResolvedValueOnce({
+        id: 'deleted-sales',
+        organizationId: 'org-uuid',
+        deletedAt: new Date(),
+        roles: [{ id: 'role-sales', code: 'SALES' }],
+      });
+
+      await expect(
+        service.restoreDeletedUser('org-uuid', 'deleted-sales', {
+          roles: ['CEO_ADMIN'],
+          isSystem: false,
+        }),
+      ).resolves.toEqual({ restored: true });
+
+      mockUserRepository.findOne.mockResolvedValueOnce({
+        id: 'deleted-ceo',
+        organizationId: 'org-uuid',
+        deletedAt: new Date(),
+        roles: [{ id: 'role-ceo', code: 'CEO_ADMIN' }],
+      });
+
+      await expect(
+        service.restoreDeletedUser('org-uuid', 'deleted-ceo', {
+          roles: ['SUPER_ADMIN'],
+          isSystem: true,
+        }),
+      ).resolves.toEqual({ restored: true });
+    });
+
+    it('maps Postgres 23505 unique constraint violation to ConflictException during restoreDeletedUser', async () => {
+      mockUserRepository.findOne.mockResolvedValueOnce({
+        id: 'deleted-sales-dup',
+        organizationId: 'org-uuid',
+        email: 'dup@skylux.vn',
+        employeeCode: 'NV001',
+        deletedAt: new Date(),
+        roles: [{ id: 'role-sales', code: 'SALES' }],
+      });
+      mockUserRepository.restore.mockRejectedValueOnce({
+        code: '23505',
+        constraint: 'idx_users_org_email_partial',
+      });
+
+      await expect(
+        service.restoreDeletedUser('org-uuid', 'deleted-sales-dup', {
+          roles: ['CEO_ADMIN'],
+          isSystem: false,
+        }),
+      ).rejects.toThrow(ConflictException);
     });
   });
 });

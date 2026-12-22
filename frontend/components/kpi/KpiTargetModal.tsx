@@ -348,6 +348,7 @@ function KpiTargetModalInner({
                 rules={[{ required: true, message: 'Vui lòng chọn loại KPI' }]}
               >
                 <Select
+                  size="large"
                   placeholder="-- Chọn loại --"
                   showSearch
                   optionFilterProp="label"
@@ -398,6 +399,7 @@ function KpiTargetModalInner({
                 rules={[{ required: true, message: 'Vui lòng nhập chỉ tiêu' }]}
               >
                 <InputNumber
+                  size="large"
                   className="w-full"
                   min={0}
                   suffix={targetUnitSuffix}
@@ -416,7 +418,7 @@ function KpiTargetModalInner({
                 label="Chu kỳ"
                 rules={[{ required: true }]}
               >
-                <Select>
+                <Select size="large">
                   <Select.Option value={KpiPeriodType.MONTHLY}>Hàng tháng</Select.Option>
                   <Select.Option value={KpiPeriodType.QUARTERLY}>Hàng quý</Select.Option>
                   <Select.Option value={KpiPeriodType.YEARLY}>Hàng năm</Select.Option>
@@ -429,7 +431,7 @@ function KpiTargetModalInner({
                 label="Kỳ áp dụng"
                 rules={[{ required: true, message: 'Vui lòng chọn thời gian' }]}
               >
-                <DatePicker picker={pickerMode} className="w-full" />
+                <DatePicker size="large" picker={pickerMode} className="w-full" />
               </Form.Item>
             </Col>
           </Row>

@@ -88,7 +88,7 @@ export function PartnerDirectorySwitcher({
                 />
                 <span className="font-semibold">Khách hàng</span>
                 {typeof resolvedCustomerTotal === 'number' && (
-                  <Tag className="ml-0.5 mr-0 border-0 bg-[var(--color-primary-soft)] text-[var(--color-primary-800)] font-bold rounded-full px-2 py-0.5">
+                  <Tag className="ml-0.5 mr-0 border-0 bg-[var(--color-primary-soft)] text-[var(--color-primary-800)] font-bold font-mono tabular-nums rounded-full px-2 py-0.5">
                     {resolvedCustomerTotal}
                   </Tag>
                 )}
@@ -106,10 +106,10 @@ export function PartnerDirectorySwitcher({
                 <span className="font-semibold">Nhà cung cấp</span>
                 {typeof resolvedSupplierTotal === 'number' && (
                   <Tag
-                    className={`ml-0.5 mr-0 border-0 font-bold rounded-full px-2 py-0.5 ${
+                    className={`ml-0.5 mr-0 border-0 font-bold font-mono tabular-nums rounded-full px-2 py-0.5 ${
                       resolvedSupplierTotal > 0
                         ? 'bg-[var(--color-info-soft)] text-[var(--color-info-strong)]'
-                        : 'bg-slate-100 text-slate-500'
+                        : 'bg-[var(--color-rank-bg)] text-[var(--color-text-muted)]'
                     }`}
                   >
                     {resolvedSupplierTotal}
@@ -120,10 +120,6 @@ export function PartnerDirectorySwitcher({
           },
         ]}
       />
-
-      <span className="hidden sm:inline text-xs text-[var(--color-text-muted)]">
-        Chuyển đổi nhanh giữa danh mục Khách hàng và Nhà cung cấp
-      </span>
     </div>
   );
 }

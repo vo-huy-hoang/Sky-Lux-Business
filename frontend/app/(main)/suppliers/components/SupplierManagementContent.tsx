@@ -347,7 +347,8 @@ export function SupplierManagementContent() {
     {
       title: 'Thao tác',
       key: 'actions',
-      width: 112,
+      width: 132,
+      align: 'center',
       render: (_: any, record: SupplierItem) => (
         <Space size="small">
           <Tooltip title="Xem chi tiết">

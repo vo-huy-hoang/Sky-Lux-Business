@@ -155,7 +155,7 @@ export default function CustomersPage() {
       render: (_: string, record: CustomerItem) => (
         <span
           onClick={() => handleViewDetail(record.id)}
-          className="font-bold text-slate-900 hover:text-emerald-700 cursor-pointer transition-colors"
+          className="block max-w-full break-all font-bold text-slate-900 hover:text-emerald-700 cursor-pointer transition-colors"
         >
           {getDisplayCode(record)}
         </span>

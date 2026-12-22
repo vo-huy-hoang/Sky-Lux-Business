@@ -135,6 +135,7 @@ export class RolesController {
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('id') actorUserId?: string,
     @CurrentUser('roles') actorRoles?: string[],
+    @CurrentUser('isSystem') actorIsSystem?: boolean,
   ) {
     return actorUserId
       ? this.rolesService.assignPermissions(
@@ -143,6 +144,7 @@ export class RolesController {
           organizationId,
           actorUserId,
           actorRoles,
+          actorIsSystem,
         )
       : this.rolesService.assignPermissions(
           id,

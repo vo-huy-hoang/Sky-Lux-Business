@@ -176,11 +176,12 @@ export const CustomerEditModal: React.FC<CustomerEditModalProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Form.Item name="taxCode" label="Mã số thuế">
-            <Input placeholder="Ví dụ: 0102030405" maxLength={50} />
+            <Input size="large" placeholder="Ví dụ: 0102030405" maxLength={50} />
           </Form.Item>
 
           <Form.Item name="dateOfBirth" label="Ngày sinh">
             <DatePicker
+              size="large"
               format="DD/MM/YYYY"
               className="w-full"
               placeholder="Chọn ngày sinh"

@@ -57,10 +57,10 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
           const displayCode = getDisplayCode(record);
           return (
             <Link href={`/dossiers/${record.id}`} className="block min-w-0">
-              <Space className="max-w-full cursor-pointer">
+              <Space className="max-w-full flex-wrap cursor-pointer whitespace-normal">
                 <FileExcelOutlined className="text-(--color-primary-700)" />
                 <span
-                  className="min-w-0 break-words font-bold text-slate-900 transition-colors hover:text-emerald-700"
+                  className="min-w-0 break-all font-bold text-slate-900 transition-colors hover:text-emerald-700"
                   title={displayCode}
                 >
                   {displayCode}

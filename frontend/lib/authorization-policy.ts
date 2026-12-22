@@ -394,15 +394,6 @@ export const ROUTE_POLICY_DEFINITIONS: RoutePolicyDefinition[] = [
     order: 15,
   },
   {
-    key: '/trash',
-    path: '/trash',
-    label: 'Thùng rác',
-    title: 'Thùng rác',
-    subtitle: 'Xem và khôi phục dữ liệu đã xóa mềm trong hệ thống',
-    requiredPermissions: ['trash.access'],
-    order: 150,
-  },
-  {
     key: '/approvals',
     path: '/approvals',
     label: 'Hồ sơ chờ duyệt',
@@ -596,6 +587,15 @@ export const ROUTE_POLICY_DEFINITIONS: RoutePolicyDefinition[] = [
     title: 'Hồ sơ cá nhân',
     subtitle: 'Xem và cập nhật thông tin tài khoản, đổi mật khẩu',
     order: 140,
+  },
+  {
+    key: '/trash',
+    path: '/trash',
+    label: 'Thùng rác',
+    title: 'Thùng rác',
+    subtitle: 'Xem và khôi phục dữ liệu đã xóa mềm trong hệ thống',
+    requiredPermissions: ['trash.access'],
+    order: 150,
   },
 ];
 
@@ -1024,3 +1024,66 @@ export function countExecutiveUsers(
     ),
   ).length;
 }
+
+export const PLATFORM_ONLY_PERMISSION_CODES: ReadonlySet<string> = new Set([
+  'organization.manage',
+  'trash.organizations.view',
+  'trash.organizations.restore',
+]);
+
+export const CEO_REQUIRED_PERMISSION_CODE = 'role.manage';
+
+export function isPlatformOnlyPermissionCode(code: string): boolean {
+  return PLATFORM_ONLY_PERMISSION_CODES.has(code);
+}
+
+export function isPlatformOnlyPermission(permission: {
+  code: string;
+  module?: string | null;
+}): boolean {
+  return (
+    permission.module === 'ORGANIZATION' ||
+    isPlatformOnlyPermissionCode(permission.code)
+  );
+}
+
+export function canAccessTrash(subject?: AuthorizationSubject | null): boolean {
+  if (!subject) return false;
+  if (isExecutiveAdmin(subject)) return true;
+  return hasPermission(subject.permissions, 'trash.access');
+}
+
+export function canViewTrashEntity(
+  subject: AuthorizationSubject | null | undefined,
+  entity: string,
+): boolean {
+  if (!canAccessTrash(subject)) return false;
+  if (entity === 'organizations') return isPlatformSuperAdmin(subject);
+  if (isExecutiveAdmin(subject)) return true;
+  if (entity === 'users') return false;
+  return hasPermission(subject?.permissions, `trash.${entity}.view`);
+}
+
+export function canRestoreTrashEntity(
+  subject: AuthorizationSubject | null | undefined,
+  entity: string,
+): boolean {
+  if (!canAccessTrash(subject)) return false;
+  if (entity === 'organizations') return isPlatformSuperAdmin(subject);
+  if (isExecutiveAdmin(subject)) return true;
+  if (entity === 'users') return false;
+  return hasPermission(subject?.permissions, `trash.${entity}.restore`);
+}
+
+export function canEditRolePermissions(
+  subject: AuthorizationSubject | null | undefined,
+  role?: { code?: string; isSystem?: boolean } | null,
+): boolean {
+  if (!subject || !role) return false;
+  if (!role.isSystem) return canManageRoles(subject);
+  return (
+    role.code === SYSTEM_ROLE_CODES.CEO_ADMIN &&
+    (isCeoAdmin(subject) || isPlatformSuperAdmin(subject))
+  );
+}
+

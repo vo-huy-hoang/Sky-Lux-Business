@@ -265,7 +265,7 @@ describe('routes.config - Permission-Driven Dynamic Navigation', () => {
     );
     const paths = routes.map((r) => r.path);
 
-    // Includes the trash route; MainSidebar filters /messages from this list.
+    // Includes the trash route right below /profile; MainSidebar filters /messages from this list.
     expect(paths).toEqual([
       '/dashboard',
       '/approvals',
