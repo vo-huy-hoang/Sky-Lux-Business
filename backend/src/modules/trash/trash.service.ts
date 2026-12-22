@@ -937,4 +937,49 @@ export class TrashService {
 
     return result;
   }
+
+  async restoreAll(
+    user: CurrentUserPayload,
+    typeValue: string,
+    search?: string,
+  ) {
+    this.assertType(typeValue);
+    const type = typeValue;
+    this.assertPermission(user, type, 'restore');
+
+    const query = this.queryFor(type, user).select('item.id', 'id');
+    this.applySearch(query, type, search);
+    const rows = await query.getRawMany<{ id: string }>();
+    const ids = Array.from(new Set(rows.map((row) => row.id)));
+    const failures: Array<{ id: string; message: string }> = [];
+    let restored = 0;
+
+    for (const id of ids) {
+      try {
+        await this.restore(user, type, id);
+        restored += 1;
+      } catch (error: unknown) {
+        if (failures.length < 10) {
+          failures.push({
+            id,
+            message:
+              error instanceof Error
+                ? error.message
+                : 'Không thể khôi phục dữ liệu này',
+          });
+        }
+      }
+    }
+
+    return {
+      total: ids.length,
+      restored,
+      failed: ids.length - restored,
+      failures,
+      omittedFailureDetails: Math.max(
+        0,
+        ids.length - restored - failures.length,
+      ),
+    };
+  }
 }

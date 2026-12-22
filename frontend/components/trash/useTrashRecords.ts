@@ -75,10 +75,42 @@ export function useTrashRecords({
     },
   });
 
+  const restoreAllMutation = useMutation({
+    mutationFn: (search?: string) =>
+      trashService.restoreAll(entity, { search }),
+    onSuccess: (result) => {
+      if (result.failed === 0) {
+        message.success(`Đã khôi phục ${result.restored} mục thành công`);
+      } else if (result.restored > 0) {
+        message.warning(
+          `Đã khôi phục ${result.restored}/${result.total} mục; ${result.failed} mục chưa thể khôi phục`,
+        );
+      } else {
+        message.error(
+          `Không thể khôi phục ${result.failed} mục. Hãy kiểm tra điều kiện khôi phục của từng mục.`,
+        );
+      }
+
+      queryClient.invalidateQueries({ queryKey: queryKeys.trash.all });
+      for (const invalidationKey of getTrashEntityInvalidationKeys(entity)) {
+        queryClient.invalidateQueries({ queryKey: [...invalidationKey] });
+      }
+      onRestored?.();
+    },
+    onError: (error: unknown) => {
+      const errorMessage =
+        error instanceof Error && error.message
+          ? error.message
+          : 'Không thể khôi phục dữ liệu';
+      message.error(errorMessage);
+    },
+  });
+
   return {
     canView,
     canRestore,
     query,
     restoreMutation,
+    restoreAllMutation,
   };
 }

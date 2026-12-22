@@ -33,3 +33,11 @@ export interface TrashResponse {
     totalPages: number;
   };
 }
+
+export interface TrashRestoreAllResponse {
+  total: number;
+  restored: number;
+  failed: number;
+  failures: Array<{ id: string; message: string }>;
+  omittedFailureDetails: number;
+}
