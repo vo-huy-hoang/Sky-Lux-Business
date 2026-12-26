@@ -168,7 +168,7 @@ describe('AuthService', () => {
       fullName: 'Test User',
       email: 'test@example.com',
       roles: ['SALES'],
-      permissions: ['chat.access'],
+      permissions: ['dossier.view.own'],
     };
 
     const authenticatedUser = {

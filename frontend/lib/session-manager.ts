@@ -1,6 +1,7 @@
 import Cookies from 'js-cookie';
 import type { QueryClient } from '@tanstack/react-query';
 import { useAuthStore } from './stores/auth-store';
+import { useUIStore } from './stores/ui-store';
 import { authService, AuthMeResponse } from '@/services/auth.service';
 import type { UserProfile } from '@/types/auth';
 
@@ -12,9 +13,8 @@ export const USER_STORAGE_KEYS = [
   'skylux-auth-storage',
   'skylux-import-wizard-storage',
   'skylux-filter-storage',
-  'skylux-notifications-storage',
   'skylux-report-filters',
-  'skylux-chat-ui-storage',
+  'skylux:notification-sound-claims',
 ] as const;
 
 export interface StorageAdapter {
@@ -230,7 +230,7 @@ const defaultNavigationAdapter: NavigationAdapter = {
  * - Tùy chọn gọi API /auth/logout (nuốt lỗi nếu rớt mạng để logout cục bộ luôn thành công)
  * - Xóa TanStack Query cache
  * - Xóa cookie csrf_token
- * - Xóa toàn bộ user-scoped storage keys trong localStorage (auth, wizard, filters, notifications, reports, chat)
+ * - Xóa toàn bộ user-scoped storage keys trong localStorage (auth, wizard, filters, notifications, reports)
  * - Reset Zustand useAuthStore
  * - Phát sự kiện skylux:session-teardown để các kết nối SSE/realtime đóng ngay lập tức
  * - Điều hướng an toàn sang trang đích (vd: / hoặc /login)
@@ -277,9 +277,10 @@ export async function teardownSession(
     }
   }
 
-  // 5. Reset trạng thái Zustand auth store
+  // 5. Reset trạng thái Zustand auth store & đóng drawer thông báo
   try {
     useAuthStore.getState().logout();
+    useUIStore.getState().setNotificationsDrawerOpen(false);
   } catch {
     // Ignore store error if run in isolated test environment
   }

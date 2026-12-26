@@ -2226,7 +2226,21 @@ describe('KpisService', () => {
       );
       expect(updatedDirect.data.actualValue).toBe(3);
       expect(updatedDirect.data.achievementRate).toBe(75);
-      expect(notificationsService.notify).not.toHaveBeenCalled();
+      expect(notificationsService.notify).toHaveBeenCalledTimes(2);
+      expect(notificationsService.notify).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          organizationId: 'org-1',
+          userId: 'sales-1',
+          type: 'KPI',
+          linkUrl: '/kpi',
+          metadata: expect.objectContaining({
+            targetId: 't-manual-1',
+            actualValue: 3,
+            achievementRate: 75,
+            action: 'MANUAL_ACTUAL_UPDATED',
+          }),
+        }),
+      );
 
       // 4) Lock KPI period
       targetRepository.findOne.mockResolvedValueOnce(manualTarget);

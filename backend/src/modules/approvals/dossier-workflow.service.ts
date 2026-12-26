@@ -7,7 +7,10 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { NotificationsService } from '../notifications/notifications.service';
+import {
+  dispatchNotifications,
+  NotificationsService,
+} from '../notifications/notifications.service';
 import {
   DataSource,
   EntityManager,
@@ -263,14 +266,12 @@ export class DossierWorkflowService {
     request.status = DossierChangeRequestStatus.RESPONDED;
     const saved = await repository.save(request);
 
-    if (
-      this.notificationsService &&
-      request.requestedBy &&
-      request.requestedBy !== user.id
-    ) {
-      await this.notificationsService.notify({
+    await dispatchNotifications(
+      this.notificationsService,
+      {
         organizationId: user.organizationId,
-        userId: request.requestedBy,
+        userIds: [request.requestedBy],
+        excludeUserId: user.id,
         title: `Sales đã phản hồi yêu cầu bổ sung hồ sơ ${dossier.code}`,
         content: `${user.fullName || 'Sales'} đã phản hồi: "${responseText}"`,
         type: 'DOSSIER',
@@ -280,8 +281,10 @@ export class DossierWorkflowService {
           changeRequestId: request.id,
           action: 'RESPOND_CHANGE_REQUEST',
         },
-      });
-    }
+        contextLabel: `phản hồi yêu cầu bổ sung hồ sơ ${dossier.id}`,
+      },
+      this.logger,
+    );
 
     await this.auditLogsService.record({
       organizationId: user.organizationId,
@@ -889,132 +892,144 @@ export class DossierWorkflowService {
     // 1. SUBMIT / RESUBMIT: Sales submits to Operator (or fallback to org OPERATOR / CEO_ADMIN)
     if (action === 'SUBMIT' || action === 'RESUBMIT') {
       const recipients = dossier.operatorUserId
-        ? dossier.operatorUserId !== actor.id
-          ? [dossier.operatorUserId]
-          : []
+        ? [dossier.operatorUserId]
         : await this.findSubmissionFallbackRecipients(actor);
 
-      for (const recipientId of recipients) {
-        await this.notificationsService.notify({
+      await dispatchNotifications(
+        this.notificationsService,
+        {
           organizationId: actor.organizationId,
-          userId: recipientId,
+          userIds: recipients,
+          excludeUserId: actor.id,
           title: `Hồ sơ ${dossier.code} đã được gửi duyệt`,
           content: `${actor.fullName || 'Nhân viên Sales'} đã gửi hồ sơ "${dossierName}" để thẩm định.`,
           type: 'DOSSIER',
           linkUrl,
           metadata: { dossierId: dossier.id, action },
-        });
-      }
+          contextLabel: `workflow ${action} hồ sơ ${dossier.id}`,
+        },
+        this.logger,
+      );
     }
 
     if (action === 'RETURN_TO_OPERATIONS') {
-      const recipientId = dossier.operatorUserId;
-      if (recipientId && recipientId !== actor.id) {
-        await this.notificationsService.notify({
+      await dispatchNotifications(
+        this.notificationsService,
+        {
           organizationId: actor.organizationId,
-          userId: recipientId,
+          userIds: [dossier.operatorUserId],
+          excludeUserId: actor.id,
           title: `Hồ sơ ${dossier.code} đã được gửi lại Điều hành`,
           content: `CEO/Admin đã chuyển hồ sơ "${dossierName}" về hàng chờ Điều hành.`,
           type: 'DOSSIER',
           linkUrl,
           metadata: { dossierId: dossier.id, action },
-        });
-      }
+          contextLabel: `workflow ${action} hồ sơ ${dossier.id}`,
+        },
+        this.logger,
+      );
     }
 
     // 2. START_REVIEW: Operator begins review
     if (action === 'START_REVIEW') {
-      const recipientId = dossier.salesUserId;
-      if (recipientId && recipientId !== actor.id) {
-        await this.notificationsService.notify({
+      await dispatchNotifications(
+        this.notificationsService,
+        {
           organizationId: actor.organizationId,
-          userId: recipientId,
+          userIds: [dossier.salesUserId],
+          excludeUserId: actor.id,
           title: `Hồ sơ ${dossier.code} đang được thẩm định`,
           content: `Điều hành viên ${actor.fullName || ''} đã tiếp nhận thẩm định hồ sơ "${dossierName}".`,
           type: 'DOSSIER',
           linkUrl,
           metadata: { dossierId: dossier.id, action },
-        });
-      }
+          contextLabel: `workflow ${action} hồ sơ ${dossier.id}`,
+        },
+        this.logger,
+      );
     }
 
     // 3. REQUEST_CHANGES: notify the assigned Sales and Operator users.
     if (action === 'REQUEST_CHANGES') {
-      const recipients = [
-        ...new Set(
-          [dossier.salesUserId, dossier.operatorUserId].filter(
-            (recipientId): recipientId is string =>
-              Boolean(recipientId && recipientId !== actor.id),
-          ),
-        ),
-      ];
       const requesterLabel = this.isAdmin(actor)
         ? 'Ban điều hành'
         : 'Điều hành viên';
 
-      for (const recipientId of recipients) {
-        await this.notificationsService.notify({
+      await dispatchNotifications(
+        this.notificationsService,
+        {
           organizationId: actor.organizationId,
-          userId: recipientId,
+          userIds: [dossier.salesUserId, dossier.operatorUserId],
+          excludeUserId: actor.id,
           title: `Hồ sơ ${dossier.code} yêu cầu điều chỉnh`,
           content: `${requesterLabel} ${actor.fullName || ''} yêu cầu chỉnh sửa: "${note || 'Vui lòng kiểm tra lại dự toán'}".`,
           type: 'DOSSIER',
           linkUrl,
           metadata: { dossierId: dossier.id, action, note, changeRequestId },
-        });
-      }
+          contextLabel: `workflow ${action} hồ sơ ${dossier.id}`,
+        },
+        this.logger,
+      );
     }
 
-    // 4. APPROVE: Operator approves dossier
+    // 4. APPROVE: Operator/CEO approves dossier -> notify assigned Sales & Operator (deduped, excluding actor)
     if (action === 'APPROVE') {
-      const recipientId = dossier.salesUserId;
-      if (recipientId && recipientId !== actor.id) {
-        await this.notificationsService.notify({
+      const approverLabel = this.isAdmin(actor)
+        ? actor.fullName || 'Ban Giám Đốc'
+        : actor.fullName || 'Điều hành';
+      await dispatchNotifications(
+        this.notificationsService,
+        {
           organizationId: actor.organizationId,
-          userId: recipientId,
+          userIds: [dossier.salesUserId, dossier.operatorUserId],
+          excludeUserId: actor.id,
           title: `Hồ sơ ${dossier.code} đã được phê duyệt`,
-          content: `Hồ sơ "${dossierName}" đã được phê duyệt thành công bởi ${actor.fullName || 'Điều hành'}.`,
+          content: `Hồ sơ "${dossierName}" đã được phê duyệt thành công bởi ${approverLabel}.`,
           type: 'DOSSIER',
           linkUrl,
           metadata: { dossierId: dossier.id, action },
-        });
-      }
+          contextLabel: `workflow ${action} hồ sơ ${dossier.id}`,
+        },
+        this.logger,
+      );
     }
 
     // 5. COMPLETE: Dossier tour completed
     if (action === 'COMPLETE') {
-      const recipients = [dossier.salesUserId, dossier.operatorUserId].filter(
-        (id): id is string => Boolean(id && id !== actor.id),
-      );
-      for (const rId of recipients) {
-        await this.notificationsService.notify({
+      await dispatchNotifications(
+        this.notificationsService,
+        {
           organizationId: actor.organizationId,
-          userId: rId,
+          userIds: [dossier.salesUserId, dossier.operatorUserId],
+          excludeUserId: actor.id,
           title: `Hồ sơ ${dossier.code} đã hoàn thành`,
           content: `Hồ sơ "${dossierName}" đã được đánh dấu hoàn thành.`,
           type: 'DOSSIER',
           linkUrl,
           metadata: { dossierId: dossier.id, action },
-        });
-      }
+          contextLabel: `workflow ${action} hồ sơ ${dossier.id}`,
+        },
+        this.logger,
+      );
     }
 
     // 6. LOCK: CEO/Admin locks dossier
     if (action === 'LOCK') {
-      const recipients = [dossier.salesUserId, dossier.operatorUserId].filter(
-        (id): id is string => Boolean(id && id !== actor.id),
-      );
-      for (const rId of recipients) {
-        await this.notificationsService.notify({
+      await dispatchNotifications(
+        this.notificationsService,
+        {
           organizationId: actor.organizationId,
-          userId: rId,
+          userIds: [dossier.salesUserId, dossier.operatorUserId],
+          excludeUserId: actor.id,
           title: `Hồ sơ ${dossier.code} đã được khóa`,
           content: `Hồ sơ "${dossierName}" đã được chốt và khóa bởi ${actor.fullName || 'Ban Giám Đốc'}.`,
           type: 'DOSSIER',
           linkUrl,
           metadata: { dossierId: dossier.id, action },
-        });
-      }
+          contextLabel: `workflow ${action} hồ sơ ${dossier.id}`,
+        },
+        this.logger,
+      );
     }
   }
 

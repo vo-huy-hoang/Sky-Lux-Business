@@ -6,7 +6,10 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { NotificationsService } from '../notifications/notifications.service';
+import {
+  dispatchNotifications,
+  NotificationsService,
+} from '../notifications/notifications.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Task } from './entities/task.entity';
@@ -538,7 +541,7 @@ export class TasksService {
     }
 
     const savedTask = await this.taskRepository.save(mutableTask);
-    await this.syncKpiOnTaskCompleted(
+    const kpiSynced = await this.syncKpiOnTaskCompleted(
       user,
       previousStatus,
       previousKpiTargetId,
@@ -568,8 +571,16 @@ export class TasksService {
           metadata: { taskId: savedTask.id, dossierId: savedTask.dossierId },
         });
       } catch (err: any) {
-        // Không để lỗi gửi thông báo làm gián đoạn việc cập nhật công việc
+        this.logger.warn(
+          `Không thể gửi thông báo chuyển giao công việc ${savedTask.id}: ${err?.message || err}`,
+        );
       }
+    }
+    if (
+      previousStatus !== TaskStatus.COMPLETED &&
+      savedTask.status === TaskStatus.COMPLETED
+    ) {
+      await this.notifyTaskCompleted(user, savedTask, kpiSynced);
     }
     return {
       data: this.toTaskResponseDto(savedTask, user),
@@ -761,7 +772,7 @@ export class TasksService {
       throw error;
     }
 
-    await this.syncKpiOnTaskCompleted(
+    const kpiSynced = await this.syncKpiOnTaskCompleted(
       user,
       previousStatus,
       mutableTask.kpiTargetId ?? null,
@@ -770,6 +781,10 @@ export class TasksService {
     );
 
     await this.invalidateTaskCaches(user.organizationId, id);
+
+    if (previousStatus !== TaskStatus.COMPLETED) {
+      await this.notifyTaskCompleted(user, savedTask, kpiSynced, dto?.comment);
+    }
 
     const kpiLabelMap = savedTask.kpiTarget
       ? await this.resolveKpiLabelMap(user.organizationId)
@@ -924,6 +939,39 @@ export class TasksService {
     await this.redisService.delByPattern(
       `skylux:tasks:v2::api:tasks:id:${id}:org:${user.organizationId}:*`,
     );
+
+    if (this.notificationsService) {
+      const dueDateLabel = savedTask.dueAt
+        ? savedTask.dueAt.toLocaleDateString('vi-VN')
+        : '';
+      const reasonSuffix = dto.reason?.trim()
+        ? ` Lý do: "${dto.reason.trim()}".`
+        : '';
+      const content = dueDateLabel
+        ? `${user.fullName || 'Quản lý'} đã gia hạn thời hạn công việc "${savedTask.title}" đến ${dueDateLabel}.${reasonSuffix}`
+        : `${user.fullName || 'Quản lý'} đã duyệt gia hạn công việc "${savedTask.title}".${reasonSuffix}`;
+
+      await dispatchNotifications(
+        this.notificationsService,
+        {
+          organizationId: user.organizationId,
+          userIds: [savedTask.assignedTo, savedTask.createdBy],
+          excludeUserId: user.id,
+          title: `Công việc đã được gia hạn: ${savedTask.title}`,
+          content,
+          type: 'TASK',
+          linkUrl: '/tasks',
+          metadata: {
+            taskId: savedTask.id,
+            dossierId: savedTask.dossierId,
+            dueAt: savedTask.dueAt?.toISOString() ?? null,
+            action: 'EXTENDED',
+          },
+          contextLabel: `gia hạn công việc ${savedTask.id}`,
+        },
+        this.logger,
+      );
+    }
 
     return {
       data: this.toTaskResponseDto(savedTask, user),
@@ -1267,13 +1315,55 @@ export class TasksService {
     );
   }
 
+  private async notifyTaskCompleted(
+    actor: CurrentUserPayload,
+    savedTask: Task,
+    kpiSynced: boolean,
+    comment?: string,
+  ): Promise<void> {
+    const kpiNotifiedCreatorId =
+      kpiSynced &&
+      savedTask.kpiTarget?.createdBy &&
+      savedTask.kpiTarget.createdBy !== savedTask.kpiTarget.userId
+        ? savedTask.kpiTarget.createdBy
+        : null;
+
+    const recipients = [savedTask.createdBy, savedTask.assignedTo].filter(
+      (recipientId): recipientId is string =>
+        Boolean(recipientId && recipientId !== kpiNotifiedCreatorId),
+    );
+
+    const actorName = actor.fullName || 'Nhân sự';
+    const noteSuffix = comment?.trim() ? ` Ghi chú: "${comment.trim()}".` : '';
+
+    await dispatchNotifications(
+      this.notificationsService,
+      {
+        organizationId: actor.organizationId,
+        userIds: recipients,
+        excludeUserId: actor.id,
+        title: `Công việc đã hoàn thành: ${savedTask.title}`,
+        content: `${actorName} đã đánh dấu hoàn thành công việc "${savedTask.title}".${noteSuffix}`,
+        type: 'TASK',
+        linkUrl: '/tasks',
+        metadata: {
+          taskId: savedTask.id,
+          dossierId: savedTask.dossierId,
+          action: 'COMPLETED',
+        },
+        contextLabel: `hoàn thành công việc ${savedTask.id}`,
+      },
+      this.logger,
+    );
+  }
+
   private async syncKpiOnTaskCompleted(
     actor: CurrentUserPayload,
     previousStatus: TaskStatus,
     previousKpiTargetId: string | null,
     savedTask: Task,
     note?: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     if (
       !this.kpisService ||
       !this.isKpiCompletionSyncRequired(
@@ -1282,7 +1372,7 @@ export class TasksService {
         savedTask,
       )
     ) {
-      return;
+      return false;
     }
 
     try {
@@ -1296,6 +1386,7 @@ export class TasksService {
           note: note?.trim() || undefined,
         },
       );
+      return true;
     } catch (error: unknown) {
       if (error instanceof ForbiddenException) {
         throw error;
@@ -1304,6 +1395,7 @@ export class TasksService {
       this.logger.warn(
         `Không thể đồng bộ KPI ${savedTask.kpiTargetId} từ công việc ${savedTask.id}: ${reason}`,
       );
+      return false;
     }
   }
 

@@ -1,13 +1,15 @@
-import { useUIStore } from '../lib/stores/ui-store';
+import { bindUIStoreCrossTabSync, useUIStore } from '../lib/stores/ui-store';
 
 describe('useUIStore (Zustand Global UI Store)', () => {
   beforeEach(() => {
+    localStorage.clear();
     // Reset state before each test
     useUIStore.setState({
       sidebarCollapsed: false,
       notificationsDrawerOpen: false,
       themeMode: 'light',
       activeModalId: null,
+      notificationSoundEnabled: true,
     });
   });
 
@@ -17,6 +19,7 @@ describe('useUIStore (Zustand Global UI Store)', () => {
     expect(state.notificationsDrawerOpen).toBe(false);
     expect(state.themeMode).toBe('light');
     expect(state.activeModalId).toBeNull();
+    expect(state.notificationSoundEnabled).toBe(true);
   });
 
   it('should toggle sidebar collapsed state', () => {
@@ -77,33 +80,40 @@ describe('useUIStore (Zustand Global UI Store)', () => {
     expect(useUIStore.getState().reconnectAttempt).toBe(0);
   });
 
-  it('should independently track notificationsStatus and chatStatus, computing combined connectionStatus', () => {
-    // Initial state
-    expect(useUIStore.getState().notificationsStatus).toBe('connected');
-    expect(useUIStore.getState().chatStatus).toBe('idle');
-    expect(useUIStore.getState().connectionStatus).toBe('connected');
+  it('should toggle, set, persist, and cross-tab sync notificationSoundEnabled', async () => {
+    expect(useUIStore.getState().notificationSoundEnabled).toBe(true);
 
-    // Chat begins reconnecting while notifications is connected
-    useUIStore.getState().setChatStatus('reconnecting');
-    expect(useUIStore.getState().chatStatus).toBe('reconnecting');
-    expect(useUIStore.getState().connectionStatus).toBe('reconnecting');
+    useUIStore.getState().toggleNotificationSound();
+    expect(useUIStore.getState().notificationSoundEnabled).toBe(false);
 
-    // Chat fails reconnection
-    useUIStore.getState().setChatStatus('reconnect_failed');
-    expect(useUIStore.getState().connectionStatus).toBe('reconnect_failed');
+    const persisted = JSON.parse(localStorage.getItem('skylux-ui-storage') || '{}');
+    expect(persisted.state?.notificationSoundEnabled).toBe(false);
 
-    // User leaves chat screen (chat unmounts -> idle)
-    useUIStore.getState().setChatStatus('idle');
-    expect(useUIStore.getState().chatStatus).toBe('idle');
-    expect(useUIStore.getState().connectionStatus).toBe('connected');
+    useUIStore.getState().setNotificationSoundEnabled(true);
+    expect(useUIStore.getState().notificationSoundEnabled).toBe(true);
 
-    // Notifications goes offline
-    useUIStore.getState().setNotificationsStatus('offline');
-    expect(useUIStore.getState().connectionStatus).toBe('offline');
+    // Simulate another tab muting sound via localStorage storage event
+    const target = new EventTarget();
+    const cleanup = bindUIStoreCrossTabSync(target);
+    const updatedPayload = JSON.stringify({
+      state: {
+        sidebarCollapsed: false,
+        themeMode: 'light',
+        notificationSoundEnabled: false,
+      },
+      version: 0,
+    });
+    localStorage.setItem('skylux-ui-storage', updatedPayload);
 
-    // Notifications reconnects
-    useUIStore.getState().setNotificationsStatus('connected');
-    expect(useUIStore.getState().connectionStatus).toBe('connected');
+    const storageEvent = new Event('storage') as StorageEvent;
+    Object.defineProperty(storageEvent, 'key', { value: 'skylux-ui-storage' });
+    Object.defineProperty(storageEvent, 'newValue', { value: updatedPayload });
+    target.dispatchEvent(storageEvent);
+
+    await Promise.resolve();
+    expect(useUIStore.getState().notificationSoundEnabled).toBe(false);
+
+    cleanup();
   });
 });
 

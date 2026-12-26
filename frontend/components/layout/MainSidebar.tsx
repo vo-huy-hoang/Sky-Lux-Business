@@ -44,7 +44,6 @@ export function MainSidebar({ userCtx }: MainSidebarProps) {
   const menuItems: MenuProps['items'] = useMemo(() => {
     const navigationRoutes = getAccessibleRoutes(userCtx).filter(
       (route) =>
-        route.path !== '/messages' &&
         route.path !== '/settings' &&
         isRouteVisibleInNavigation(route, userCtx),
     );

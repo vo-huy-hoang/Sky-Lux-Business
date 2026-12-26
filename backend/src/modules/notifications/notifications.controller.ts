@@ -28,6 +28,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
+import { hasAuthenticSuperAdmin } from '../../common/constants/system-roles';
 import { JwtQueryAuthGuard } from '../../common/guards/jwt-query-auth.guard';
 import { Notification } from './entities/notification.entity';
 import { PaginatedResponse } from '../../common/interfaces/api-response.interface';
@@ -91,9 +92,8 @@ export class NotificationsController {
     @Body() createNotificationDto: CreateNotificationDto,
     @CurrentUser() user: CurrentUserPayload,
   ): Promise<Notification> {
-    if (
-      !user?.roles?.some((role) => role === 'CEO_ADMIN' || role === 'SUPER_ADMIN')
-    ) {
+    const isCeoAdmin = Boolean(user?.roles?.includes('CEO_ADMIN'));
+    if (!isCeoAdmin && !hasAuthenticSuperAdmin(user)) {
       throw new ForbiddenException(
         'Chỉ CEO_ADMIN hoặc SUPER_ADMIN được phép tạo thông báo thủ công',
       );
@@ -122,13 +122,20 @@ export class NotificationsController {
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Xóa một thông báo' })
+  @Roles('SUPER_ADMIN')
+  @ApiOperation({ summary: 'Xóa mềm một thông báo (chỉ SUPER_ADMIN)' })
   @ApiParam({ name: 'id', description: 'ID thông báo (UUID)' })
   @ApiResponse({ status: 200, description: 'Xóa thông báo thành công' })
+  @ApiResponse({ status: 403, description: 'Không có quyền xóa thông báo' })
   remove(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: CurrentUserPayload,
   ): Promise<void> {
+    if (!hasAuthenticSuperAdmin(user)) {
+      throw new ForbiddenException(
+        'Chỉ SUPER_ADMIN được phép xóa thông báo hệ thống',
+      );
+    }
     return this.notificationsService.remove(id, user);
   }
 }

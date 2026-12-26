@@ -222,6 +222,9 @@ describe('Ticket 05: 2FA Switch Removal, Strong Password Policy & Forced First-L
       expect(
         screen.queryByRole('switch', { name: /bảo mật 2 lớp/i }),
       ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText('Cài đặt thông báo'),
+      ).not.toBeInTheDocument();
 
       fireEvent.change(screen.getByPlaceholderText('Nhập mật khẩu hiện tại'), {
         target: { value: 'OldPass123' },

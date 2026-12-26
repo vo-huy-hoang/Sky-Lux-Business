@@ -37,6 +37,7 @@ jest.mock('@/hooks/dashboards', () => ({
 
 jest.mock('@/hooks/useNotificationsRealtime', () => ({
   useNotificationsQuery: jest.fn(() => ({ data: { data: [] }, isLoading: false })),
+  useMarkNotificationReadMutation: jest.fn(() => ({ mutate: jest.fn() })),
 }));
 
 jest.mock('@/services/dossiers.service', () => ({

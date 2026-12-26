@@ -93,7 +93,6 @@ export const themeTokens = {
     taskColumnBg: '#FBFCFB',
     taskCardBorder: '#E8ECEA',
     taskCardHoverBorder: '#B7D3C7',
-    messageThreadBg: '#FDFEFD',
   },
   charts: {
     revenueBreakdownDonut: [
@@ -229,7 +228,6 @@ export const canonicalCssVariables = {
   '--color-task-column-bg': themeTokens.neutral.taskColumnBg,
   '--color-task-card-border': themeTokens.neutral.taskCardBorder,
   '--color-task-card-hover-border': themeTokens.neutral.taskCardHoverBorder,
-  '--color-message-thread-bg': themeTokens.neutral.messageThreadBg,
   '--table-direct-cost-total': themeTokens.tables.directCostTotal,
   '--table-direct-cost-category': themeTokens.tables.directCostCategory,
   '--table-indirect-cost-total': themeTokens.tables.indirectCostTotal,

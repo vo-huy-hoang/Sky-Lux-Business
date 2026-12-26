@@ -1,20 +1,43 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
+  OnModuleDestroy,
   Optional,
   MessageEvent,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { merge, Subject, Observable } from 'rxjs';
-import { filter, map } from 'rxjs/operators';
+import { IsNull, Repository } from 'typeorm';
+import { defer, interval, merge, Subject, Observable } from 'rxjs';
+import { exhaustMap, filter, finalize, map, takeUntil } from 'rxjs/operators';
 import { Notification } from './entities/notification.entity';
-import { CreateNotificationDto } from './dto/create-notification.dto';
+import {
+  CreateNotificationDto,
+  SAFE_INTERNAL_PATH_REGEX,
+} from './dto/create-notification.dto';
 import { QueryNotificationDto } from './dto/query-notification.dto';
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { PaginatedResponse } from '../../common/interfaces/api-response.interface';
 import { RedisService } from '../../common/redis/redis.service';
+import { UserStatus } from '../../common/enums';
+import {
+  createTenantScopedRepository,
+  TenantScopedRepositoryType,
+} from '../../common/tenant';
+import { AuthSessionStore } from '../auth/auth-session.store';
 import { User } from '../users/entities/user.entity';
+
+const DEFAULT_SSE_HEARTBEAT_MS = 25_000;
+const MAX_NOTIFICATION_TITLE_LENGTH = 255;
+const MAX_NOTIFICATION_TYPE_LENGTH = 50;
+
+function truncateNotificationText(value: string, maxLength: number): string {
+  const trimmed = value.trim();
+  if (trimmed.length <= maxLength) {
+    return trimmed;
+  }
+  return `${trimmed.slice(0, maxLength - 1)}…`;
+}
 
 export interface SendNotificationPayload {
   organizationId: string;
@@ -26,6 +49,85 @@ export interface SendNotificationPayload {
   metadata?: Record<string, any>;
 }
 
+export interface SendManyNotificationsPayload {
+  organizationId: string;
+  userIds: Array<string | null | undefined>;
+  excludeUserId?: string | null;
+  title: string;
+  content: string;
+  type?: string;
+  linkUrl?: string;
+  metadata?: Record<string, any>;
+  contextLabel?: string;
+}
+
+export interface NotificationDispatcher {
+  notify(payload: SendNotificationPayload): Promise<unknown>;
+  notifyMany?(payload: SendManyNotificationsPayload): Promise<void>;
+}
+
+async function deliverNotificationsToRecipients(
+  deliverSingle: (payload: SendNotificationPayload) => Promise<unknown>,
+  payload: SendManyNotificationsPayload,
+  logger?: Pick<Logger, 'warn'>,
+): Promise<void> {
+  const recipients = [
+    ...new Set(
+      payload.userIds.filter(
+        (id): id is string =>
+          Boolean(
+            id && (!payload.excludeUserId || id !== payload.excludeUserId),
+          ),
+      ),
+    ),
+  ];
+
+  for (const userId of recipients) {
+    try {
+      await deliverSingle({
+        organizationId: payload.organizationId,
+        userId,
+        title: payload.title,
+        content: payload.content,
+        type: payload.type,
+        linkUrl: payload.linkUrl,
+        metadata: payload.metadata,
+      });
+    } catch (error: unknown) {
+      const reason = error instanceof Error ? error.message : String(error);
+      logger?.warn(
+        `Không thể gửi thông báo${payload.contextLabel ? ` (${payload.contextLabel})` : ''} tới ${userId}: ${reason}`,
+      );
+    }
+  }
+}
+
+/**
+ * Shared delivery seam for multi-recipient CRM notifications:
+ * deduplicates recipients, excludes actor, and isolates per-recipient errors
+ * so a soft-deleted/missing user never aborts remaining deliveries or caller flows.
+ */
+export async function dispatchNotifications(
+  notificationsService: NotificationDispatcher | undefined,
+  payload: SendManyNotificationsPayload,
+  logger?: Pick<Logger, 'warn'>,
+): Promise<void> {
+  if (!notificationsService) {
+    return;
+  }
+
+  if (typeof notificationsService.notifyMany === 'function') {
+    await notificationsService.notifyMany(payload);
+    return;
+  }
+
+  await deliverNotificationsToRecipients(
+    (single) => notificationsService.notify(single),
+    payload,
+    logger,
+  );
+}
+
 export interface NotificationEvent {
   type:
     | 'notification.created'
@@ -35,37 +137,64 @@ export interface NotificationEvent {
   organizationId: string;
   userId: string;
   data: any;
+  targetUserIds?: string[];
+  allowedRoles?: string[];
+  allowedPermissions?: string[];
 }
 
 @Injectable()
-export class NotificationsService {
+export class NotificationsService implements OnModuleDestroy {
+  private readonly logger = new Logger(NotificationsService.name);
+  private readonly notificationRepository: TenantScopedRepositoryType<Notification>;
+  private readonly userRepository: TenantScopedRepositoryType<User>;
+
   /**
-   * RxJS Event Stream cho phân hệ Realtime Notification
+   * RxJS Event Streams nội bộ cho phân hệ Realtime Notification
    */
-  public readonly notificationEvent$ = new Subject<NotificationEvent>();
-  public readonly organizationEvent$ = new Subject<NotificationEvent>();
+  private readonly notificationEvent$ = new Subject<NotificationEvent>();
+  private readonly organizationEvent$ = new Subject<NotificationEvent>();
+
+  /**
+   * Observable chỉ-đọc cho consumer nội bộ/kiểm thử (không lộ .next())
+   */
+  get notificationEvents$(): Observable<NotificationEvent> {
+    return this.notificationEvent$.asObservable();
+  }
 
   publishOrganizationEvent(event: {
     type: 'payment.updated';
     organizationId: string;
     data: any;
+    targetUserIds?: string[];
+    allowedRoles?: string[];
+    allowedPermissions?: string[];
   }) {
     this.organizationEvent$.next({
       type: event.type,
       organizationId: event.organizationId,
       userId: '',
       data: event.data,
+      targetUserIds: event.targetUserIds,
+      allowedRoles: event.allowedRoles,
+      allowedPermissions: event.allowedPermissions,
     });
   }
 
   constructor(
     @InjectRepository(Notification)
-    private readonly notificationRepository: Repository<Notification>,
+    notificationRepository: Repository<Notification>,
     @InjectRepository(User)
-    private readonly userRepository: Repository<User>,
+    userRepository: Repository<User>,
     @Optional()
     private readonly redisService?: RedisService,
-  ) {}
+    @Optional()
+    private readonly authSessionStore?: AuthSessionStore,
+  ) {
+    this.notificationRepository = createTenantScopedRepository(
+      notificationRepository,
+    );
+    this.userRepository = createTenantScopedRepository(userRepository);
+  }
 
   /**
    * Gửi thông báo tới một người dùng trong tổ chức (Phương thức nghiệp vụ cốt lõi)
@@ -81,18 +210,36 @@ export class NotificationsService {
       );
     }
 
+    const safeLinkUrl =
+      typeof payload.linkUrl === 'string' &&
+      SAFE_INTERNAL_PATH_REGEX.test(payload.linkUrl.trim())
+        ? payload.linkUrl.trim()
+        : undefined;
+
     const notification = this.notificationRepository.create({
       organizationId: payload.organizationId,
       userId: payload.userId,
-      title: payload.title.trim(),
+      title: truncateNotificationText(
+        payload.title,
+        MAX_NOTIFICATION_TITLE_LENGTH,
+      ),
       content: payload.content.trim(),
-      type: payload.type || 'SYSTEM',
-      linkUrl: payload.linkUrl,
+      type: truncateNotificationText(
+        payload.type?.trim() || 'SYSTEM',
+        MAX_NOTIFICATION_TYPE_LENGTH,
+      ),
+      linkUrl: safeLinkUrl,
       metadata: payload.metadata,
       isRead: false,
     });
 
     const saved = await this.notificationRepository.save(notification);
+
+    // Xóa cache TRƯỚC khi phát notification.created để mọi HTTP refetch đều đọc số mới nhất
+    const unread = await this.refreshUnreadCount(
+      saved.organizationId,
+      saved.userId,
+    );
 
     // Phát sự kiện thông báo mới qua SSE
     this.notificationEvent$.next({
@@ -102,18 +249,7 @@ export class NotificationsService {
       data: saved,
     });
 
-    // Xóa cache cũ để đảm bảo tính toán số đếm mới chính xác
-    if (this.redisService) {
-      const cacheKey = `notifications:unread:${saved.organizationId}:${saved.userId}`;
-      await this.redisService.del(cacheKey);
-    }
-
     // Cập nhật số lượng chưa đọc realtime
-    const unread = await this.getUnreadCount({
-      id: saved.userId,
-      organizationId: saved.organizationId,
-    } as CurrentUserPayload);
-
     this.notificationEvent$.next({
       type: 'notification.unread_count',
       organizationId: saved.organizationId,
@@ -122,6 +258,18 @@ export class NotificationsService {
     });
 
     return saved;
+  }
+
+  /**
+   * Gửi thông báo an toàn tới nhiều người nhận: tự khử trùng, loại trừ actor,
+   * cô lập lỗi theo từng người nhận để user đã xóa mềm không làm rớt thông báo khác.
+   */
+  async notifyMany(payload: SendManyNotificationsPayload): Promise<void> {
+    await deliverNotificationsToRecipients(
+      (single) => this.notify(single),
+      payload,
+      this.logger,
+    );
   }
 
   /**
@@ -253,10 +401,10 @@ export class NotificationsService {
       notification.readAt = new Date();
       await this.notificationRepository.save(notification);
 
-      if (this.redisService) {
-        const cacheKey = `notifications:unread:${user.organizationId}:${user.id}`;
-        await this.redisService.del(cacheKey);
-      }
+      const unread = await this.refreshUnreadCount(
+        user.organizationId,
+        user.id,
+      );
 
       // Phát sự kiện đã đọc
       this.notificationEvent$.next({
@@ -267,7 +415,6 @@ export class NotificationsService {
       });
 
       // Phát số lượng chưa đọc mới
-      const unread = await this.getUnreadCount(user);
       this.notificationEvent$.next({
         type: 'notification.unread_count',
         organizationId: user.organizationId,
@@ -279,56 +426,69 @@ export class NotificationsService {
     return notification;
   }
 
+  onModuleDestroy(): void {
+    this.notificationEvent$.complete();
+    this.organizationEvent$.complete();
+  }
+
   /**
    * Đánh dấu tất cả thông báo của người dùng là đã đọc
    */
   async markAllAsRead(
     user: CurrentUserPayload,
   ): Promise<{ updatedCount: number }> {
-    const result = await this.notificationRepository
-      .createQueryBuilder()
-      .update(Notification)
-      .set({ isRead: true, readAt: new Date() })
-      .where(
-        'organizationId = :organizationId AND userId = :userId AND isRead = false',
-        {
-          organizationId: user.organizationId,
-          userId: user.id,
-        },
-      )
-      .execute();
+    const result = await this.notificationRepository.update(
+      {
+        organizationId: user.organizationId,
+        userId: user.id,
+        isRead: false,
+        deletedAt: IsNull(),
+      },
+      { isRead: true, readAt: new Date() },
+    );
 
     const updatedCount = result.affected || 0;
 
-    if (this.redisService) {
-      const cacheKey = `notifications:unread:${user.organizationId}:${user.id}`;
-      await this.redisService.set(cacheKey, 0, 300);
-    }
+    const unread = await this.refreshUnreadCount(user.organizationId, user.id);
 
-    // Phát sự kiện unread_count = 0
+    // Đồng bộ danh sách thông báo trên các tab đang mở
+    this.notificationEvent$.next({
+      type: 'notification.read',
+      organizationId: user.organizationId,
+      userId: user.id,
+      data: { all: true },
+    });
+
+    // Phát số lượng chưa đọc thực tế (tránh lệch nếu có notify() song song)
     this.notificationEvent$.next({
       type: 'notification.unread_count',
       organizationId: user.organizationId,
       userId: user.id,
-      data: { unreadCount: 0 },
+      data: unread,
     });
 
     return { updatedCount };
   }
 
   /**
-   * Xóa một thông báo
+   * Xóa mềm một thông báo (chỉ dành cho quản trị hệ thống)
    */
   async remove(id: string, user: CurrentUserPayload): Promise<void> {
     const notification = await this.findOne(id, user);
-    await this.notificationRepository.remove(notification);
+    await this.notificationRepository.softRemove(notification);
 
-    if (!notification.isRead) {
-      if (this.redisService) {
-        const cacheKey = `notifications:unread:${user.organizationId}:${user.id}`;
-        await this.redisService.del(cacheKey);
-      }
-      const unread = await this.getUnreadCount(user);
+    const unread = !notification.isRead
+      ? await this.refreshUnreadCount(user.organizationId, user.id)
+      : null;
+
+    this.notificationEvent$.next({
+      type: 'notification.read',
+      organizationId: user.organizationId,
+      userId: user.id,
+      data: { id: notification.id, removed: true },
+    });
+
+    if (unread) {
       this.notificationEvent$.next({
         type: 'notification.unread_count',
         organizationId: user.organizationId,
@@ -338,27 +498,150 @@ export class NotificationsService {
     }
   }
 
-  /**
-   * Đăng ký luồng SSE thời gian thực cho một người dùng cụ thể
-   */
-  getNotificationsStream(user: CurrentUserPayload): Observable<MessageEvent> {
-    const userEvents$ = this.notificationEvent$.pipe(
-      filter(
-        (evt) =>
-          evt.organizationId === user.organizationId && evt.userId === user.id,
-      ),
-    );
-    const organizationEvents$ = this.organizationEvent$.pipe(
-      filter((evt) => evt.organizationId === user.organizationId),
-    );
+  private async refreshUnreadCount(
+    organizationId: string,
+    userId: string,
+  ): Promise<{ unreadCount: number }> {
+    if (this.redisService) {
+      const cacheKey = `notifications:unread:${organizationId}:${userId}`;
+      await this.redisService.del(cacheKey);
+    }
+    return this.getUnreadCount({
+      id: userId,
+      organizationId,
+    } as CurrentUserPayload);
+  }
 
-    return merge(userEvents$, organizationEvents$).pipe(
-      map((evt) => ({
-        data: {
-          type: evt.type,
-          payload: evt.data,
-        },
-      })),
-    );
+  /**
+   * Đăng ký luồng SSE thời gian thực cho một người dùng cụ thể,
+   * kèm heartbeat giữ kết nối qua proxy và kiểm tra thu hồi phiên định kỳ.
+   */
+  getNotificationsStream(
+    user: CurrentUserPayload,
+    options?: { heartbeatIntervalMs?: number },
+  ): Observable<MessageEvent> {
+    const heartbeatIntervalMs =
+      options?.heartbeatIntervalMs ?? DEFAULT_SSE_HEARTBEAT_MS;
+
+    return defer(() => {
+      const sessionRevoked$ = new Subject<void>();
+
+      const userEvents$ = this.notificationEvent$.pipe(
+        filter(
+          (evt) =>
+            evt.organizationId === user.organizationId &&
+            evt.userId === user.id,
+        ),
+        map((evt) => ({
+          data: {
+            type: evt.type,
+            payload: evt.data,
+          },
+        })),
+      );
+
+      const organizationEvents$ = this.organizationEvent$.pipe(
+        filter((evt) => this.canReceiveOrganizationEvent(evt, user)),
+        map((evt) => ({
+          data: {
+            type: evt.type,
+            payload: evt.data,
+          },
+        })),
+      );
+
+      const heartbeat$ = interval(heartbeatIntervalMs).pipe(
+        exhaustMap(async () => {
+          const stillValid = await this.isStreamSessionValid(user);
+          if (!stillValid) {
+            sessionRevoked$.next();
+            sessionRevoked$.complete();
+            return null;
+          }
+          return {
+            data: {
+              type: 'heartbeat',
+              payload: { ts: Date.now() },
+            },
+          } as MessageEvent;
+        }),
+        filter((evt): evt is MessageEvent => evt !== null),
+      );
+
+      return merge(userEvents$, organizationEvents$, heartbeat$).pipe(
+        takeUntil(sessionRevoked$),
+        finalize(() => {
+          if (!sessionRevoked$.closed) {
+            sessionRevoked$.complete();
+          }
+        }),
+      );
+    });
+  }
+
+  private canReceiveOrganizationEvent(
+    evt: NotificationEvent,
+    user: CurrentUserPayload,
+  ): boolean {
+    if (evt.organizationId !== user.organizationId) {
+      return false;
+    }
+
+    const hasScopeRestriction =
+      evt.targetUserIds !== undefined ||
+      evt.allowedRoles !== undefined ||
+      evt.allowedPermissions !== undefined;
+    if (!hasScopeRestriction) {
+      return true;
+    }
+
+    if (evt.targetUserIds?.includes(user.id)) {
+      return true;
+    }
+    if (
+      evt.allowedRoles &&
+      user.roles?.some((role) => evt.allowedRoles!.includes(role))
+    ) {
+      return true;
+    }
+    if (
+      evt.allowedPermissions &&
+      user.permissions?.some(
+        (perm) => perm === '*' || evt.allowedPermissions!.includes(perm),
+      )
+    ) {
+      return true;
+    }
+
+    return false;
+  }
+
+  private async isStreamSessionValid(
+    user: CurrentUserPayload,
+  ): Promise<boolean> {
+    if (!this.authSessionStore || user.authVersion === undefined) {
+      return true;
+    }
+
+    try {
+      const meta = await this.authSessionStore.getAuthMeta(user.id);
+      if (!meta) {
+        return false;
+      }
+      if (
+        meta.status !== UserStatus.ACTIVE ||
+        meta.authVersion !== user.authVersion ||
+        meta.organizationId !== user.organizationId ||
+        meta.mustChangePassword
+      ) {
+        return false;
+      }
+      return true;
+    } catch (error) {
+      this.logger.warn(
+        `Bỏ qua kiểm tra phiên SSE do lỗi tạm thời (user=${user.id}): ${(error as Error)?.message || error}`,
+      );
+      return true;
+    }
   }
 }

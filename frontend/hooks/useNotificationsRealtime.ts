@@ -1,12 +1,14 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { App as AntApp } from 'antd';
 import { API_BASE_URL } from '@/lib/api-client';
 import { queryKeys } from '@/lib/query-keys';
+import { notificationSound } from '@/lib/notification-sound';
+import { safeRedirectPath } from '@/lib/session-manager';
 import { notificationsService } from '@/services/notifications.service';
 import { useAuthStore } from '@/lib/stores/auth-store';
-import { useUIStore } from '@/lib/stores/ui-store';
+import { bindUIStoreCrossTabSync, useUIStore } from '@/lib/stores/ui-store';
 import { NotificationItem, NotificationQuery } from '@/types/notification';
 import { useSseLifecycle } from '@/hooks/useSseLifecycle';
 
@@ -18,13 +20,23 @@ export function useNotificationsRealtime(options?: { enabled?: boolean }) {
   const { notification } = AntApp.useApp();
   const queryClient = useQueryClient();
   const router = useRouter();
-  const setNotificationsStatus = useUIStore((state) => state.setNotificationsStatus);
+  const setConnectionStatus = useUIStore((state) => state.setConnectionStatus);
+  const setReconnectAttempt = useUIStore((state) => state.setReconnectAttempt);
   const reconnectTrigger = useUIStore((state) => state.reconnectTrigger);
-  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const userId = useAuthStore((state) => state.user?.id);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const disarmSound = notificationSound.armUnlockOnFirstGesture();
+    const unbindCrossTabSync = bindUIStoreCrossTabSync();
+    return () => {
+      disarmSound();
+      unbindCrossTabSync();
+    };
+  }, [enabled]);
 
   const handleOpen = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all });
-    queryClient.invalidateQueries({ queryKey: queryKeys.notifications.unreadCount() });
   }, [queryClient]);
 
   const handleMessage = useCallback(
@@ -38,9 +50,6 @@ export function useNotificationsRealtime(options?: { enabled?: boolean }) {
           queryClient.invalidateQueries({
             queryKey: queryKeys.notifications.lists(),
           });
-          queryClient.invalidateQueries({
-            queryKey: queryKeys.notifications.unreadCount(),
-          });
 
           if (newNotif.type === 'TASK') {
             queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
@@ -53,25 +62,58 @@ export function useNotificationsRealtime(options?: { enabled?: boolean }) {
               });
             }
           }
+          if (newNotif.type === 'PAYMENT') {
+            queryClient.invalidateQueries({
+              queryKey: queryKeys.dashboards.all,
+            });
+          }
 
           const dossierId = newNotif.metadata?.dossierId;
           if (dossierId) {
             queryClient.invalidateQueries({
               queryKey: queryKeys.dossiers.changeRequests(dossierId),
             });
+            if (newNotif.type === 'PAYMENT') {
+              queryClient.invalidateQueries({
+                queryKey: queryKeys.payments.financeSummary(dossierId),
+              });
+              queryClient.invalidateQueries({
+                queryKey: queryKeys.payments.dossierPayments(dossierId),
+              });
+            }
           }
 
+          let toastMarkedRead = Boolean(newNotif.isRead);
           notification.info({
             title: newNotif.title,
             description: newNotif.content,
             placement: 'topRight',
             duration: 5,
             onClick: () => {
-              if (newNotif.linkUrl) {
-                router.push(newNotif.linkUrl);
+              if (!toastMarkedRead && newNotif.id) {
+                toastMarkedRead = true;
+                void notificationsService
+                  .markAsRead(newNotif.id)
+                  .then(() => {
+                    queryClient.invalidateQueries({
+                      queryKey: queryKeys.notifications.all,
+                    });
+                  })
+                  .catch(() => {
+                    toastMarkedRead = false;
+                  });
+              }
+              const targetUrl = safeRedirectPath(newNotif.linkUrl, '');
+              if (targetUrl) {
+                router.push(targetUrl);
               }
             },
           });
+
+          void notificationSound.playForNotification(
+            { id: newNotif.id, createdAt: newNotif.createdAt },
+            { enabled: () => useUIStore.getState().notificationSoundEnabled },
+          );
         } else if (type === 'notification.read') {
           queryClient.invalidateQueries({
             queryKey: queryKeys.notifications.lists(),
@@ -83,9 +125,6 @@ export function useNotificationsRealtime(options?: { enabled?: boolean }) {
           const { unreadCount } = payload as { unreadCount: number };
           queryClient.setQueryData(queryKeys.notifications.unreadCount(), {
             unreadCount,
-          });
-          queryClient.invalidateQueries({
-            queryKey: queryKeys.notifications.unreadCount(),
           });
         } else if (type === 'payment.updated') {
           const { dossierId } = payload as { dossierId?: string };
@@ -110,15 +149,17 @@ export function useNotificationsRealtime(options?: { enabled?: boolean }) {
   }, [queryClient]);
 
   const handleCleanup = useCallback(() => {
-    setNotificationsStatus('connected');
-  }, [setNotificationsStatus]);
+    setConnectionStatus('connected');
+    setReconnectAttempt(0);
+  }, [setConnectionStatus, setReconnectAttempt]);
 
   useSseLifecycle({
     url: `${API_BASE_URL}/notifications/stream`,
     enabled,
     reconnectTrigger,
-    authKey: isAuthenticated,
-    onStatusChange: setNotificationsStatus,
+    authKey: userId,
+    onStatusChange: setConnectionStatus,
+    onAttemptChange: setReconnectAttempt,
     onOpen: handleOpen,
     onMessage: handleMessage,
     onVisibleWhileConnected: handleVisibleWhileConnected,
