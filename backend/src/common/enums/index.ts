@@ -97,24 +97,6 @@ export enum PaymentMethod {
   OTHER = 'OTHER',
 }
 
-export enum ConversationType {
-  DIRECT = 'DIRECT',
-  GROUP = 'GROUP',
-  DOSSIER = 'DOSSIER',
-}
-
-export enum ParticipantRole {
-  ADMIN = 'ADMIN',
-  MEMBER = 'MEMBER',
-}
-
-export enum MessageType {
-  TEXT = 'TEXT',
-  FILE = 'FILE',
-  IMAGE = 'IMAGE',
-  SYSTEM = 'SYSTEM',
-}
-
 export enum ImportSessionStatus {
   UPLOADED = 'UPLOADED',
   PROCESSING = 'PROCESSING',

@@ -1,4 +1,4 @@
-export type UploadPolicy = 'chat' | 'document' | 'import' | 'attachment';
+export type UploadPolicy = 'document' | 'import' | 'attachment';
 
 export interface UploadPolicyConfigEntry {
   readonly maxFileSizeBytes: number;
@@ -8,7 +8,7 @@ export interface UploadPolicyConfigEntry {
 
 export const IMPORT_EXTENSIONS = ['.xlsx', '.xls', '.csv'] as const;
 
-export const CHAT_AND_DOCUMENT_EXTENSIONS = [
+export const DOCUMENT_AND_ATTACHMENT_EXTENSIONS = [
   '.png',
   '.jpg',
   '.jpeg',
@@ -24,29 +24,26 @@ export const CHAT_AND_DOCUMENT_EXTENSIONS = [
   '.pptx',
 ] as const;
 
-export const UPLOAD_POLICY_CONFIG: Record<UploadPolicy, UploadPolicyConfigEntry> =
-  {
-    import: {
-      maxFileSizeBytes: 10 * 1024 * 1024, // 10 MB
-      maxFileSizeLabel: '10 MB',
-      allowedExtensions: IMPORT_EXTENSIONS,
-    },
-    chat: {
-      maxFileSizeBytes: 15 * 1024 * 1024, // 15 MB
-      maxFileSizeLabel: '15 MB',
-      allowedExtensions: CHAT_AND_DOCUMENT_EXTENSIONS,
-    },
-    document: {
-      maxFileSizeBytes: 50 * 1024 * 1024, // 50 MB
-      maxFileSizeLabel: '50 MB',
-      allowedExtensions: CHAT_AND_DOCUMENT_EXTENSIONS,
-    },
-    attachment: {
-      maxFileSizeBytes: 10 * 1024 * 1024, // 10 MB
-      maxFileSizeLabel: '10 MB',
-      allowedExtensions: CHAT_AND_DOCUMENT_EXTENSIONS,
-    },
-  };
+export const UPLOAD_POLICY_CONFIG: Record<
+  UploadPolicy,
+  UploadPolicyConfigEntry
+> = {
+  import: {
+    maxFileSizeBytes: 10 * 1024 * 1024, // 10 MB
+    maxFileSizeLabel: '10 MB',
+    allowedExtensions: IMPORT_EXTENSIONS,
+  },
+  document: {
+    maxFileSizeBytes: 50 * 1024 * 1024, // 50 MB
+    maxFileSizeLabel: '50 MB',
+    allowedExtensions: DOCUMENT_AND_ATTACHMENT_EXTENSIONS,
+  },
+  attachment: {
+    maxFileSizeBytes: 10 * 1024 * 1024, // 10 MB
+    maxFileSizeLabel: '10 MB',
+    allowedExtensions: DOCUMENT_AND_ATTACHMENT_EXTENSIONS,
+  },
+};
 
 export const ATTACHMENT_UPLOAD_LIMITS = {
   maxFiles: 5,

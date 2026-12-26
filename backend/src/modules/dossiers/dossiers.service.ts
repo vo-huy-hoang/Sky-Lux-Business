@@ -7,7 +7,10 @@ import {
   Optional,
   Logger,
 } from '@nestjs/common';
-import { NotificationsService } from '../notifications/notifications.service';
+import {
+  dispatchNotifications,
+  NotificationsService,
+} from '../notifications/notifications.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   DataSource,
@@ -890,6 +893,62 @@ export class DossiersService {
           operatorUserId: updatedDossier.operatorUserId ?? null,
         },
       });
+
+      if (this.notificationsService) {
+        const assignedSales =
+          updatedDossier.salesUserId &&
+          updatedDossier.salesUserId !== previousSalesUserId &&
+          updatedDossier.salesUserId !== user.id
+            ? updatedDossier.salesUserId
+            : null;
+        const assignedOperator =
+          updatedDossier.operatorUserId &&
+          updatedDossier.operatorUserId !== previousOperatorUserId &&
+          updatedDossier.operatorUserId !== user.id
+            ? updatedDossier.operatorUserId
+            : null;
+        const dossierName = updatedDossier.name || updatedDossier.code;
+        const assignerName = user.fullName || 'Quản trị viên';
+
+        const assignments = new Map<string, ('SALES' | 'OPERATOR')[]>();
+        if (assignedSales) {
+          assignments.set(assignedSales, ['SALES']);
+        }
+        if (assignedOperator) {
+          assignments.set(assignedOperator, [
+            ...(assignments.get(assignedOperator) || []),
+            'OPERATOR',
+          ]);
+        }
+
+        for (const [recipientId, assignedRoles] of assignments.entries()) {
+          const roleLabel =
+            assignedRoles.length === 2
+              ? 'Sales & Điều hành'
+              : assignedRoles[0] === 'SALES'
+                ? 'Sales'
+                : 'Điều hành';
+          try {
+            await this.notificationsService.notify({
+              organizationId: user.organizationId,
+              userId: recipientId,
+              title: `Bạn được phân công phụ trách hồ sơ ${updatedDossier.code}`,
+              content: `${assignerName} đã giao bạn vai trò ${roleLabel} cho hồ sơ "${dossierName}".`,
+              type: 'DOSSIER',
+              linkUrl: `/dossiers/${updatedDossier.id}`,
+              metadata: {
+                dossierId: updatedDossier.id,
+                action: 'ASSIGNED',
+                assignedRoles,
+              },
+            });
+          } catch (error) {
+            this.logger.warn(
+              `Không thể gửi thông báo bàn giao hồ sơ ${updatedDossier.id} tới ${recipientId}: ${(error as Error)?.message || error}`,
+            );
+          }
+        }
+      }
     }
     return updatedDossier;
   }
@@ -1447,35 +1506,42 @@ export class DossiersService {
           });
           if (parentComment && parentComment.userId !== user.id) {
             notifiedUserIds.add(parentComment.userId);
-            await this.notificationsService.notify({
-              organizationId: user.organizationId,
-              userId: parentComment.userId,
-              title: `Phản hồi mới trong hồ sơ ${dossier.code}`,
-              content: `${user.fullName || 'Đồng nghiệp'} đã phản hồi: "${snippet}"`,
-              type: 'DOSSIER',
-              linkUrl,
-              metadata: { dossierId, commentId: savedComment.id },
-            });
+            await dispatchNotifications(
+              this.notificationsService,
+              {
+                organizationId: user.organizationId,
+                userIds: [parentComment.userId],
+                excludeUserId: user.id,
+                title: `Phản hồi mới trong hồ sơ ${dossier.code}`,
+                content: `${user.fullName || 'Đồng nghiệp'} đã phản hồi: "${snippet}"`,
+                type: 'DOSSIER',
+                linkUrl,
+                metadata: { dossierId, commentId: savedComment.id },
+                contextLabel: `phản hồi bình luận hồ sơ ${dossierId}`,
+              },
+              this.logger,
+            );
           }
         }
 
-        const stakeholders = [
-          dossier.salesUserId,
-          dossier.operatorUserId,
-        ].filter((id): id is string =>
-          Boolean(id && id !== user.id && !notifiedUserIds.has(id)),
+        const stakeholders = [dossier.salesUserId, dossier.operatorUserId].filter(
+          (id): id is string => Boolean(id && !notifiedUserIds.has(id)),
         );
-        for (const targetId of stakeholders) {
-          await this.notificationsService.notify({
+        await dispatchNotifications(
+          this.notificationsService,
+          {
             organizationId: user.organizationId,
-            userId: targetId,
+            userIds: stakeholders,
+            excludeUserId: user.id,
             title: `Bình luận mới trong hồ sơ ${dossier.code}`,
             content: `${user.fullName || 'Đồng nghiệp'}: "${snippet}"`,
             type: 'DOSSIER',
             linkUrl,
             metadata: { dossierId, commentId: savedComment.id },
-          });
-        }
+            contextLabel: `bình luận hồ sơ ${dossierId}`,
+          },
+          this.logger,
+        );
       } catch (err) {
         this.logger.error(
           `Lỗi gửi thông báo bình luận hồ sơ ${dossierId}: ${err?.message}`,

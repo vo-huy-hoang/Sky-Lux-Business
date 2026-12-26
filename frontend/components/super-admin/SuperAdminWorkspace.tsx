@@ -5,7 +5,6 @@ import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   BellOutlined,
-  CustomerServiceOutlined,
   DownOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
@@ -20,6 +19,7 @@ import { teardownSession } from '@/lib/session-manager';
 import { getAccessibleRoutes, type UserContext } from '@/lib/routes.config';
 import { isRouteVisibleInNavigation } from '@/lib/authorization-policy';
 import { BrandLogo } from '@/components/ui';
+import { NotificationSoundToggle } from '@/components/layout/NotificationSoundToggle';
 import { themeTokens } from '@/lib/theme/tokens.config';
 import styles from './super-admin.module.css';
 
@@ -46,7 +46,6 @@ export function SuperAdminWorkspace({ children, routeMeta, userCtx }: SuperAdmin
       getAccessibleRoutes(userCtx)
         .filter(
           (route) =>
-            route.path !== '/messages' &&
             route.path !== '/profile' &&
             isRouteVisibleInNavigation(route, userCtx),
         )
@@ -106,10 +105,6 @@ export function SuperAdminWorkspace({ children, routeMeta, userCtx }: SuperAdmin
         </nav>
 
         <div className={styles.sidebarBottom}>
-          <button type="button" className={styles.navItem} onClick={() => router.push('/messages')} title={collapsed ? 'Hỗ trợ' : undefined}>
-            <span className={styles.navIcon}><CustomerServiceOutlined /></span>
-            {!collapsed && <span>Hỗ trợ</span>}
-          </button>
           <button type="button" className={styles.navItem} onClick={() => setSidebarCollapsed(!collapsed)}>
             <span className={styles.navIcon}>{collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}</span>
             {!collapsed && <span>Thu gọn</span>}
@@ -139,9 +134,12 @@ export function SuperAdminWorkspace({ children, routeMeta, userCtx }: SuperAdmin
             </div>
           )}
           <Space size={16} className={styles.headerActions}>
-            <Badge count={unreadCount} size="small" color={themeTokens.brand.gold.chart}>
-              <button className={styles.iconButton} aria-label="Thông báo" onClick={() => setNotificationsDrawerOpen(true)}><BellOutlined /></button>
-            </Badge>
+            <div className="inline-flex items-center gap-1">
+              <Badge count={unreadCount} size="small" color={themeTokens.brand.gold.chart}>
+                <button className={styles.iconButton} aria-label="Thông báo" onClick={() => setNotificationsDrawerOpen(true)}><BellOutlined /></button>
+              </Badge>
+              <NotificationSoundToggle />
+            </div>
             <Dropdown menu={{ items: accountMenu }} trigger={['click']} placement="bottomRight">
               <button className={styles.headerAccount}>
                 <Avatar size={36} src={user?.avatarUrl} className={styles.headerAvatar}>{user?.fullName?.charAt(0) || 'S'}</Avatar>

@@ -20,7 +20,6 @@ describe('routes.config - Permission-Driven Dynamic Navigation', () => {
         'estimate.update',
         'supplier.manage',
         'task.manage',
-        'chat.access',
         'master_data.view',
         'import.manage',
         'document.view',
@@ -57,7 +56,6 @@ describe('routes.config - Permission-Driven Dynamic Navigation', () => {
         'estimate.view',
         'customer.manage',
         'task.manage',
-        'chat.access',
         'master_data.view',
         'kpi.manage',
         'import.manage',
@@ -265,7 +263,7 @@ describe('routes.config - Permission-Driven Dynamic Navigation', () => {
     );
     const paths = routes.map((r) => r.path);
 
-    // Includes the trash route right below /profile; MainSidebar filters /messages from this list.
+    // Includes the trash route right below /profile.
     expect(paths).toEqual([
       '/dashboard',
       '/approvals',
@@ -274,7 +272,6 @@ describe('routes.config - Permission-Driven Dynamic Navigation', () => {
       '/reports',
       '/customers',
       '/imports',
-      '/messages',
       '/users',
       '/settings',
       '/audit-logs',

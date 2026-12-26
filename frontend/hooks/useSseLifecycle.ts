@@ -111,6 +111,7 @@ export function useSseLifecycle({
       eventSourceRef.current = eventSource;
 
       eventSource.onopen = () => {
+        if (eventSourceRef.current !== eventSource) return;
         attemptRef.current = 0;
         callbacksRef.current.onAttemptChange?.(0);
         callbacksRef.current.onStatusChange('connected');
@@ -118,10 +119,12 @@ export function useSseLifecycle({
       };
 
       eventSource.onmessage = (event) => {
+        if (eventSourceRef.current !== eventSource) return;
         callbacksRef.current.onMessage(event);
       };
 
       eventSource.onerror = () => {
+        if (eventSourceRef.current !== eventSource) return;
         eventSource.close();
         eventSourceRef.current = null;
 
@@ -170,11 +173,13 @@ export function useSseLifecycle({
     connectRef.current();
   }, [clearRetryTimer, enabled, reconnectTrigger]);
 
-  // Main SSE connection + online/offline/visibility lifecycle
+  // Main SSE connection + online/offline/visibility/teardown lifecycle
   useEffect(() => {
     void authKey;
     if (!enabled || typeof window === 'undefined') return;
 
+    attemptRef.current = 0;
+    callbacksRef.current.onAttemptChange?.(0);
     connect();
 
     const triggerImmediateReconnect = () => {
@@ -195,9 +200,19 @@ export function useSseLifecycle({
       clearRetryTimer();
     };
 
+    const handleSessionTeardown = () => {
+      clearRetryTimer();
+      closeEventSource();
+      attemptRef.current = 0;
+      callbacksRef.current.onAttemptChange?.(0);
+    };
+
     const handleVisibilityChange = () => {
       if (typeof document === 'undefined') return;
       if (document.visibilityState === 'visible') {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          return;
+        }
         if (!eventSourceRef.current) {
           triggerImmediateReconnect();
         } else {
@@ -210,11 +225,16 @@ export function useSseLifecycle({
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    window.addEventListener('skylux:session-teardown', handleSessionTeardown);
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener(
+        'skylux:session-teardown',
+        handleSessionTeardown,
+      );
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       clearRetryTimer();
       closeEventSource();

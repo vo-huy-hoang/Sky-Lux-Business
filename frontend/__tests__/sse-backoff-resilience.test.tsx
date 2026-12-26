@@ -84,8 +84,6 @@ describe('Phase 4: SSE Resilience & Exponential Backoff with Jitter', () => {
       act(() => {
         useUIStore.setState({
           connectionStatus: 'connected',
-          notificationsStatus: 'connected',
-          chatStatus: 'idle',
           reconnectAttempt: 0,
         });
       });

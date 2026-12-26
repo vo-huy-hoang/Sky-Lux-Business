@@ -29,6 +29,7 @@ import { CreateCommentDto } from './dto/create-comment.dto';
 import { QueryCommentDto } from './dto/query-comment.dto';
 import { DossierStatus, PaymentStatus } from '../../common/enums';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { AuditAction } from '../audit-logs/audit-event.constants';
 import { AuditLog } from '../audit-logs/entities/audit-log.entity';
 import { DossierAccessPolicyService } from './dossier-access-policy.service';
@@ -141,6 +142,10 @@ describe('DossiersService', () => {
     record: jest.fn().mockResolvedValue(undefined),
   };
 
+  const mockNotificationsService = {
+    notify: jest.fn().mockResolvedValue(undefined),
+  };
+
   beforeEach(async () => {
     mockCustomerRepository.findOne.mockResolvedValue({
       id: 'cust-uuid',
@@ -193,6 +198,10 @@ describe('DossiersService', () => {
         {
           provide: AuditLogsService,
           useValue: mockAuditLogsService,
+        },
+        {
+          provide: NotificationsService,
+          useValue: mockNotificationsService,
         },
         {
           provide: DataSource,
@@ -709,6 +718,48 @@ describe('DossiersService', () => {
       expect(result.businessLineName).toEqual('SỰ KIỆN');
       expect(result.marketTypeName).toEqual('INBOUND');
       expect(result.status).toEqual(DossierStatus.DRAFT);
+    });
+
+    it('notifies newly assigned Sales/Operator and deduplicates when same user receives both roles', async () => {
+      const ceoUser = {
+        ...mockUserPayload,
+        id: 'ceo-uuid',
+        fullName: 'CEO Admin',
+        roles: ['CEO_ADMIN'],
+        permissions: ['*'],
+      };
+      const existingDossier = {
+        ...mockDossier,
+        salesUserId: 'old-sales',
+        operatorUserId: 'old-operator',
+      } as unknown as Dossier;
+
+      repository.findOne.mockResolvedValueOnce(existingDossier);
+      mockQueryBuilder.getOne.mockResolvedValueOnce({ ...existingDossier });
+      mockUserRepository.find.mockResolvedValueOnce([{ id: 'dual-assignee' }]);
+      repository.save.mockImplementation((entity) =>
+        Promise.resolve(entity as any),
+      );
+
+      await service.update(ceoUser, 'dossier-uuid', {
+        salesUserId: 'dual-assignee',
+        operatorUserId: 'dual-assignee',
+      });
+
+      expect(mockNotificationsService.notify).toHaveBeenCalledTimes(1);
+      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          organizationId: 'org-uuid',
+          userId: 'dual-assignee',
+          type: 'DOSSIER',
+          linkUrl: '/dossiers/dossier-uuid',
+          content: expect.stringContaining('Sales & Điều hành'),
+          metadata: expect.objectContaining({
+            action: 'ASSIGNED',
+            assignedRoles: ['SALES', 'OPERATOR'],
+          }),
+        }),
+      );
     });
 
     it('throws 409 ConflictException when update submits a stale version', async () => {

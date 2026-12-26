@@ -142,20 +142,7 @@ export const queryKeys = {
       [...queryKeys.reports.all, 'revenue', period || 'month', params || {}] as const,
   },
 
-  // 11. REALTIME CHAT & MESSAGES
-  chat: {
-    all: ['chat'] as const,
-    conversations: () => [...queryKeys.chat.all, 'conversations'] as const,
-    conversation: (id?: string) => [...queryKeys.chat.all, 'conversation', id || ''] as const,
-    messages: (conversationId?: string) => [...queryKeys.chat.all, 'messages', conversationId || ''] as const,
-    unreadCount: () => [...queryKeys.chat.all, 'unread-count'] as const,
-    participants: (conversationId?: string) =>
-      [...queryKeys.chat.all, 'participants', conversationId || ''] as const,
-    dossierConversation: (dossierId?: string) =>
-      [...queryKeys.chat.all, 'dossier', dossierId || ''] as const,
-  },
-
-  // 12. DOCUMENTS & ATTACHMENTS
+  // 11. DOCUMENTS & ATTACHMENTS
   documents: {
     all: ['documents'] as const,
     lists: () => [...queryKeys.documents.all, 'list'] as const,

@@ -55,7 +55,6 @@
   --color-task-column-bg: #fbfcfb;
   --color-task-card-border: #e8ecea;
   --color-task-card-hover-border: #b7d3c7;
-  --color-message-thread-bg: #fdfefd;
   --table-direct-cost-total: #d9eaf7;
   --table-direct-cost-category: #eaf3fa;
   --table-indirect-cost-total: #fff2cc;
@@ -108,6 +107,14 @@
   * {
     box-sizing: border-box;
   }
+}
+
+/* Keep unlayered with higher specificity (0,1,2) than @rc-component/portal's
+   injected `html body { width: calc(100% - <scrollbar>px); }` (0,0,2) so
+   opening Ant Design Drawers/Modals does not double-compensate alongside
+   `html { scrollbar-gutter: stable }` and shift the layout horizontally. */
+html:root body {
+  width: 100%;
 }
 
 @layer components {
@@ -808,50 +815,6 @@
     border-bottom-color: var(--color-divider);
   }
 
-  .skylux-message-workspace {
-    display: grid;
-    min-height: calc(100dvh - 116px);
-    overflow: hidden;
-    border: 1px solid var(--color-border);
-    border-radius: 9px;
-    background: var(--color-surface);
-    box-shadow: 0 1px 2px rgb(16 24 20 / 0.04);
-    grid-template-columns: minmax(280px, 340px) minmax(0, 1fr) minmax(280px, 330px);
-  }
-
-  .skylux-message-list,
-  .skylux-message-information {
-    min-width: 0;
-    background: var(--color-surface);
-  }
-
-  .skylux-message-list {
-    border-right: 1px solid var(--color-divider);
-  }
-
-  .skylux-message-thread {
-    display: flex;
-    min-width: 0;
-    min-height: 0;
-    flex-direction: column;
-    background: var(--color-message-thread-bg);
-  }
-
-  .skylux-message-thread-header {
-    display: flex;
-    min-height: 76px;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    border-bottom: 1px solid var(--color-divider);
-    background: var(--color-surface);
-    padding: 14px 20px;
-  }
-
-  .skylux-message-information {
-    border-left: 1px solid var(--color-divider);
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .skylux-task-card {
       transition: none;
@@ -859,39 +822,6 @@
 
     .skylux-task-card:hover {
       transform: none;
-    }
-  }
-
-  @media (max-width: 1439px) {
-    .skylux-message-workspace {
-      grid-template-columns: minmax(280px, 330px) minmax(0, 1fr);
-    }
-
-    .skylux-message-information {
-      display: none;
-    }
-  }
-
-  @media (max-width: 900px) {
-    .skylux-message-workspace {
-      grid-template-columns: minmax(250px, 300px) minmax(0, 1fr);
-    }
-  }
-
-  @media (max-width: 720px) {
-    .skylux-message-workspace {
-      min-height: calc(100dvh - 100px);
-      grid-template-columns: 1fr;
-    }
-
-    .skylux-message-list {
-      min-height: 230px;
-      border-right: 0;
-      border-bottom: 1px solid var(--color-divider);
-    }
-
-    .skylux-message-thread {
-      min-height: 420px;
     }
   }
 
@@ -925,10 +855,6 @@
 
   .op-page {
     padding-bottom: 28px;
-  }
-
-  .op-messages-page .skylux-message-list > div:first-child {
-    padding-top: 18px;
   }
 
   .op-card {

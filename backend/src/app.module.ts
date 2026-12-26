@@ -41,7 +41,6 @@ import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
 import { ImportsModule } from './modules/imports/imports.module';
 import { DashboardsModule } from './modules/dashboards/dashboards.module';
 import { HealthModule } from './modules/health/health.module';
-import { ChatModule } from './modules/chat/chat.module';
 import { AttachmentsModule } from './modules/attachments/attachments.module';
 import { TrashModule } from './modules/trash/trash.module';
 import { RedisModule } from './common/redis/redis.module';
@@ -115,7 +114,6 @@ import { TenantMiddleware } from './common/tenant/tenant.middleware';
     ImportsModule,
     DashboardsModule,
     HealthModule,
-    ChatModule,
     AttachmentsModule,
     TrashModule,
   ],

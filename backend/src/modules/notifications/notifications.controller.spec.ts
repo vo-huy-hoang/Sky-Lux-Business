@@ -208,8 +208,20 @@ describe('NotificationsController', () => {
     expect(mockService.markAsRead).toHaveBeenCalledWith('notif-1', mockUser);
   });
 
-  it('remove should call service.remove', async () => {
-    await controller.remove('notif-1', mockUser);
-    expect(mockService.remove).toHaveBeenCalledWith('notif-1', mockUser);
+  it('remove should deny non-SUPER_ADMIN user with ForbiddenException', () => {
+    expect(() => controller.remove('notif-1', mockUser)).toThrow(
+      ForbiddenException,
+    );
+    expect(mockService.remove).not.toHaveBeenCalled();
+  });
+
+  it('remove should allow authentic SUPER_ADMIN and delegate to service.remove', async () => {
+    const superAdminUser: CurrentUserPayload = {
+      ...mockUser,
+      roles: ['SUPER_ADMIN'],
+      isSystem: true,
+    };
+    await controller.remove('notif-1', superAdminUser);
+    expect(mockService.remove).toHaveBeenCalledWith('notif-1', superAdminUser);
   });
 });

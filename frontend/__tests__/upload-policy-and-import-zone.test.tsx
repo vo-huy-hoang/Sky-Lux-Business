@@ -33,13 +33,11 @@ describe('Ticket 01: Shared Frontend Upload Policy & Import UI Parity', () => {
     expect(UPLOAD_POLICY_CONFIG.import.extensions).toEqual(['.xlsx', '.xls', '.csv']);
     expect(UPLOAD_POLICY_CONFIG.import.accept).toBe('.xlsx,.xls,.csv');
 
-    expect(UPLOAD_POLICY_CONFIG.chat.maxFileSizeBytes).toBe(15 * 1024 * 1024);
-    expect(UPLOAD_POLICY_CONFIG.chat.extensions).toEqual(
-      expect.arrayContaining(['.doc', '.docx', '.pdf', '.xls', '.xlsx', '.csv', '.ppt', '.pptx', '.png']),
-    );
-
     expect(UPLOAD_POLICY_CONFIG.document.maxFileSizeBytes).toBe(50 * 1024 * 1024);
     expect(UPLOAD_POLICY_CONFIG.attachment.maxFileSizeBytes).toBe(10 * 1024 * 1024);
+    expect(UPLOAD_POLICY_CONFIG.attachment.extensions).toEqual(
+      expect.arrayContaining(['.doc', '.docx', '.pdf', '.xls', '.xlsx', '.csv', '.ppt', '.pptx', '.png']),
+    );
 
     expect(ATTACHMENT_UPLOAD_LIMITS.maxFileSizeBytes).toBe(UPLOAD_POLICY_CONFIG.attachment.maxFileSizeBytes);
     expect(ATTACHMENT_ALLOWED_EXTENSIONS).toEqual(UPLOAD_POLICY_CONFIG.attachment.extensions);

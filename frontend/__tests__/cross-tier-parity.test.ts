@@ -163,7 +163,7 @@ describe('Cross-tier parity between backend and frontend modules', () => {
 
   describe('Upload policy cap and extension parity', () => {
     it('matches maxFileSizeBytes, allowed extensions, and attachment cumulative limits', () => {
-      const policyKeys = ['import', 'chat', 'document', 'attachment'] as const;
+      const policyKeys = ['import', 'document', 'attachment'] as const;
 
       for (const key of policyKeys) {
         const fePolicy = frontendUploadPolicies[key];

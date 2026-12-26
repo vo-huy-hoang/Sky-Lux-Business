@@ -14,7 +14,6 @@ import {
   Modal,
   Row,
   Statistic,
-  Switch,
   Tag,
   Typography,
 } from 'antd';
@@ -27,14 +26,10 @@ import {
   LockOutlined,
   PhoneOutlined,
   SafetyCertificateOutlined,
-  SettingOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  authService,
-  UpdateUserSettingsPayload,
-} from '@/services/auth.service';
+import { authService } from '@/services/auth.service';
 import { kpisService } from '@/services/kpis.service';
 import { dashboardsService } from '@/services/dashboards.service';
 import { KpiPeriodType, KpiResultData, KpiValueFormat } from '@/types/kpi';
@@ -51,20 +46,6 @@ import { formatKpiMetricValue } from '@/lib/kpi-display';
 import { projectProfileKpiSummary } from '@/lib/profile-kpi-projection';
 
 const { Text } = Typography;
-
-const defaultNotificationSettings = {
-  taskAssignments: false,
-  dossierUpdates: false,
-  appointmentReminders: false,
-  periodicReports: false,
-};
-
-const notificationSettingDefinitions = [
-  ['taskAssignments', 'Thông báo công việc mới', 'Nhận thông báo khi có công việc mới được giao'],
-  ['dossierUpdates', 'Thông báo hồ sơ cần cập nhật', 'Nhận thông báo khi hồ sơ có cập nhật'],
-  ['appointmentReminders', 'Nhắc lịch hẹn', 'Nhận nhắc nhở trước lịch hẹn'],
-  ['periodicReports', 'Báo cáo định kỳ', 'Nhận báo cáo hiệu suất định kỳ'],
-] as const;
 
 function formatPercent(value: number | undefined): string {
   if (value === undefined || Number.isNaN(Number(value))) return '-';
@@ -93,9 +74,6 @@ export default function ProfilePage() {
   const [passwordForm] = Form.useForm();
   const passwordSectionRef = useRef<HTMLDivElement>(null);
   const [isProfileEditing, setIsProfileEditing] = useState(false);
-  const [notificationOverrides, setNotificationOverrides] = useState<
-    Partial<typeof defaultNotificationSettings>
-  >({});
   const user = useAuthStore((state) => state.user);
   const setUser = useAuthStore((state) => state.setUser);
   const setAuth = useAuthStore((state) => state.setAuth);
@@ -117,15 +95,6 @@ export default function ProfilePage() {
   const profile = useMemo(
     () => (meData && meData.id === user?.id ? normalizeProfile(meData) : user),
     [meData, user],
-  );
-
-  const notificationSettings = useMemo(
-    () => ({
-      ...defaultNotificationSettings,
-      ...(meData?.notificationPreferences || {}),
-      ...notificationOverrides,
-    }),
-    [meData?.notificationPreferences, notificationOverrides],
   );
 
   useEffect(() => {
@@ -198,6 +167,9 @@ export default function ProfilePage() {
           password: values.newPassword,
         });
         setAuth(refreshedSession);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('skylux:token-refreshed'));
+        }
         await queryClient.invalidateQueries();
         return { reauthenticated: true };
       } catch {
@@ -229,20 +201,6 @@ export default function ProfilePage() {
     },
     onError: (error: Error) => {
       message.error(error.message || 'Không thể cập nhật hồ sơ cá nhân');
-    },
-  });
-
-  const updateSettingsMutation = useMutation({
-    mutationFn: authService.updateSettings,
-    onSuccess: (updatedProfile) => {
-      setNotificationOverrides({
-        ...(updatedProfile.notificationPreferences || {}),
-      });
-      queryClient.setQueryData(queryKeys.users.me(updatedProfile.id), updatedProfile);
-      message.success('Đã lưu cài đặt cá nhân');
-    },
-    onError: (error: Error) => {
-      message.error(error.message || 'Không thể lưu cài đặt cá nhân');
     },
   });
 
@@ -471,7 +429,7 @@ export default function ProfilePage() {
       </Row>
 
       <Row gutter={[16, 16]}>
-        <Col xs={24} lg={7}>
+        <Col xs={24} lg={10}>
           <Card
             title="Cài đặt tài khoản"
             className="skylux-card h-full"
@@ -508,7 +466,7 @@ export default function ProfilePage() {
           </Card>
         </Col>
 
-        <Col xs={24} lg={9}>
+        <Col xs={24} lg={14}>
           <Card
             ref={passwordSectionRef}
             title="Thông tin đăng nhập"
@@ -587,42 +545,6 @@ export default function ProfilePage() {
                 Cập nhật mật khẩu
               </Button>
             </Form>
-          </Card>
-        </Col>
-
-        <Col xs={24} lg={8}>
-          <Card
-            title="Cài đặt thông báo"
-            className="skylux-card h-full"
-            styles={{ body: { padding: '8px 22px 20px' } }}
-          >
-            <div className="space-y-1">
-              {notificationSettingDefinitions.map(([key, title, description]) => (
-                <div key={title} className="flex items-center gap-4 py-3">
-                  <span className="skylux-icon-bubble h-10 w-10 bg-[var(--color-primary-soft)] text-base text-[var(--color-primary-600)]">
-                    <SettingOutlined />
-                  </span>
-                  <div className="flex-1">
-                    <div className="text-sm font-semibold text-slate-800">{title}</div>
-                    <div className="mt-1 text-xs text-slate-500">{description}</div>
-                  </div>
-                  <Switch
-                    size="small"
-                    checked={notificationSettings[key]}
-                    loading={updateSettingsMutation.isPending}
-                    onChange={(checked) =>
-                      updateSettingsMutation.mutate({
-                        [key]: checked,
-                      } as UpdateUserSettingsPayload)
-                    }
-                    aria-label={title}
-                  />
-                </div>
-              ))}
-            </div>
-            <Text className="mt-3 block text-xs text-slate-400">
-              Các tùy chọn được lưu riêng theo từng tài khoản.
-            </Text>
           </Card>
         </Col>
       </Row>

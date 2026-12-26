@@ -41,7 +41,7 @@ describe('Phase 28: Accurate Network/Auth Decoupling & Interactive Connection Ba
     });
 
     it('should properly reset connection status and attempt on route unmount cleanup', () => {
-      // Simulate state when chat is attempting to reconnect
+      // Simulate state when SSE stream is attempting to reconnect
       act(() => {
         useUIStore.getState().setConnectionStatus('reconnecting');
         useUIStore.getState().setReconnectAttempt(2);
@@ -49,7 +49,7 @@ describe('Phase 28: Accurate Network/Auth Decoupling & Interactive Connection Ba
 
       expect(useUIStore.getState().connectionStatus).toBe('reconnecting');
 
-      // Simulate cleanup function when unmounting chat page to go to CEO Dashboard
+      // Simulate cleanup function when leaving a realtime page to go to CEO Dashboard
       act(() => {
         useUIStore.getState().setConnectionStatus('connected');
         useUIStore.getState().setReconnectAttempt(0);

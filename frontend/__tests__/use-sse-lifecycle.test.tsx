@@ -217,4 +217,68 @@ describe('useSseLifecycle hook', () => {
     expect(MockEventSource.instances[3].close).toHaveBeenCalled();
     expect(onCleanup).toHaveBeenCalled();
   });
+
+  it('resets attempt counter after maxRetries on token refresh, skips reconnect while offline, and closes immediately on session teardown', () => {
+    const onStatusChange = jest.fn();
+    const onAttemptChange = jest.fn();
+    const onMessage = jest.fn();
+
+    render(
+      <SseHarness
+        url="/api/stream"
+        maxRetries={1}
+        onStatusChange={onStatusChange}
+        onAttemptChange={onAttemptChange}
+        onMessage={onMessage}
+      />,
+    );
+
+    // Exhaust maxRetries=1 -> reconnect_failed
+    act(() => {
+      MockEventSource.instances[0].onerror?.();
+      jest.runOnlyPendingTimers();
+    });
+    act(() => {
+      MockEventSource.instances[1].onerror?.();
+    });
+    expect(onStatusChange).toHaveBeenLastCalledWith('reconnect_failed');
+
+    // Token refresh resets attempt counter back to 0 so a subsequent transient error gets full retry budget
+    act(() => {
+      window.dispatchEvent(new Event('skylux:token-refreshed'));
+    });
+    expect(onAttemptChange).toHaveBeenLastCalledWith(0);
+    expect(MockEventSource.instances).toHaveLength(3);
+
+    act(() => {
+      MockEventSource.instances[2].onerror?.();
+    });
+    expect(onAttemptChange).toHaveBeenLastCalledWith(1);
+    expect(onStatusChange).toHaveBeenLastCalledWith('reconnecting');
+
+    // Reconnect timer opens instance 3
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+    expect(MockEventSource.instances).toHaveLength(4);
+
+    // Session teardown closes active EventSource immediately
+    act(() => {
+      window.dispatchEvent(new Event('skylux:session-teardown'));
+    });
+    expect(MockEventSource.instances[3].close).toHaveBeenCalled();
+
+    // Visibility change while navigator.onLine === false must NOT reconnect
+    const onlineGetter = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      const countBefore = MockEventSource.instances.length;
+      visibilityStateValue = 'visible';
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(MockEventSource.instances).toHaveLength(countBefore);
+    } finally {
+      onlineGetter.mockRestore();
+    }
+  });
 });

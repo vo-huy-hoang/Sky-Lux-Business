@@ -5,8 +5,9 @@ export type NotificationType =
   | 'ESTIMATE'
   | 'TASK'
   | 'KPI'
+  | 'PAYMENT'
+  | 'APPROVAL'
   | 'SYSTEM'
-  | 'CHAT'
   | string;
 
 export interface NotificationItem {
