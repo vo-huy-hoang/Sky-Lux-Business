@@ -1,3 +1,4 @@
+import { validImportFixture } from '../../common/testing/import-fixtures';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource, Repository, In } from 'typeorm';
@@ -669,14 +670,14 @@ describe('Dossier Recycle Bin & Anti-Duplication Integration Suite (Ticket 05)',
         id: 'row-dup-code',
         rowNumber: 2,
         status: 'PENDING',
-        rawData: {
+        rawData: validImportFixture({
           'Mã hồ sơ': 'ACTIVE-TOUR-999',
           'Tên tour': 'Tour Hà Nội - SaPa Mới',
           'Tên hồ sơ': 'Tour Hà Nội - SaPa Mới',
           'Mã khách hàng': 'CUST-001',
           'Ngày bắt đầu': '2026-12-01',
           'Ngày kết thúc': '2026-12-05',
-        },
+        }),
         warnings: [],
       } as unknown as ImportRow;
 
@@ -714,14 +715,14 @@ describe('Dossier Recycle Bin & Anti-Duplication Integration Suite (Ticket 05)',
         id: 'row-trash-code',
         rowNumber: 3,
         status: 'PENDING',
-        rawData: {
+        rawData: validImportFixture({
           'Mã hồ sơ': 'TRASH-TOUR-888',
           'Tên tour': 'Tour mới dùng lại mã thùng rác',
           'Tên hồ sơ': 'Tour mới dùng lại mã thùng rác',
           'Mã khách hàng': 'CUST-001',
           'Ngày bắt đầu': '2026-12-10',
           'Ngày kết thúc': '2026-12-15',
-        },
+        }),
         warnings: [],
       } as unknown as ImportRow;
 
@@ -747,7 +748,7 @@ describe('Dossier Recycle Bin & Anti-Duplication Integration Suite (Ticket 05)',
         id: 'row-layer-2',
         rowNumber: 4,
         status: 'PENDING',
-        rawData: {
+        rawData: validImportFixture({
           'Mã hồ sơ': 'NEW-DIFFERENT-CODE',
           'Tên tour': 'Tour Trùng Tuyến và Ngày',
           'Tên hồ sơ': 'Tour Trùng Tuyến và Ngày',
@@ -755,7 +756,7 @@ describe('Dossier Recycle Bin & Anti-Duplication Integration Suite (Ticket 05)',
           'Ngày bắt đầu': '2026-12-01',
           'Ngày kết thúc': '2026-12-05',
           'Tuyến đường': 'Hà Nội - SaPa',
-        },
+        }),
         warnings: [],
       } as unknown as ImportRow;
 

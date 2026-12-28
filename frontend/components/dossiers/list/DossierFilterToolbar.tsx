@@ -3,6 +3,7 @@
 import React from 'react';
 import dayjs from 'dayjs';
 import { Button, Card, DatePicker, Input, Select } from 'antd';
+import { DossierStatus, getDossierStatusMeta } from '@/lib/dossier-status-metadata';
 import {
   CheckCircleOutlined,
   ReloadOutlined,
@@ -15,6 +16,10 @@ const statusOptions = [
   { label: 'Đã gửi', value: 'SUBMITTED' },
   { label: 'Đã gửi lại', value: 'RESUBMITTED' },
   { label: 'Đang xử lý', value: 'IN_REVIEW' },
+  {
+    label: getDossierStatusMeta(DossierStatus.NEED_CHANGES).label,
+    value: DossierStatus.NEED_CHANGES,
+  },
   { label: 'Đang sửa', value: 'EDITING' },
   { label: 'Đã duyệt', value: 'APPROVED' },
   { label: 'Thành công', value: 'COMPLETED' },

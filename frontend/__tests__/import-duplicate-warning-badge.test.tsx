@@ -53,6 +53,9 @@ describe('Ticket 04: Import Preview Duplicate Conflict Warning Badges', () => {
     rawData: {
       'Tên hồ sơ': 'Tour Hạ Long Mùa Hè',
       'Tên khách hàng': 'Tập đoàn Vingroup',
+      'Số điện thoại': '0912345678',
+      Email: 'customer@example.com',
+      'Loại hình': 'INBOUND',
       'Tuyến đường': 'Hà Nội - Hạ Long',
       __importFormat: 'SKYLUX_CUSTOMER_BUDGET',
       __revenueLines: [

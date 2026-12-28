@@ -1,3 +1,4 @@
+import { validImportFixture } from '../../../common/testing/import-fixtures';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { ImportProcessor } from './import.processor';
@@ -105,7 +106,7 @@ describe('ImportProcessor', () => {
       sessionRepository.findOne.mockResolvedValue({ id: 'session-name', organizationId: 'org-id' });
       rowRepository.find.mockResolvedValue([{
         id: 'row-name', rowNumber: 1, status: 'PENDING',
-        rawData: {
+        rawData: validImportFixture({
           __importFormat: CUSTOMER_BUDGET_FORMAT,
           'Mã hồ sơ': 'D-001',
           'Tên hồ sơ': 'Tour Codluck',
@@ -114,7 +115,7 @@ describe('ImportProcessor', () => {
           'Số điện thoại': '0974231560',
           Email: 'huyhoangdn2005@gmail.com',
           'Loại hình': 'INBOUND',
-        },
+        }),
       }]);
       customerRepository.findOne.mockResolvedValue({
         id: 'customer-1', code: 'HANDE2701', displayName: storedName,
@@ -146,11 +147,11 @@ describe('ImportProcessor', () => {
         {
           id: 'row-1',
           rowNumber: 2,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'D-001',
             'Tên hồ sơ': 'My Dossier',
             'Mã khách hàng': 'KH001',
-          },
+          }),
           status: 'PENDING',
         },
       ];
@@ -196,11 +197,11 @@ describe('ImportProcessor', () => {
         {
           id: 'row-1',
           rowNumber: 2,
-          rawData: {
+          rawData: validImportFixture({
             'Dossier Code': 'D-ENG-99',
             'Dossier Name': 'English Dossier',
             'Cust ID': 'KH999',
-          },
+          }),
           status: 'PENDING',
         },
       ];
@@ -229,7 +230,7 @@ describe('ImportProcessor', () => {
         {
           id: 'row-valid',
           rowNumber: 2,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'D-002',
             'Tên hồ sơ': 'Tour Da Nang',
             'Mã khách hàng': 'KH002',
@@ -237,20 +238,20 @@ describe('ImportProcessor', () => {
             'Số điện thoại': '0987654321',
             Email: 'vanb@example.com',
             'Ngày sinh nhật': '1995-10-20',
-          },
+          }),
           status: 'PENDING',
         },
         {
           id: 'row-invalid-email-phone',
           rowNumber: 3,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'D-003',
             'Tên hồ sơ': 'Tour Nha Trang',
             'Mã khách hàng': 'KH003',
             'Số điện thoại': 'abc-not-phone',
             Email: 'invalid-email',
             'Ngày sinh nhật': '2099-01-01',
-          },
+          }),
           status: 'PENDING',
         },
       ];
@@ -304,7 +305,7 @@ describe('ImportProcessor', () => {
         {
           id: 'row-budget-err-preview',
           rowNumber: 1,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'IMP-SATGURU-ERR',
             'Tên hồ sơ': 'SATGURU TOUR WITH BAD PHONE',
             'Tên khách hàng': 'Ms. Priya',
@@ -325,7 +326,7 @@ describe('ImportProcessor', () => {
                 sortOrder: 0,
               },
             ],
-          },
+          }),
           status: 'PENDING',
         },
       ];
@@ -375,14 +376,14 @@ describe('ImportProcessor', () => {
         {
           id: 'row-new-cust',
           rowNumber: 2,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'TOUR-NEW-01',
             'Tên hồ sơ': 'Tour Phu Quoc 3N2D',
             'Mã khách hàng': 'KH-BRAND-NEW',
             'Tên khách hàng': 'Le Thi C',
             'Số điện thoại': '0933445566',
             Email: 'lethic@gmail.com',
-          },
+          }),
           status: 'PENDING',
         },
       ];
@@ -414,21 +415,21 @@ describe('ImportProcessor', () => {
         {
           id: 'row-dup-1',
           rowNumber: 2,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'TOUR-DUPLICATE',
             'Tên hồ sơ': 'Tour 1',
             'Mã khách hàng': 'KH001',
-          },
+          }),
           status: 'PENDING',
         },
         {
           id: 'row-dup-2',
           rowNumber: 3,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'TOUR-DUPLICATE',
             'Tên hồ sơ': 'Tour 2',
             'Mã khách hàng': 'KH001',
-          },
+          }),
           status: 'PENDING',
         },
       ];
@@ -454,13 +455,13 @@ describe('ImportProcessor', () => {
         {
           id: 'row-date-error',
           rowNumber: 2,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'TOUR-DATE-ERR',
             'Tên hồ sơ': 'Tour Logic Error',
             'Mã khách hàng': 'KH001',
             'Ngày bắt đầu': '2026-10-10',
             'Ngày kết thúc': '2026-10-05',
-          },
+          }),
           status: 'PENDING',
         },
       ];
@@ -490,12 +491,12 @@ describe('ImportProcessor', () => {
         {
           id: 'row-formula',
           rowNumber: 2,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'TOUR-SAFE',
             'Tên hồ sơ': '=cmd|/c calc!A1',
             'Mã khách hàng': 'KH001',
             'Tuyến đường': '\t+SUM(1,2)',
-          },
+          }),
           status: 'PENDING',
         },
       ];
@@ -522,14 +523,14 @@ describe('ImportProcessor', () => {
         {
           id: 'row-customer-phone-diff-name',
           rowNumber: 1,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'IMP-PHONE-DIFF-NAME-01',
             'Tên hồ sơ': 'Tour Phone Different Name',
             'Tên khách hàng': 'Nguyễn Văn B',
             Email: 'nguyenvanb@gmail.com',
             'Số điện thoại': '0974231555',
             __importFormat: CUSTOMER_BUDGET_FORMAT,
-          },
+          }),
           normalizedData: {
             customerId: 'stale-old-customer',
             customerStatus: 'EXISTING',
@@ -582,14 +583,14 @@ describe('ImportProcessor', () => {
         {
           id: 'row-customer-name-phone-match',
           rowNumber: 1,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'IMP-NAME-PHONE-MATCH-01',
             'Tên hồ sơ': 'Tour Returning Customer',
             'Tên khách hàng': 'nguyen van d',
             Email: 'newemail@gmail.com',
             'Số điện thoại': '0974 231 555',
             __importFormat: CUSTOMER_BUDGET_FORMAT,
-          },
+          }),
           status: 'PENDING',
         },
       ];
@@ -623,7 +624,7 @@ describe('ImportProcessor', () => {
       );
     });
 
-    it('should mark NEW_TO_BE_CREATED for agency import when phone is blank and email is shared with an existing customer with a different name', async () => {
+    it('blocks agency import when phone is blank even if email is shared', async () => {
       const mockSession = {
         id: 'session-shared-agency-email',
         organizationId: 'org-id',
@@ -635,14 +636,14 @@ describe('ImportProcessor', () => {
         {
           id: 'row-shared-agency-email',
           rowNumber: 1,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'IMP-SATGURU-01',
             'Tên hồ sơ': 'SATGURU HANOI TOUR',
             'Tên khách hàng': 'Ms. Priya (SATGURU)',
             Email: 'booking@satguru.com',
             'Số điện thoại': '',
             __importFormat: CUSTOMER_BUDGET_FORMAT,
-          },
+          }),
           status: 'PENDING',
         },
       ];
@@ -662,8 +663,8 @@ describe('ImportProcessor', () => {
       );
 
       const savedRow = rowRepository.save.mock.calls[0][0];
-      expect(savedRow.status).toBe('VALID');
-      expect(errorRepository.save).not.toHaveBeenCalled();
+      expect(savedRow.status).toBe('ERROR');
+      expect(errorRepository.save).toHaveBeenCalled();
       expect(savedRow.normalizedData.customerId).toBeUndefined();
       expect(savedRow.normalizedData.customerStatus).toBe('NEW_TO_BE_CREATED');
       expect(savedRow.normalizedData.customerName).toBe('Ms. Priya (SATGURU)');
@@ -682,14 +683,14 @@ describe('ImportProcessor', () => {
         {
           id: 'row-cross-customer-nonblocking',
           rowNumber: 1,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'IMPORT-CROSS-CUSTOMER',
             'Tên hồ sơ': 'Tour Cross Customer',
             'Tên khách hàng': 'Nguyễn Văn E',
             Email: 'nguyenvane@gmail.com',
             'Số điện thoại': '0974231000',
             __importFormat: CUSTOMER_BUDGET_FORMAT,
-          },
+          }),
           status: 'PENDING',
         },
       ];
@@ -738,23 +739,23 @@ describe('ImportProcessor', () => {
         {
           id: 'row-shared-1',
           rowNumber: 1,
-          rawData: {
+          rawData: validImportFixture({
             ...sharedContact,
             'Mã hồ sơ': 'IMPORT-SHARED-1',
             'Tên hồ sơ': 'Tour Shared 1',
             'Tên khách hàng': 'Nguyễn Văn F',
-          },
+          }),
           status: 'PENDING',
         },
         {
           id: 'row-shared-2',
           rowNumber: 2,
-          rawData: {
+          rawData: validImportFixture({
             ...sharedContact,
             'Mã hồ sơ': 'IMPORT-SHARED-2',
             'Tên hồ sơ': 'Tour Shared 2',
             'Tên khách hàng': 'Nguyễn Văn F',
-          },
+          }),
           status: 'PENDING',
         },
       ];
@@ -786,14 +787,14 @@ describe('ImportProcessor', () => {
         {
           id: 'row-overlap-different-company',
           rowNumber: 1,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'IMP-300926-TOUR-CONG-TY-XYZ',
             'Tên hồ sơ': 'TOUR CÔNG TY XYZ',
             'Tên khách hàng': 'Nguyễn Văn XYZ',
             'Ngày bắt đầu': '2026-09-30',
             'Ngày kết thúc': '2026-10-02',
             __importFormat: CUSTOMER_BUDGET_FORMAT,
-          },
+          }),
           status: 'PENDING',
         },
       ];
@@ -827,14 +828,14 @@ describe('ImportProcessor', () => {
         {
           id: 'row-overlap-same-company',
           rowNumber: 1,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'IMP-011026-TOUR-CONG-TY-ABC',
             'Tên hồ sơ': 'tour cong ty abc',
             'Tên khách hàng': 'Nguyễn Văn ABC',
             'Ngày bắt đầu': '2026-09-30',
             'Ngày kết thúc': '2026-10-02',
             __importFormat: CUSTOMER_BUDGET_FORMAT,
-          },
+          }),
           status: 'PENDING',
         },
       ];
@@ -861,7 +862,7 @@ describe('ImportProcessor', () => {
         {
           id: 'row-budget-norm',
           rowNumber: 1,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'IMP-300726-TOUR-ABC',
             'Tên hồ sơ': 'TOUR CÔNG TY ABC',
             'Tên khách hàng': 'Nguyễn Văn A',
@@ -908,7 +909,7 @@ describe('ImportProcessor', () => {
               status: 'MATCHED',
               warnings: [],
             },
-          },
+          }),
           status: 'PENDING',
         },
       ];
@@ -1001,12 +1002,12 @@ describe('ImportProcessor', () => {
         {
           id: 'row-dup-code',
           rowNumber: 2,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'TOUR-ACTIVE-100',
             'Tên hồ sơ': 'Tour Hạ Long 3N2Đ',
             'Mã khách hàng': 'KH001',
             'Ngày bắt đầu': '2026-08-01',
-          },
+          }),
           status: 'PENDING',
         },
       ];
@@ -1061,13 +1062,13 @@ describe('ImportProcessor', () => {
         {
           id: 'row-dup-layer2',
           rowNumber: 3,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'TOUR-DIFFERENT-CODE',
             'Tên hồ sơ': 'Tour Đà Nẵng Mùa Hè',
             'Mã khách hàng': 'KH-DA-NANG',
             'Ngày bắt đầu': '2026-07-20',
             'Tuyến đường': 'Hà Nội - Đà Nẵng - Hội An',
-          },
+          }),
           status: 'PENDING',
         },
       ];
@@ -1124,13 +1125,13 @@ describe('ImportProcessor', () => {
         {
           id: 'row-clean',
           rowNumber: 4,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'TOUR-BRAND-NEW',
             'Tên hồ sơ': 'Tour Phú Quốc Mới',
             'Mã khách hàng': 'KH-PQ',
             'Ngày bắt đầu': '2026-12-01',
             'Tuyến đường': 'Hà Nội - Phú Quốc',
-          },
+          }),
           status: 'PENDING',
         },
       ];
@@ -1174,23 +1175,23 @@ describe('ImportProcessor', () => {
         {
           id: 'row-missing-date',
           rowNumber: 1,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'TOUR-NO-DATE',
             'Tên hồ sơ': 'Tour Chưa Có Ngày',
             'Mã khách hàng': 'KH-01',
-          },
+          }),
           status: 'PENDING',
         },
         {
           id: 'row-vn-date',
           rowNumber: 2,
-          rawData: {
+          rawData: validImportFixture({
             'Mã hồ sơ': 'TOUR-VN-DATE',
             'Tên hồ sơ': 'Tour Tháng 12',
             'Mã khách hàng': 'KH-02',
             'Ngày bắt đầu': '02/12/2026',
             'Ngày kết thúc': '05/12/2026',
-          },
+          }),
           status: 'PENDING',
         },
       ];
@@ -1272,7 +1273,7 @@ describe('ImportProcessor', () => {
           {
             id: 'row-sup-err',
             rowNumber: 1,
-            rawData: {
+            rawData: validImportFixture({
               'Mã hồ sơ': 'TOUR-SUP-ERR',
               'Tên hồ sơ': 'Tour Lỗi Tra NCC',
               'Tên khách hàng': 'Khách Hàng A',
@@ -1296,7 +1297,7 @@ describe('ImportProcessor', () => {
                   sortOrder: 0,
                 },
               ],
-            },
+            }),
             status: 'PENDING',
           },
         ]);
@@ -1351,12 +1352,12 @@ describe('ImportProcessor', () => {
           {
             id: 'row-dup-err',
             rowNumber: 2,
-            rawData: {
+            rawData: validImportFixture({
               'Mã hồ sơ': 'TOUR-DUP-ERR',
               'Tên hồ sơ': 'Tour Lỗi Kiểm Tra Trùng',
               'Mã khách hàng': 'KH-001',
               'Ngày bắt đầu': '2026-09-01',
-            },
+            }),
             status: 'PENDING',
           },
         ]);
@@ -1409,8 +1410,9 @@ describe('ImportProcessor', () => {
           {
             id: 'row-err-warn',
             rowNumber: 1,
-            rawData: {
+            rawData: validImportFixture({
               'Tên hồ sơ': 'Tour Lỗi Thiếu Khách + Lỗi NCC',
+              'Tên khách hàng': '',
               __importFormat: 'SKYLUX_CUSTOMER_BUDGET',
               __costLines: [
                 {
@@ -1421,7 +1423,7 @@ describe('ImportProcessor', () => {
                   unitPrice: 1000000,
                 },
               ],
-            },
+            }),
             status: 'PENDING',
           },
         ]);
@@ -1434,11 +1436,12 @@ describe('ImportProcessor', () => {
         const savedRow = rowRepository.save.mock.calls[0][0];
         expect(savedRow.status).toBe('ERROR');
         expect(savedRow.normalizedData.hasWarning).toBe(true);
-        expect(savedRow.normalizedData.warnings).toEqual([
+        expect(savedRow.normalizedData.warnings).toEqual(expect.arrayContaining([
           expect.objectContaining({
             type: 'SUPPLIER_LOOKUP_UNAVAILABLE',
           }),
-        ]);
+          expect.objectContaining({ type: 'MISSING_REQUIRED_CUSTOMER_FIELDS', missingFields: ['customerName'] }),
+        ]));
         expect(sessionRepository.update).toHaveBeenCalledWith(
           'session-err-warn',
           expect.objectContaining({
@@ -1451,7 +1454,7 @@ describe('ImportProcessor', () => {
       }
     });
 
-    it('emits CUSTOMER_IDENTITY_CONFLICT (non-blocking) and MISSING_CUSTOMER_CONTACT warnings cleanly while normalizing contact values', async () => {
+    it('normalizes contact conflicts and rejects missing required contact fields', async () => {
       sessionRepository.findOne.mockResolvedValue({
         id: 'session-contact-warnings',
         organizationId: 'org-id',
@@ -1470,27 +1473,27 @@ describe('ImportProcessor', () => {
         {
           id: 'row-conflict',
           rowNumber: 1,
-          rawData: {
+          rawData: validImportFixture({
             'Tên hồ sơ': 'Tour Conflict',
             'Tên khách hàng': 'Võ Huy Hoàng',
             'Số điện thoại': '+84 974 231 560',
             Email: 'HuyHoangDN2005@Gmail.com',
             'Ngày bắt đầu': '2026-12-10',
             __importFormat: CUSTOMER_BUDGET_FORMAT,
-          },
+          }),
           status: 'PENDING',
         },
         {
           id: 'row-missing-contact',
           rowNumber: 2,
-          rawData: {
+          rawData: validImportFixture({
             'Tên hồ sơ': 'Tour No Contact',
             'Tên khách hàng': 'Anh Min',
             'Số điện thoại': '',
             Email: '',
             'Ngày bắt đầu': '2026-12-10',
             __importFormat: CUSTOMER_BUDGET_FORMAT,
-          },
+          }),
           status: 'PENDING',
         },
       ]);
@@ -1511,18 +1514,18 @@ describe('ImportProcessor', () => {
       );
 
       const missingContactRow = rowRepository.save.mock.calls[1][0];
-      expect(missingContactRow.status).toBe('VALID');
+      expect(missingContactRow.status).toBe('ERROR');
       expect(missingContactRow.normalizedData.warnings).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
-            type: 'MISSING_CUSTOMER_CONTACT',
+            type: 'MISSING_REQUIRED_CUSTOMER_FIELDS',
             missingFields: ['phone', 'email'],
           }),
         ]),
       );
     });
 
-    it('emits MISSING_CUSTOMER_CONTACT when only phone is missing (email present)', async () => {
+    it('blocks import when only phone is missing (email present)', async () => {
       sessionRepository.findOne.mockResolvedValue({
         id: 'session-missing-phone-only',
         organizationId: 'org-id',
@@ -1532,14 +1535,14 @@ describe('ImportProcessor', () => {
         {
           id: 'row-satguru-no-phone',
           rowNumber: 1,
-          rawData: {
+          rawData: validImportFixture({
             'Tên hồ sơ': 'SATGURU',
             'Tên khách hàng': 'Anh Min',
             'Số điện thoại': '',
             Email: 'invoice.vn@satgurutravel.com',
             'Ngày bắt đầu': '2026-12-11',
             __importFormat: CUSTOMER_BUDGET_FORMAT,
-          },
+          }),
           status: 'PENDING',
         },
       ]);
@@ -1547,12 +1550,12 @@ describe('ImportProcessor', () => {
       await (processor as any).handleValidateRows('session-missing-phone-only');
 
       const savedRow = rowRepository.save.mock.calls[0][0];
-      expect(savedRow.status).toBe('VALID');
+      expect(savedRow.status).toBe('ERROR');
       expect(savedRow.normalizedData.hasWarning).toBe(true);
       expect(savedRow.normalizedData.warnings).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
-            type: 'MISSING_CUSTOMER_CONTACT',
+            type: 'MISSING_REQUIRED_CUSTOMER_FIELDS',
             missingFields: ['phone'],
           }),
         ]),
@@ -1580,14 +1583,14 @@ describe('ImportProcessor', () => {
         {
           id: 'row-dup-customer',
           rowNumber: 1,
-          rawData: {
+          rawData: validImportFixture({
             'Tên hồ sơ': 'Tour Đà Nẵng 4N3Đ',
             'Tên khách hàng': 'Khách hàng Mới',
             'Tuyến điểm': 'Đà Nẵng - Hội An',
             'Ngày bắt đầu': '2026-12-10',
             'Số điện thoại': '0912345678',
             __importFormat: CUSTOMER_BUDGET_FORMAT,
-          },
+          }),
           status: 'PENDING',
         },
       ]);

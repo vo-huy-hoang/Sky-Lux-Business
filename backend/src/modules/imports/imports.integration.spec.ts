@@ -1,3 +1,14 @@
+jest.mock('./dossier-import-code.util', () => {
+  const actual = jest.requireActual<typeof import('./dossier-import-code.util')>('./dossier-import-code.util');
+  const { importCodeManagerFixture } = jest.requireActual<typeof import('../../common/testing/import-fixtures')>('../../common/testing/import-fixtures');
+  return {
+    ...actual,
+    createDossierImportCodeAllocator: (_manager: unknown, organizationId: string, userId: string | undefined, now?: Date) =>
+      actual.createDossierImportCodeAllocator(importCodeManagerFixture() as unknown as import('typeorm').EntityManager, organizationId, userId, now),
+  };
+});
+
+import { validImportFixture } from '../../common/testing/import-fixtures';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
@@ -209,6 +220,7 @@ describe('Imports Module (Integration)', () => {
           id: 'row-1',
           sessionId: 'session-valid-uuid',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: { code: 'D-001', name: 'Valid Dossier' },
         },
       ];
@@ -245,6 +257,7 @@ describe('Imports Module (Integration)', () => {
           id: 'row-t07',
           sessionId: 'session-ticket07-uuid',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             code: 'TOUR-T07-001',
             name: 'Tour Ha Long Bay',
@@ -310,7 +323,7 @@ describe('Imports Module (Integration)', () => {
       const mockRow = {
         id: 'row-zero',
         sessionId: 'session-zero-mutations',
-        rawData: { 'Mã khách hàng': 'KH-BRAND-NEW', 'Tên khách hàng': 'Khách Mới' },
+        rawData: validImportFixture({ 'Mã khách hàng': 'KH-BRAND-NEW', 'Tên khách hàng': 'Khách Mới' }),
         status: 'READY_FOR_REVIEW',
       } as unknown as ImportRow;
       rowRepository.findOne.mockResolvedValue(mockRow);
@@ -500,6 +513,7 @@ describe('Imports Module (Integration)', () => {
           id: 'row-a-1',
           sessionId: 'session-sales-a',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             name: 'Tour Phu Quoc - Sales A',
             importFormat: CUSTOMER_BUDGET_FORMAT,
@@ -538,6 +552,7 @@ describe('Imports Module (Integration)', () => {
           id: 'row-b-1',
           sessionId: 'session-sales-b',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             name: 'Tour Da Nang - Sales B',
             importFormat: CUSTOMER_BUDGET_FORMAT,
@@ -586,6 +601,7 @@ describe('Imports Module (Integration)', () => {
           id: 'row-b-2',
           sessionId: 'session-sales-b-new-name',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             name: 'Tour Nha Trang - Sales B New Client',
             importFormat: CUSTOMER_BUDGET_FORMAT,
@@ -691,7 +707,7 @@ describe('Imports Module (Integration)', () => {
       rowRepository.findOne.mockResolvedValue({
         id: 'row-iso-1',
         sessionId: 'session-owned-by-sales-a',
-        rawData: { 'Tên hồ sơ': 'Tour Sapa' },
+        rawData: validImportFixture({ 'Tên hồ sơ': 'Tour Sapa' }),
         status: 'VALID',
       } as unknown as ImportRow);
       rowRepository.save.mockImplementation((row: any) => Promise.resolve(row));
@@ -702,7 +718,8 @@ describe('Imports Module (Integration)', () => {
             sessionId: 'session-owned-by-sales-a',
             rowNumber: 1,
             status: 'VALID',
-            normalizedData: { name: 'Tour Sapa' },
+            rawData: validImportFixture({}),
+          normalizedData: { name: 'Tour Sapa' },
           },
         ] as any,
         1,
@@ -713,6 +730,7 @@ describe('Imports Module (Integration)', () => {
           sessionId: 'session-owned-by-sales-a',
           rowNumber: 1,
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: { code: 'D-ISO-1', name: 'Tour Sapa' },
         },
       ] as any);
