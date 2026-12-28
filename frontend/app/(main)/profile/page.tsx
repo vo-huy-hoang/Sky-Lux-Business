@@ -156,25 +156,16 @@ export default function ProfilePage() {
       currentPassword: string;
       newPassword: string;
     }) => {
-      await authService.changePassword(values);
-      const email = profile?.email;
-      if (!email) {
-        return { reauthenticated: false };
-      }
-      try {
-        const refreshedSession = await authService.login({
-          email,
-          password: values.newPassword,
-        });
-        setAuth(refreshedSession);
+      const response = await authService.changePassword(values);
+      if (response?.user) {
+        setAuth({ user: response.user });
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new Event('skylux:token-refreshed'));
         }
         await queryClient.invalidateQueries();
         return { reauthenticated: true };
-      } catch {
-        return { reauthenticated: false };
       }
+      return { reauthenticated: false };
     },
     onSuccess: (result) => {
       passwordForm.resetFields();
@@ -490,6 +481,7 @@ export default function ProfilePage() {
                 <Input.Password
                   placeholder="Nhập mật khẩu hiện tại"
                   prefix={<LockOutlined />}
+                  autoComplete="current-password"
                 />
               </Form.Item>
               <Form.Item
@@ -513,6 +505,7 @@ export default function ProfilePage() {
                 <Input.Password
                   placeholder="Nhập mật khẩu mới"
                   prefix={<LockOutlined />}
+                  autoComplete="new-password"
                 />
               </Form.Item>
               <Form.Item
@@ -532,6 +525,7 @@ export default function ProfilePage() {
                 <Input.Password
                   placeholder="Nhập lại mật khẩu mới"
                   prefix={<LockOutlined />}
+                  autoComplete="new-password"
                 />
               </Form.Item>
               <Button
