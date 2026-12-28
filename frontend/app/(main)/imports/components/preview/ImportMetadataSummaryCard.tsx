@@ -175,7 +175,7 @@ export const ImportMetadataSummaryCard: React.FC<
 
       {hasMissingCustomerWarning && (
         <Alert
-          type={missingCustomerInfo.missingName ? "error" : "warning"}
+          type="error"
           showIcon
           icon={
             <WarningOutlined
@@ -195,7 +195,7 @@ export const ImportMetadataSummaryCard: React.FC<
             <span className="font-bold text-[var(--color-text)] text-xs uppercase tracking-wide">
               {missingCustomerInfo.missingName
                 ? "Thiếu thông tin khách hàng (Bắt buộc)"
-                : "Thiếu thông tin liên hệ khách hàng"}
+                : "Thiếu thông tin liên hệ khách hàng (Bắt buộc)"}
             </span>
           }
           description={

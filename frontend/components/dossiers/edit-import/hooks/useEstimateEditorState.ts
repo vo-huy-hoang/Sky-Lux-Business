@@ -325,7 +325,9 @@ export function useEstimateEditorState({
       );
 
       const payload = {
-        status: submitStatus || latestEstimateItem.status,
+        // Workflow states are managed by the approval API. A normal save must
+        // leave status unchanged, especially when Sales is answering NEED_CHANGES.
+        ...(submitStatus ? { status: submitStatus } : {}),
         note: effectiveOperatorNote || undefined,
         revenueLines: revenueRows.map((r) => ({
           id: persistedRevenueIds.has(r.id) ? r.id : undefined,

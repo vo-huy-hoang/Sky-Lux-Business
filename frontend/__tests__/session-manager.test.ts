@@ -10,6 +10,7 @@ import {
   NavigationAdapter,
 } from '../lib/session-manager';
 import { useAuthStore } from '../lib/stores/auth-store';
+import { useUIStore } from '../lib/stores/ui-store';
 import { AuthMeResponse } from '../services/auth.service';
 
 describe('Ticket 07: Frontend SessionManager, Safe Redirect & Unified Logout Teardown', () => {
@@ -286,9 +287,12 @@ describe('Ticket 07: Frontend SessionManager, Safe Redirect & Unified Logout Tea
         user: { id: 'active-user', fullName: 'User Active' } as any,
         isAuthenticated: true,
       });
+      useUIStore.setState({
+        notificationsDrawerOpen: true,
+      });
     });
 
-    it('wipes Zustand auth state, QueryClient cache, cookies, and all user storage keys', async () => {
+    it('wipes Zustand auth state, QueryClient cache, cookies, drawer open state, and all user storage keys', async () => {
       await teardownSession({
         queryClient: mockQueryClient,
         storage: mockStorage,
@@ -303,16 +307,18 @@ describe('Ticket 07: Frontend SessionManager, Safe Redirect & Unified Logout Tea
       // 2. csrf_token cookie is removed
       expect(mockCookieAdapter.remove).toHaveBeenCalledWith('csrf_token', { path: '/' });
 
-      // 3. All 6 user-scoped storage keys are removed from localStorage
+      // 3. All user-scoped storage keys (including notification sound claims) are removed from localStorage
+      expect(USER_STORAGE_KEYS).toContain('skylux:notification-sound-claims');
       for (const key of USER_STORAGE_KEYS) {
         expect(mockStorage.removeItem).toHaveBeenCalledWith(key);
       }
       expect(storageMap.size).toBe(0);
 
-      // 4. Zustand auth store is reset
+      // 4. Zustand auth store is reset and notification drawer is closed
       const store = useAuthStore.getState();
       expect(store.user).toBeNull();
       expect(store.isAuthenticated).toBe(false);
+      expect(useUIStore.getState().notificationsDrawerOpen).toBe(false);
 
       // 5. Navigation replaced to safe URL
       expect(mockNavigation.replace).toHaveBeenCalledWith('/login');

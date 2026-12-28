@@ -4,6 +4,7 @@ import {
   IsDateString,
   IsBoolean,
   IsInt,
+  IsIn,
   Min,
   Max,
 } from 'class-validator';
@@ -30,6 +31,12 @@ export class QueryDashboardDto {
   @IsBoolean()
   @Transform(({ value }) => value === 'true' || value === true)
   allTime?: boolean;
+}
+
+export class QuerySalesDossierTrendDto {
+  @IsOptional()
+  @IsIn(['DAILY', 'MONTHLY', 'YEARLY'])
+  period: 'DAILY' | 'MONTHLY' | 'YEARLY' = 'DAILY';
 }
 
 export class QueryOperatorMonthlyTrendDto {

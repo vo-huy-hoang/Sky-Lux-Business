@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Button, Skeleton, Tag, Typography } from 'antd';
 import {
   CalendarOutlined,
@@ -15,6 +15,7 @@ import {
   formatShortDate,
   getBoardStatus,
   getDossierLabel,
+  getTaskDeadlineBadge,
   priorityMeta,
   statusMeta,
 } from '../helpers';
@@ -23,14 +24,17 @@ const { Text } = Typography;
 
 function TaskCard({
   task,
+  now,
   onOpen,
 }: {
   task: TaskItem;
+  now: number | null;
   onOpen: (id: string) => void;
 }) {
   const priority = priorityMeta[task.priority] || priorityMeta.MEDIUM;
   const completed = task.status === 'COMPLETED';
   const status = statusMeta[task.status] || statusMeta.TODO;
+  const deadlineBadge = now === null ? undefined : getTaskDeadlineBadge(task, now);
 
   return (
     <article
@@ -79,6 +83,18 @@ function TaskCard({
         </span>
       </div>
 
+      {deadlineBadge && (
+        <Tag
+          className={`${deadlineBadge === 'Sắp đến hạn' ? 'skylux-status-warning' : 'skylux-status-danger'} mt-3 mb-0`}
+          style={deadlineBadge === 'Sắp đến hạn' ? {
+            color: 'var(--color-warning-badge)',
+            backgroundColor: 'var(--color-gold-soft)',
+          } : undefined}
+        >
+          {deadlineBadge}
+        </Tag>
+      )}
+
       {completed ? (
         <Tag className="skylux-status-valid mt-3">Hoàn thành</Tag>
       ) : (
@@ -107,12 +123,14 @@ function TaskColumn({
   title,
   status,
   tasks,
+  now,
   onOpen,
   onCreate,
 }: {
   title: string;
   status: TaskStatus;
   tasks: TaskItem[];
+  now: number | null;
   onOpen: (id: string) => void;
   onCreate: (status: TaskStatus) => void;
 }) {
@@ -130,7 +148,7 @@ function TaskColumn({
       <div className="divide-y divide-[var(--color-divider)]">
         {tasks.length ? (
           tasks.map((task) => (
-            <TaskCard key={task.id} task={task} onOpen={onOpen} />
+            <TaskCard key={task.id} task={task} now={now} onOpen={onOpen} />
           ))
         ) : (
           <div className="rounded-lg border border-dashed border-slate-200 bg-white/70 px-4 py-7 text-center text-xs text-slate-600">
@@ -166,6 +184,18 @@ export default function TaskBoard({
   onOpenTask,
   onCreateTask,
 }: TaskBoardProps) {
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    const updateTime = () => setNow(Date.now());
+    updateTime();
+    const interval = window.setInterval(updateTime, 60_000);
+    document.addEventListener('visibilitychange', updateTime);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', updateTime);
+    };
+  }, []);
+
   const activeBoardColumns = isOperator
     ? [
         ...boardColumns.slice(0, 2),
@@ -190,6 +220,7 @@ export default function TaskBoard({
             <TaskColumn
               key={column.status}
               {...column}
+              now={now}
               tasks={visibleTasks.filter(
                 (task) =>
                   (isOperator ? task.status : getBoardStatus(task.status)) ===

@@ -21,6 +21,7 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import {
   DeleteOutlined,
+  DownloadOutlined,
   EyeOutlined,
   FileExcelOutlined,
   FilePdfOutlined,
@@ -32,12 +33,13 @@ import dayjs, { Dayjs } from 'dayjs';
 import { useDebounce } from '@/hooks/use-debounce';
 import {
   useReport,
-  useReportExport,
+  useStyledReportExport,
   useReportMutations,
   useSavedReports,
 } from '@/hooks/use-reports';
 import { useUsersList } from '@/hooks/use-users';
 import { formatCurrency } from '@/lib/financial-calculations';
+import { downloadNamedReport, reportFilename, showPdfPreview } from '@/lib/report-download';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { useReportStore } from '@/lib/stores/report-store';
 import { reportTypeLabel, SavedReport } from '@/services/reports.service';
@@ -93,6 +95,7 @@ function rowKey(row: ReportRecord) {
 export default function ReportsPage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [isSavedDrawerOpen, setIsSavedDrawerOpen] = useState(false);
+  const [lastPdf, setLastPdf] = useState<{ blob: Blob; filename: string } | null>(null);
 
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const isExecutiveAdmin = useAuthStore((state) => state.isExecutiveAdmin);
@@ -142,7 +145,7 @@ export default function ReportsPage() {
     enabled: canViewReports,
   });
 
-  const exportMutation = useReportExport();
+  const exportMutation = useStyledReportExport();
   const savedReports = useSavedReports(
     { page: 1, pageSize: 20 },
     { enabled: canViewReports },
@@ -375,8 +378,21 @@ export default function ReportsPage() {
       messageApi.warning('Bạn không có quyền xuất báo cáo');
       return;
     }
+    let preview: Window | null = null;
+    if (requestedFormat === 'PDF') {
+      preview = window.open('', '_blank');
+      if (!preview) {
+        messageApi.warning('Vui lòng cho phép mở cửa sổ mới để xem PDF');
+        return;
+      }
+      preview.document.write(
+        '<!doctype html><html lang="vi"><meta charset="utf-8"><title>Báo cáo PDF</title><body style="font:16px Arial;padding:32px">Đang tạo báo cáo PDF…</body></html>',
+      );
+      preview.document.close();
+    }
     try {
-      await exportMutation.mutateAsync({
+      const filename = reportFilename(reportType, dates[0].format('YYYYMMDD'), dates[1].format('YYYYMMDD'), requestedFormat);
+      const blob = await exportMutation.mutateAsync({
         payload: {
           reportType,
           format: requestedFormat,
@@ -387,10 +403,18 @@ export default function ReportsPage() {
             ...(queryParams.search ? { search: queryParams.search } : {}),
           },
         },
-        filename: `skylux-${reportType}-${dates[0].format('YYYYMMDD')}-${dates[1].format('YYYYMMDD')}.${requestedFormat.toLowerCase()}`,
+        filename,
       });
-      messageApi.success(`Đã xuất báo cáo ${requestedFormat}`);
+      if (requestedFormat === 'PDF') {
+        if (!preview || preview.closed) return;
+        showPdfPreview(preview, blob);
+        setLastPdf({ blob, filename });
+        messageApi.success('Đã mở bản xem trước PDF');
+      } else {
+        messageApi.success(`Đã xuất báo cáo ${requestedFormat}`);
+      }
     } catch (error) {
+      if (preview && !preview.closed) preview.close();
       messageApi.error(
         error instanceof Error ? error.message : 'Không thể xuất báo cáo',
       );
@@ -527,6 +551,15 @@ export default function ReportsPage() {
               >
                 Xuất PDF (.pdf)
               </Button>
+              {lastPdf && canExportReports && (
+                <Button
+                  icon={<DownloadOutlined />}
+                  title={lastPdf.filename}
+                  onClick={() => downloadNamedReport(lastPdf.blob, lastPdf.filename)}
+                >
+                  Tải PDF đã xuất
+                </Button>
+              )}
             </div>
           </Card>
 

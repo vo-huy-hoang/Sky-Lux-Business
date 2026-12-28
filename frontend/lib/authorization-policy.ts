@@ -545,15 +545,6 @@ export const ROUTE_POLICY_DEFINITIONS: RoutePolicyDefinition[] = [
     order: 90,
   },
   {
-    key: '/messages',
-    path: '/messages',
-    label: 'Tin nhắn',
-    title: 'Tin nhắn',
-    subtitle: 'Trao đổi nội bộ và cập nhật tiến độ công việc',
-    requiredPermissions: ['chat.access'],
-    order: 100,
-  },
-  {
     key: '/users',
     path: '/users',
     label: 'Người dùng & phân quyền',

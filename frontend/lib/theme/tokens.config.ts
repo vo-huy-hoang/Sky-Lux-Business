@@ -93,7 +93,6 @@ export const themeTokens = {
     taskColumnBg: '#FBFCFB',
     taskCardBorder: '#E8ECEA',
     taskCardHoverBorder: '#B7D3C7',
-    messageThreadBg: '#FDFEFD',
   },
   charts: {
     revenueBreakdownDonut: [
@@ -106,6 +105,7 @@ export const themeTokens = {
     ],
     salesRevenueBar: '#D4AF37',
     salesDossiersBar: '#004230',
+    salesDossierTrendBar: '#0A8A61',
     gridLines: '#EEF0EF',
   },
   tables: {
@@ -229,7 +229,6 @@ export const canonicalCssVariables = {
   '--color-task-column-bg': themeTokens.neutral.taskColumnBg,
   '--color-task-card-border': themeTokens.neutral.taskCardBorder,
   '--color-task-card-hover-border': themeTokens.neutral.taskCardHoverBorder,
-  '--color-message-thread-bg': themeTokens.neutral.messageThreadBg,
   '--table-direct-cost-total': themeTokens.tables.directCostTotal,
   '--table-direct-cost-category': themeTokens.tables.directCostCategory,
   '--table-indirect-cost-total': themeTokens.tables.indirectCostTotal,
@@ -310,6 +309,10 @@ export const antThemeConfig = {
       controlHeight: 42,
       borderRadius: themeTokens.radius.base,
       optionSelectedBg: themeTokens.brand.primary.soft,
+    },
+    DatePicker: {
+      controlHeight: 42,
+      borderRadius: themeTokens.radius.base,
     },
     Card: {
       borderRadiusLG: themeTokens.radius.card,

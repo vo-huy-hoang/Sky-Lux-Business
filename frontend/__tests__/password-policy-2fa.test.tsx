@@ -222,6 +222,9 @@ describe('Ticket 05: 2FA Switch Removal, Strong Password Policy & Forced First-L
       expect(
         screen.queryByRole('switch', { name: /bảo mật 2 lớp/i }),
       ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText('Cài đặt thông báo'),
+      ).not.toBeInTheDocument();
 
       fireEvent.change(screen.getByPlaceholderText('Nhập mật khẩu hiện tại'), {
         target: { value: 'OldPass123' },
@@ -263,8 +266,8 @@ describe('Ticket 05: 2FA Switch Removal, Strong Password Policy & Forced First-L
         roles: [{ id: 'r1', code: 'SALES', name: 'Sales' }],
         permissions: ['dossier.view.own'],
       });
-      (authService.changePassword as jest.Mock).mockResolvedValue(null);
-      (authService.login as jest.Mock).mockResolvedValue({
+      (authService.changePassword as jest.Mock).mockResolvedValue({
+        message: 'Đổi mật khẩu thành công',
         user: {
           id: 'u-1',
           organizationId: 'org-1',
@@ -276,6 +279,8 @@ describe('Ticket 05: 2FA Switch Removal, Strong Password Policy & Forced First-L
           mustChangePassword: false,
         },
       });
+      const tokenRefreshedListener = jest.fn();
+      window.addEventListener('skylux:token-refreshed', tokenRefreshedListener);
 
       renderWithProviders(<ProfilePage />);
 
@@ -283,13 +288,20 @@ describe('Ticket 05: 2FA Switch Removal, Strong Password Policy & Forced First-L
         expect(screen.getByText('Thông tin đăng nhập')).toBeInTheDocument();
       });
 
-      fireEvent.change(screen.getByPlaceholderText('Nhập mật khẩu hiện tại'), {
+      const currentPasswordInput = screen.getByPlaceholderText('Nhập mật khẩu hiện tại');
+      const newPasswordInput = screen.getByPlaceholderText('Nhập mật khẩu mới');
+      const confirmPasswordInput = screen.getByPlaceholderText('Nhập lại mật khẩu mới');
+      expect(currentPasswordInput).toHaveAttribute('autocomplete', 'current-password');
+      expect(newPasswordInput).toHaveAttribute('autocomplete', 'new-password');
+      expect(confirmPasswordInput).toHaveAttribute('autocomplete', 'new-password');
+
+      fireEvent.change(currentPasswordInput, {
         target: { value: 'OldPass123' },
       });
-      fireEvent.change(screen.getByPlaceholderText('Nhập mật khẩu mới'), {
+      fireEvent.change(newPasswordInput, {
         target: { value: 'NewStrongPass1' },
       });
-      fireEvent.change(screen.getByPlaceholderText('Nhập lại mật khẩu mới'), {
+      fireEvent.change(confirmPasswordInput, {
         target: { value: 'NewStrongPass1' },
       });
       fireEvent.click(
@@ -304,11 +316,10 @@ describe('Ticket 05: 2FA Switch Removal, Strong Password Policy & Forced First-L
       });
 
       await waitFor(() => {
-        expect(authService.login).toHaveBeenCalledWith({
-          email: 'a@skylux.vn',
-          password: 'NewStrongPass1',
-        });
+        expect(tokenRefreshedListener).toHaveBeenCalledTimes(1);
       });
+      expect(authService.login).not.toHaveBeenCalled();
+      window.removeEventListener('skylux:token-refreshed', tokenRefreshedListener);
     });
   });
 
@@ -348,6 +359,11 @@ describe('Ticket 05: 2FA Switch Removal, Strong Password Policy & Forced First-L
       renderWithProviders(<UserModal />);
 
       expect(screen.queryByPlaceholderText(/SkyLux@123/i)).not.toBeInTheDocument();
+      expect(
+        screen.getByPlaceholderText(
+          'Để trống để hệ thống tự sinh mật khẩu tạm ngẫu nhiên',
+        ),
+      ).toHaveAttribute('autocomplete', 'new-password');
 
       fireEvent.change(screen.getByPlaceholderText('VD: Nguyễn Văn A'), {
         target: { value: 'Nhan Vien Moi' },
@@ -446,8 +462,8 @@ describe('Ticket 05: 2FA Switch Removal, Strong Password Policy & Forced First-L
         },
       });
 
-      (authService.changePassword as jest.Mock).mockResolvedValue(null);
-      (authService.login as jest.Mock).mockResolvedValue({
+      (authService.changePassword as jest.Mock).mockResolvedValue({
+        message: 'Đổi mật khẩu thành công',
         user: {
           id: 'u-temp',
           organizationId: 'org-1',
@@ -459,6 +475,9 @@ describe('Ticket 05: 2FA Switch Removal, Strong Password Policy & Forced First-L
           mustChangePassword: false,
         },
       });
+
+      const tokenRefreshedListener = jest.fn();
+      window.addEventListener('skylux:token-refreshed', tokenRefreshedListener);
 
       renderWithProviders(
         <MainLayout>
@@ -497,6 +516,9 @@ describe('Ticket 05: 2FA Switch Removal, Strong Password Policy & Forced First-L
       await waitFor(() => {
         expect(screen.getByTestId('workspace-child')).toBeInTheDocument();
       });
+      expect(authService.login).not.toHaveBeenCalled();
+      expect(tokenRefreshedListener).toHaveBeenCalledTimes(1);
+      window.removeEventListener('skylux:token-refreshed', tokenRefreshedListener);
     });
 
     it('switches immediately to ForceChangePasswordGate when skylux:password-change-required event fires', async () => {

@@ -10,6 +10,7 @@ import {
 import { ImportSession, PaginatedImportRowsResponse } from '@/types/import';
 import { useUIStore } from '@/lib/stores/ui-store';
 import { getDuplicateWarningCount } from '../hooks/useImportValidation';
+import { getImportRequiredWarnings } from '@/lib/import-required-fields';
 
 export interface ImportFloatingActionBarProps {
   session?: ImportSession;
@@ -38,6 +39,9 @@ export function ImportFloatingActionBar({
     session,
     previewData?.data,
   );
+  const requiredFieldErrorRows = Number(session?.summary?.requiredFieldErrorRows || 0);
+  const hasRequiredFieldErrors = requiredFieldErrorRows > 0 ||
+    Boolean(previewData?.data.some((row) => getImportRequiredWarnings(row, session?.template?.mappingConfig).length));
 
   return (
     <div
@@ -87,7 +91,7 @@ export function ImportFloatingActionBar({
             }
             description={
               !canConfirm
-                ? `Có ${session?.errorRows || 0} hồ sơ lỗi. Hãy sửa lỗi trước khi import.`
+                ? "Vui lòng hoàn thành thông tin bắt buộc và sửa các lỗi trước khi import."
                 : duplicateWarningCount > 0
                   ? `⚠️ Phát hiện ${duplicateWarningCount} dòng trùng với hồ sơ đang chạy trong hệ thống. Nhập tiếp sẽ tạo bản ghi mới độc lập. Bạn có chắc chắn muốn tiếp tục?`
                   : `Xác nhận nhập ${session?.validRows || 0} hồ sơ hợp lệ? Cảnh báo chi tiết không chặn import.`
@@ -128,7 +132,9 @@ export function ImportFloatingActionBar({
               <span>
                 {isConfirming
                   ? 'Đang import...'
-                  : duplicateWarningCount > 0
+                  : hasRequiredFieldErrors
+                    ? `Nhập ${Number(session?.validRows || 0) + Number(session?.errorRows || 0)} hồ sơ (có cảnh báo)`
+                    : duplicateWarningCount > 0
                     ? `Nhập ${session?.validRows || 0} hồ sơ (có cảnh báo)`
                     : 'Xác nhận import'}
               </span>

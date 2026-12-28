@@ -87,6 +87,16 @@ export function formatShortDate(value?: string) {
   });
 }
 
+export function getTaskDeadlineBadge(task: TaskItem, now: number): string | undefined {
+  if (!task.dueAt || task.status === 'COMPLETED' || task.status === 'CANCELLED') return;
+  const due = new Date(task.dueAt).getTime();
+  if (!Number.isFinite(due)) return;
+
+  const oneDay = 24 * 60 * 60 * 1000;
+  if (now > due) return 'Chưa hoàn thành';
+  if (due - now <= oneDay) return 'Sắp đến hạn';
+}
+
 export function getDossierLabel(task: TaskItem) {
   const code = getDisplayCode(task.dossier);
   const customer = task.dossier?.customer?.displayName;

@@ -30,7 +30,7 @@ type PdfLine = {
   quantity?: number;
   unit?: { name?: string; code?: string };
   unitPrice?: number;
-  supplier?: { displayName?: string; code?: string };
+  supplier?: { name?: string; displayName?: string; code?: string };
   categoryTitle?: string;
   grossAmount?: number;
 };
@@ -53,19 +53,25 @@ const formatMoney = (value: unknown): string => {
 const statusLabel = (value?: string): string =>
   value ? statusLabels[value] || value : '—';
 
-export async function loadDossierPdfLogo(): Promise<string | undefined> {
+export async function loadDossierPdfLogo(logoUrl?: string): Promise<string> {
   try {
-    const response = await fetch('/brand/optrip-logo-transparent.png');
-    if (!response.ok) return undefined;
+    const source = logoUrl || '/logo/logo.png?v=2';
+    if (/^data:image\/(png|jpeg);base64,/i.test(source)) return source;
+    const response = await fetch(source, { cache: 'no-store' });
+    if (!response.ok) throw new Error('Không tải được logo tổ chức');
     const blob = await response.blob();
-    return await new Promise((resolve) => {
+    if (!['image/png', 'image/jpeg'].includes(blob.type)) {
+      throw new Error('Logo PDF phải là ảnh PNG hoặc JPEG');
+    }
+    return await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
-      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : undefined);
-      reader.onerror = () => resolve(undefined);
+      reader.onload = () => typeof reader.result === 'string'
+        ? resolve(reader.result) : reject(new Error('Không đọc được logo tổ chức'));
+      reader.onerror = () => reject(new Error('Không đọc được logo tổ chức'));
       reader.readAsDataURL(blob);
     });
   } catch {
-    return undefined;
+    throw new Error('Không tải được logo PNG hoặc JPEG của tổ chức để xuất PDF');
   }
 }
 
@@ -104,7 +110,7 @@ function lineTable(lines: PdfLine[], includeSupplier: boolean) {
       fontSize: 7.5,
       color: COLORS.emerald,
       fillColor: COLORS.soft,
-      alignment: index > 0 ? 'right' : 'left',
+      alignment: index === 0 || (includeSupplier && index === 1) ? 'left' : 'right',
       margin: [0, 2, 0, 2],
     })),
   ];
@@ -120,7 +126,7 @@ function lineTable(lines: PdfLine[], includeSupplier: boolean) {
       const unit = line.unit?.name || line.unit?.code || '';
       const row: unknown[] = [{ text: line.description || '—', color: COLORS.ink }];
       if (includeSupplier) {
-        row.push(line.supplier?.displayName || line.categoryTitle || '—');
+        row.push(line.supplier?.name || line.supplier?.displayName || '—');
       }
       row.push(
         { text: `${quantity}${unit ? ` ${unit}` : ''}`, alignment: 'right', color: COLORS.ink },
@@ -167,8 +173,13 @@ export function buildDossierPdfDefinition(
   dossier: Partial<DossierItem>,
   estimate: EstimateItem,
   logoDataUrl?: string,
+  signatures?: { directorName?: string; preparerName?: string },
 ) {
   const code = dossier.displayCode || dossier.code || 'Hồ sơ';
+  const directorName = signatures?.directorName?.trim();
+  const directorSignatureName = directorName?.toLocaleLowerCase('vi-VN') === 'super administrator'
+    ? 'Nguyễn Viết Trãi'
+    : directorName || '';
   const logoBlock = logoDataUrl
     ? { image: logoDataUrl, fit: [150, 48], alignment: 'left' }
     : { text: 'OPTRIP', fontSize: 19, bold: true, color: COLORS.emerald };
@@ -224,7 +235,7 @@ export function buildDossierPdfDefinition(
   });
 
   content.push(
-    sectionHeading('02', `Dự toán · phiên bản ${estimate.versionNo}`, `Duyệt ${formatDate(estimate.approvedAt)}`),
+    sectionHeading('02', 'Dự toán', `Duyệt ${formatDate(estimate.approvedAt)}`),
     {
       columns: [
         detailItem('Trạng thái dự toán', statusLabel(estimate.status)),
@@ -264,6 +275,26 @@ export function buildDossierPdfDefinition(
         { width: 'auto', text: `Mã hệ thống: ${dossier.code || code}`, fontSize: 8, color: COLORS.muted, alignment: 'right' },
       ],
       margin: [0, 12, 0, 0],
+    },
+    {
+      table: {
+        widths: ['*', '*', '*', '*'],
+        dontBreakRows: true,
+        body: [[
+          { stack: [
+            { text: 'Giám đốc', bold: true, alignment: 'center', margin: [0, 0, 0, 48] },
+            { text: directorSignatureName, bold: true, alignment: 'center' },
+          ] },
+          { text: '', colSpan: 2 },
+          '',
+          { stack: [
+            { text: 'Người lập', bold: true, alignment: 'center', margin: [0, 0, 0, 48] },
+            { text: signatures?.preparerName || '', bold: true, alignment: 'center' },
+          ] },
+        ]],
+      },
+      layout: 'noBorders',
+      margin: [0, 24, 0, 0],
     },
   );
 

@@ -26,7 +26,7 @@ export default function ImportsPage() {
   };
 
   return (
-    <div className="imports-page space-y-4 pb-28 max-w-[1600px] mx-auto">
+    <div className="imports-page space-y-4 pb-28 max-w-[1600px]">
       {/* Page Title & Subtitle */}
       <div>
         <h2 className="text-xl font-bold text-[var(--color-text)] tracking-tight mb-0.5">
@@ -118,6 +118,10 @@ export default function ImportsPage() {
                   isLoading={flow.isLoadingPreview || flow.isLoadingSession}
                   onEditMetadata={flow.handleRowEdit}
                   onUpdateRowStaging={flow.updateRowStaging}
+                  onPageChange={(page, pageSize) => {
+                    if (pageSize !== flow.pageSize) flow.setPageSize(pageSize);
+                    flow.setPage(page);
+                  }}
                 />
               </>
             )
@@ -158,6 +162,7 @@ export default function ImportsPage() {
           visible={flow.isEditModalOpen}
           sessionId={flow.currentSessionId}
           row={flow.editingRow}
+          mappingConfig={flow.session?.template?.mappingConfig}
           onClose={() => flow.setIsEditModalOpen(false)}
           onSuccess={() => {
             flow.refetchPreview();

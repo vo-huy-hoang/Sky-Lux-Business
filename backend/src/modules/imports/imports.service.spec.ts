@@ -1,3 +1,14 @@
+jest.mock('./dossier-import-code.util', () => {
+  const actual = jest.requireActual<typeof import('./dossier-import-code.util')>('./dossier-import-code.util');
+  const { importCodeManagerFixture } = jest.requireActual<typeof import('../../common/testing/import-fixtures')>('../../common/testing/import-fixtures');
+  return {
+    ...actual,
+    createDossierImportCodeAllocator: (_manager: unknown, organizationId: string, userId: string | undefined, now?: Date) =>
+      actual.createDossierImportCodeAllocator(importCodeManagerFixture() as unknown as import('typeorm').EntityManager, organizationId, userId, now),
+  };
+});
+
+import { validImportFixture } from '../../common/testing/import-fixtures';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { getQueueToken } from '@nestjs/bullmq';
@@ -422,7 +433,7 @@ describe('ImportsService', () => {
       const mockRow = {
         id: 'row-id',
         sessionId: 'session-id',
-        rawData: {},
+        rawData: validImportFixture({}),
         status: 'ERROR',
       };
       rowRepository.findOne.mockResolvedValue(mockRow);
@@ -457,11 +468,11 @@ describe('ImportsService', () => {
       const mockRow: any = {
         id: 'row-id',
         sessionId: 'session-id',
-        rawData: {
+        rawData: validImportFixture({
           'Tên hồ sơ': 'Tour Đà Nẵng 3N2Đ',
           'Ngày bắt đầu': '',
           'Ngày kết thúc': '',
-        },
+        }),
         normalizedData: {
           name: 'Tour Đà Nẵng 3N2Đ',
           warnings: [
@@ -482,11 +493,11 @@ describe('ImportsService', () => {
         'session-id',
         'row-id',
         {
-          rawData: {
+          rawData: validImportFixture({
             'Tên hồ sơ': 'Tour Đà Nẵng 3N2Đ',
             'Ngày bắt đầu': '02/12/2026',
             'Ngày kết thúc': '15/12/2026',
-          },
+          }),
         },
       );
 
@@ -532,7 +543,7 @@ describe('ImportsService', () => {
       const mockRow: any = {
         id: 'row-mapped',
         sessionId: 'session-mapped',
-        rawData: {},
+        rawData: validImportFixture({}),
         normalizedData: {
           name: 'Mapped Tour',
           warnings: [],
@@ -548,11 +559,11 @@ describe('ImportsService', () => {
         'session-mapped',
         'row-mapped',
         {
-          rawData: {
+          rawData: validImportFixture({
             'Tour Title': 'Tour Phú Quốc',
             Departure: '',
             Return: '15/12/2026',
-          },
+          }),
         },
       );
 
@@ -576,7 +587,7 @@ describe('ImportsService', () => {
       rowRepository.findOne.mockResolvedValue({
         id: 'row-id',
         sessionId: 'session-id',
-        rawData: {},
+        rawData: validImportFixture({}),
         status: 'VALID',
       });
 
@@ -620,6 +631,7 @@ describe('ImportsService', () => {
           id: 'row-1',
           sessionId: 'session-id',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: { code: 'D-001', name: 'Dossier 1' },
         },
       ];
@@ -636,7 +648,7 @@ describe('ImportsService', () => {
       expect(dataSource.transaction).toHaveBeenCalled();
       expect(dossierRepository.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          code: expect.stringMatching(/^\d{6}-DOSSIER-1$/),
+          code: expect.stringMatching(/^THUHA\d{4}1$/),
           createdBy: 'user-id',
           salesUserId: 'user-id',
         }),
@@ -657,6 +669,7 @@ describe('ImportsService', () => {
           id: 'row-1',
           sessionId: 'session-id',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             code: 'D-001',
             name: 'Dossier 1',
@@ -714,6 +727,7 @@ describe('ImportsService', () => {
           id: 'row-1',
           sessionId: 'session-id',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             code: 'D-001',
             name: 'Dossier 1',
@@ -771,6 +785,7 @@ describe('ImportsService', () => {
           id: 'row-1',
           sessionId: 'session-id',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             code: 'D-001',
             name: 'Dossier 1',
@@ -829,6 +844,7 @@ describe('ImportsService', () => {
           id: 'row-1',
           sessionId: 'session-id',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             code: 'D-002',
             name: 'Dossier 2',
@@ -890,6 +906,7 @@ describe('ImportsService', () => {
           id: 'row-1',
           sessionId: 'session-new-name-shared-contact',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             code: 'D-003',
             name: 'Dossier 3',
@@ -964,6 +981,7 @@ describe('ImportsService', () => {
           id: 'row-1',
           sessionId: 'session-non-destructive-reuse',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             code: 'D-SATGURU-1',
             name: 'SATGURU Tour 1',
@@ -978,6 +996,7 @@ describe('ImportsService', () => {
           id: 'row-2',
           sessionId: 'session-non-destructive-reuse',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             code: 'D-PARTNER-2',
             name: 'Partner Tour 2',
@@ -1070,6 +1089,7 @@ describe('ImportsService', () => {
           id: 'row-1',
           sessionId: 'session-id',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             code: 'D-001',
             name: 'Dossier 1',
@@ -1159,6 +1179,7 @@ describe('ImportsService', () => {
           id: 'row-new-regular',
           sessionId: 'session-regular-new-cust',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             code: 'TOUR-REG-01',
             name: 'Tour Da Nang 3N2D',
@@ -1246,6 +1267,7 @@ describe('ImportsService', () => {
           id: 'row-fail',
           sessionId: 'session-fail',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             code: 'TOUR-FAIL',
             name: 'Failing Tour',
@@ -1284,6 +1306,7 @@ describe('ImportsService', () => {
           id: 'row-rev-mult',
           sessionId: 'session-rev-mult',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             importFormat: CUSTOMER_BUDGET_FORMAT,
             code: 'TOUR-MULT-01',
@@ -1340,7 +1363,7 @@ describe('ImportsService', () => {
       expect(savedRevenueLines[0].grossAmount).toBeCloseTo(58_320_000, 2);
     });
 
-    it('should assign assignedSalesId on newly created regular and customer-budget customers to the uploading actor and omit system-import sentinel', async () => {
+    it('should assign the uploader to new customers and reject imports without an identifiable actor', async () => {
       const salesUser: CurrentUserPayload = {
         id: 'sales-a-uuid',
         organizationId: 'org-id',
@@ -1363,6 +1386,7 @@ describe('ImportsService', () => {
           id: 'row-reg',
           sessionId: 'session-assign-new',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             code: 'TOUR-REG-NEW',
             name: 'Regular New Customer Tour',
@@ -1374,6 +1398,7 @@ describe('ImportsService', () => {
           id: 'row-budget',
           sessionId: 'session-assign-new',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             code: 'TOUR-BUDGET-NEW',
             name: 'Budget New Customer Tour',
@@ -1428,6 +1453,7 @@ describe('ImportsService', () => {
           id: 'row-sys',
           sessionId: 'session-system',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             code: 'TOUR-SYS',
             name: 'System Tour',
@@ -1455,8 +1481,62 @@ describe('ImportsService', () => {
         cb(sysManager),
       );
 
-      await service.confirm('org-id', 'session-system');
-      expect(sysCreatedCustomers[0].assignedSalesId).toBeUndefined();
+      await expect(service.confirm('org-id', 'session-system')).rejects.toThrow(
+        'Không xác định được tài khoản đã import hồ sơ',
+      );
+      expect(sysCreatedCustomers).toHaveLength(0);
+    });
+
+    it('repairs a customer name previously saved as its code when confirming a budget import', async () => {
+      sessionRepository.findOne.mockResolvedValue({
+        id: 'session-placeholder',
+        organizationId: 'org-id',
+        uploadedBy: 'sales-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
+        errorRows: 0,
+      });
+      rowRepository.find.mockResolvedValue([{
+        id: 'row-placeholder',
+        sessionId: 'session-placeholder',
+        status: 'VALID',
+        rawData: validImportFixture({
+          'Tên khách hàng': 'Võ Huy Hoàng',
+          'Số điện thoại': '0974231560',
+          Email: 'huyhoangdn2005@gmail.com',
+          'Loại hình': 'INBOUND',
+        }),
+        normalizedData: {
+          name: 'Tour Codluck',
+          importFormat: CUSTOMER_BUDGET_FORMAT,
+          customerCode: 'HANDE2701',
+          customerName: 'Võ Huy Hoàng',
+          revenueLines: [],
+          costLines: [],
+        },
+      }]);
+      dossierRepository.create.mockImplementation((d: any) => d);
+      const customer = {
+        id: 'customer-placeholder', organizationId: 'org-id',
+        code: 'HANDE2701', displayName: 'HANDE2701',
+      };
+      const manager = {
+        findOne: jest.fn().mockImplementation((entity) => entity === Customer ? customer : { fullName: 'Sales User' }),
+        find: jest.fn().mockResolvedValue([]),
+        query: jest.fn().mockResolvedValue([]),
+        create: jest.fn((_entity, data) => data),
+        save: jest.fn().mockImplementation((_entity, data) => ({ id: 'saved-id', ...data })),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+      };
+      dataSource.transaction.mockImplementationOnce((cb: any) => cb(manager));
+      await service.confirm('org-id', 'session-placeholder');
+      expect(manager.update).toHaveBeenCalledWith(
+        Customer,
+        { id: customer.id, organizationId: 'org-id', displayName: 'HANDE2701' },
+        { displayName: 'Võ Huy Hoàng' },
+      );
+      expect(dossierRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ customerId: customer.id }),
+      );
     });
 
     it('should preserve original assignedSalesId and contact info when SALES_B reuses SALES_A customer while linking new dossier to SALES_B', async () => {
@@ -1493,6 +1573,7 @@ describe('ImportsService', () => {
           id: 'row-shared',
           sessionId: 'session-sales-b',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             code: 'TOUR-SHARED-B',
             name: 'Tour Cua Sales B',
@@ -1558,6 +1639,7 @@ describe('ImportsService', () => {
           id: 'row-op-confirm',
           sessionId: 'session-op-confirm',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: {
             code: 'TOUR-OP-CONF',
             name: 'Tour Uploaded By Sales Confirmed By Op',
@@ -1625,10 +1707,10 @@ describe('ImportsService', () => {
           id: 'row-immutable',
           sessionId: 'session-immutable-cost',
           status: 'VALID',
-          rawData: {
+          rawData: validImportFixture({
             __importFormat: CUSTOMER_BUDGET_FORMAT,
             __reconciliationResolution: 'PRESERVE_EXCEL_SUMMARY',
-          },
+          }),
           normalizedData: {
             code: 'TOUR-IMMUTABLE',
             name: 'Tour Immutable CostLines',
@@ -1696,6 +1778,7 @@ describe('ImportsService', () => {
       sessionRepository.findOne.mockResolvedValue({
         id: 'session-norm-confirm',
         organizationId: 'org-id',
+        uploadedBy: 'sales-a-uuid',
         status: ImportSessionStatus.READY_FOR_REVIEW,
         errorRows: 0,
       });
@@ -1705,7 +1788,7 @@ describe('ImportsService', () => {
           sessionId: 'session-norm-confirm',
           rowNumber: 1,
           status: 'VALID',
-          rawData: { __importFormat: CUSTOMER_BUDGET_FORMAT },
+          rawData: validImportFixture({ __importFormat: CUSTOMER_BUDGET_FORMAT }),
           normalizedData: {
             importFormat: CUSTOMER_BUDGET_FORMAT,
             name: 'Tour Codluck Normalized',
@@ -1799,6 +1882,7 @@ describe('ImportsService', () => {
           id: 'row-r1',
           sessionId: 'session-race',
           status: 'VALID',
+          rawData: validImportFixture({}),
           normalizedData: { code: 'D-RACE', name: 'Race Tour' },
         },
       ]);
@@ -1823,6 +1907,52 @@ describe('ImportsService', () => {
       );
       expect(lockMock).toHaveBeenCalledWith('pessimistic_write');
       expect(raceTxManager.save).not.toHaveBeenCalled();
+    });
+
+    it('sanitizes uploader relation in findOne using toPublicUser allowlist', async () => {
+      sessionRepository.findOne.mockResolvedValueOnce({
+        id: 'session-uploader-1',
+        organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
+        uploadedBy: 'u-uploader',
+        uploader: {
+          id: 'u-uploader',
+          fullName: 'Uploader User',
+          email: 'uploader@skylux.vn',
+          phone: '0909888777',
+          passwordHash: '$2b$10$secret',
+          refreshTokenHash: 'rt-secret',
+          authVersion: 4,
+          mustChangePassword: true,
+          twoFactorEnabled: false,
+          notificationPreferences: { dossierUpdates: true },
+          lastLoginAt: new Date('2026-01-01T00:00:00Z'),
+          department: {
+            id: 'dept-1',
+            name: 'Sales',
+            code: 'SALES',
+            manager: { id: 'mgr-1', passwordHash: 'nested-secret' },
+          },
+        },
+      });
+
+      const session = await service.findOne('org-id', 'session-uploader-1');
+      const uploader = session.uploader as any;
+
+      expect(uploader.fullName).toBe('Uploader User');
+      expect(uploader.passwordHash).toBeUndefined();
+      expect(uploader.refreshTokenHash).toBeUndefined();
+      expect(uploader.authVersion).toBeUndefined();
+      expect(uploader.mustChangePassword).toBeUndefined();
+      expect(uploader.twoFactorEnabled).toBeUndefined();
+      expect(uploader.notificationPreferences).toBeUndefined();
+      expect(uploader.lastLoginAt).toBeUndefined();
+      expect(uploader.phone).toBeUndefined();
+      expect(uploader.department).toEqual({
+        id: 'dept-1',
+        code: 'SALES',
+        name: 'Sales',
+      });
     });
   });
 });

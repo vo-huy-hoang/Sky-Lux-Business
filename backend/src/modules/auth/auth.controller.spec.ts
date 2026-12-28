@@ -133,4 +133,50 @@ describe('AuthController (HttpOnly Cookie Session - Ticket 04)', () => {
       expect.objectContaining({ path: '/' }),
     );
   });
+
+  it('changePassword rotates HttpOnly session cookies without returning tokens in JSON response', async () => {
+    mockAuthService.changePassword.mockResolvedValue({
+      message: 'Đổi mật khẩu thành công',
+      accessToken: 'rotated-pw-access',
+      refreshToken: 'rotated-pw-refresh',
+      user: { id: 'u1', email: 'a@skylux.vn', mustChangePassword: false },
+    });
+    const res = { cookie: jest.fn() } as any;
+    const req = { ip: '127.0.0.1', headers: { 'user-agent': 'jest' } } as any;
+
+    const body = await controller.changePassword(
+      'u1',
+      { currentPassword: 'OldPassword1', newPassword: 'NewPassword1' },
+      req,
+      res,
+    );
+
+    expect(mockAuthService.changePassword).toHaveBeenCalledWith(
+      'u1',
+      { currentPassword: 'OldPassword1', newPassword: 'NewPassword1' },
+      '127.0.0.1',
+      'jest',
+    );
+    expect(body).toEqual({
+      message: 'Đổi mật khẩu thành công',
+      user: { id: 'u1', email: 'a@skylux.vn', mustChangePassword: false },
+    });
+    expect((body as any).accessToken).toBeUndefined();
+    expect((body as any).refreshToken).toBeUndefined();
+    expect(res.cookie).toHaveBeenCalledWith(
+      'access_token',
+      'rotated-pw-access',
+      expect.objectContaining({ httpOnly: true, path: '/api' }),
+    );
+    expect(res.cookie).toHaveBeenCalledWith(
+      'refresh_token',
+      'rotated-pw-refresh',
+      expect.objectContaining({ httpOnly: true, path: '/api/auth/refresh' }),
+    );
+    expect(res.cookie).toHaveBeenCalledWith(
+      'csrf_token',
+      expect.any(String),
+      expect.objectContaining({ httpOnly: false, path: '/' }),
+    );
+  });
 });

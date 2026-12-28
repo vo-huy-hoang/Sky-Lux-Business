@@ -14,7 +14,6 @@ import { BusinessLine } from '../../master-data/entities/business-line.entity';
 import { MarketType } from '../../master-data/entities/market-type.entity';
 import { User } from '../../users/entities/user.entity';
 import { Estimate } from '../../estimates/entities/estimate.entity';
-import { Conversation } from '../../chat/entities/conversation.entity';
 import { DossierStatus, PriorityLevel } from '../../../common/enums';
 
 @Entity('dossiers')
@@ -30,6 +29,12 @@ import { DossierStatus, PriorityLevel } from '../../../common/enums';
   'salesUserId',
   'createdAt',
 ])
+@Index('idx_dossiers_import_number', [
+  'organizationId',
+  'importUserId',
+  'importPeriod',
+  'importCount',
+], { unique: true, where: '"import_count" IS NOT NULL' })
 export class Dossier extends BaseEntity {
   @Column({ name: 'organization_id', type: 'uuid' })
   organizationId: string;
@@ -39,6 +44,15 @@ export class Dossier extends BaseEntity {
 
   @Column({ name: 'display_code', type: 'varchar', length: 50, nullable: true })
   displayCode?: string;
+
+  @Column({ name: 'import_user_id', type: 'uuid', nullable: true })
+  importUserId?: string | null;
+
+  @Column({ name: 'import_period', type: 'varchar', length: 7, nullable: true })
+  importPeriod?: string | null;
+
+  @Column({ name: 'import_count', type: 'int', nullable: true })
+  importCount?: number | null;
 
   @Column({ type: 'varchar', length: 255 })
   name: string;
@@ -158,7 +172,4 @@ export class Dossier extends BaseEntity {
 
   @OneToMany(() => Estimate, (estimate) => estimate.dossier)
   estimates: Estimate[];
-
-  @OneToMany(() => Conversation, (conversation) => conversation.dossier)
-  conversations: Conversation[];
 }

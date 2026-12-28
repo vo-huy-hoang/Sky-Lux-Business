@@ -75,12 +75,14 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
         key: 'sales',
         width: '10%',
         render: (_: unknown, record: DossierItem) => (
-          <Space size={8}>
-            <Avatar size={28}>{record.salesUser?.fullName?.charAt(0)}</Avatar>
-            <Text className="max-w-full whitespace-nowrap">
+          <div className="flex min-w-0 items-center gap-2">
+            <Avatar size={28} className="shrink-0">
+              {record.salesUser?.fullName?.charAt(0)}
+            </Avatar>
+            <Text className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">
               {record.salesUser?.fullName || '-'}
             </Text>
-          </Space>
+          </div>
         ),
       },
       {
@@ -190,6 +192,7 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
     return allColumns.filter((column) => {
       const key = column.key as string;
       if (isOperator && ['priority', 'operator'].includes(key)) return false;
+      if (hasRole?.('CEO_ADMIN') && ['priority', 'operator'].includes(key)) return false;
       if (isSales && key === 'sales') return false;
       return true;
     });

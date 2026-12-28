@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
   BadRequestException,
   Optional,
@@ -14,7 +15,10 @@ import { CreatePaymentDto } from './dto/create-payment.dto';
 import { UpdatePaymentDto } from './dto/update-payment.dto';
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { RedisService } from '../../common/redis/redis.service';
-import { NotificationsService } from '../notifications/notifications.service';
+import {
+  dispatchNotifications,
+  NotificationsService,
+} from '../notifications/notifications.service';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
 import {
   formatVndCurrency,
@@ -36,8 +40,23 @@ const PAYMENT_MUTATION_PERMS = [
   'finance.manage',
 ];
 
+const PAYMENT_STREAM_ALLOWED_ROLES = [
+  'SUPER_ADMIN',
+  'CEO_ADMIN',
+  'DIRECTOR',
+  'ADMIN',
+  'ACCOUNTANT',
+];
+
+const PAYMENT_STREAM_ALLOWED_PERMISSIONS = [
+  'dossier.manage.all',
+  'finance.view',
+  'finance.manage',
+];
+
 @Injectable()
 export class PaymentsService {
+  private readonly logger = new Logger(PaymentsService.name);
   constructor(
     @InjectRepository(Payment)
     private readonly paymentRepository: Repository<Payment>,
@@ -187,31 +206,20 @@ export class PaymentsService {
       user.id,
     );
 
-    this.notificationsService?.publishOrganizationEvent({
-      type: 'payment.updated',
+    this.publishScopedPaymentEvent(
       organizationId,
-      data: { dossierId, paymentId: savedPayment.id },
-    });
+      dossier,
+      savedPayment.id,
+      user.id,
+    );
 
-    if (
-      this.notificationsService &&
-      dossier.salesUserId &&
-      dossier.salesUserId !== user.id
-    ) {
-      try {
-        await this.notificationsService.notify({
-          organizationId,
-          userId: dossier.salesUserId,
-          title: `Hồ sơ ${dossier.code} vừa được thanh toán`,
-          content: `Một khoản thanh toán trị giá ${formatVndCurrency(savedPayment.amount)} vừa được cập nhật cho hồ sơ ${dossier.code}.`,
-          type: 'DOSSIER',
-          linkUrl: `/dossiers/${dossierId}`,
-          metadata: { dossierId, paymentId: savedPayment.id },
-        });
-      } catch {
-        // Ignore notification errors
-      }
-    }
+    await this.notifyPaymentChange(
+      organizationId,
+      user,
+      dossier,
+      savedPayment,
+      'CREATED',
+    );
 
     return {
       data: this.toPaymentResponseDto(savedPayment),
@@ -361,11 +369,20 @@ export class PaymentsService {
       user.id,
     );
 
-    this.notificationsService?.publishOrganizationEvent({
-      type: 'payment.updated',
+    this.publishScopedPaymentEvent(
       organizationId,
-      data: { dossierId: savedPayment.dossierId, paymentId: savedPayment.id },
-    });
+      parentDossier,
+      savedPayment.id,
+      user.id,
+    );
+
+    await this.notifyPaymentChange(
+      organizationId,
+      user,
+      parentDossier,
+      savedPayment,
+      'UPDATED',
+    );
 
     return {
       data: this.toPaymentResponseDto(savedPayment),
@@ -407,6 +424,77 @@ export class PaymentsService {
     };
 
     return response;
+  }
+
+  private publishScopedPaymentEvent(
+    organizationId: string,
+    dossier: Pick<Dossier, 'id' | 'salesUserId' | 'operatorUserId'>,
+    paymentId: string,
+    actorUserId: string,
+  ): void {
+    const targetUserIds = [
+      ...new Set(
+        [dossier.salesUserId, dossier.operatorUserId, actorUserId].filter(
+          (uid): uid is string => Boolean(uid),
+        ),
+      ),
+    ];
+
+    this.notificationsService?.publishOrganizationEvent({
+      type: 'payment.updated',
+      organizationId,
+      data: { dossierId: dossier.id, paymentId },
+      targetUserIds,
+      allowedRoles: PAYMENT_STREAM_ALLOWED_ROLES,
+      allowedPermissions: PAYMENT_STREAM_ALLOWED_PERMISSIONS,
+    });
+  }
+
+  private async notifyPaymentChange(
+    organizationId: string,
+    actor: CurrentUserPayload,
+    dossier: Pick<Dossier, 'id' | 'code' | 'salesUserId' | 'operatorUserId'>,
+    payment: Payment,
+    action: 'CREATED' | 'UPDATED',
+  ): Promise<void> {
+    const isSupplierPayment =
+      payment.paymentDirection === PaymentDirection.SUPPLIER_PAYMENT;
+    const formattedAmount = formatVndCurrency(payment.amount);
+    const title = isSupplierPayment
+      ? action === 'CREATED'
+        ? `Hồ sơ ${dossier.code} ghi nhận chi NCC`
+        : `Hồ sơ ${dossier.code} cập nhật phiếu chi NCC`
+      : action === 'CREATED'
+        ? `Hồ sơ ${dossier.code} ghi nhận thu khách`
+        : `Hồ sơ ${dossier.code} cập nhật phiếu thu`;
+    const content = isSupplierPayment
+      ? action === 'CREATED'
+        ? `Khoản chi nhà cung cấp trị giá ${formattedAmount} vừa được ghi nhận cho hồ sơ ${dossier.code}.`
+        : `Phiếu chi nhà cung cấp trị giá ${formattedAmount} của hồ sơ ${dossier.code} vừa được cập nhật.`
+      : action === 'CREATED'
+        ? `Khoản thu khách hàng trị giá ${formattedAmount} vừa được ghi nhận cho hồ sơ ${dossier.code}.`
+        : `Phiếu thu khách hàng trị giá ${formattedAmount} của hồ sơ ${dossier.code} vừa được cập nhật.`;
+
+    await dispatchNotifications(
+      this.notificationsService,
+      {
+        organizationId,
+        userIds: [dossier.salesUserId, dossier.operatorUserId],
+        excludeUserId: actor.id,
+        title,
+        content,
+        type: 'PAYMENT',
+        linkUrl: `/dossiers/${dossier.id}`,
+        metadata: {
+          dossierId: dossier.id,
+          paymentId: payment.id,
+          paymentDirection: payment.paymentDirection,
+          action,
+        },
+        contextLabel: `thanh toán ${payment.id}`,
+      },
+      this.logger,
+    );
   }
 
   private async lockParentDossier(

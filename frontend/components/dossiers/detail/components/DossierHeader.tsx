@@ -41,8 +41,6 @@ export interface DossierHeaderProps {
   isCeoAdmin?: boolean;
   hasPayments?: boolean;
   currentEstimate?: EstimateItem;
-  hasOriginalFile?: boolean;
-  isLoadingEstimate?: boolean;
   onDeleted?: () => void;
 }
 
@@ -53,8 +51,6 @@ export function DossierHeader({
   isCeoAdmin = false,
   hasPayments = false,
   currentEstimate,
-  hasOriginalFile = false,
-  isLoadingEstimate = false,
   onDeleted,
 }: DossierHeaderProps) {
   const { message } = App.useApp();
@@ -62,7 +58,7 @@ export function DossierHeader({
   const [dangerModalOpen, setDangerModalOpen] = useState(false);
   const [displayCodeModalOpen, setDisplayCodeModalOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [isDownloadingOriginal, setIsDownloadingOriginal] = useState(false);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   const currentUser = useAuthStore((state) => state.user);
@@ -184,32 +180,30 @@ export function DossierHeader({
     }
   };
 
-  const handleDownloadOriginal = async () => {
-    if (!dossier?.id || !hasOriginalFile) return;
+  const handleExportExcel = async () => {
+    if (!dossier?.id) return;
     try {
-      setIsDownloadingOriginal(true);
-      const file = await dossiersService.downloadOriginalFile(dossier.id);
-      const extension = file.type.toLowerCase().includes('spreadsheetml')
-        ? '.xlsx'
-        : file.type.toLowerCase().includes('ms-excel')
-          ? '.xls'
-          : file.type.toLowerCase().includes('csv')
-            ? '.csv'
-            : '.xlsx';
-      const objectUrl = URL.createObjectURL(file);
+      setIsExportingExcel(true);
+      const [estimateResponse, { buildDossierExcel }] = await Promise.all([
+        estimatesService.getDossierEstimates(dossier.id),
+        import('@/lib/dossier-excel'),
+      ]);
+      const latest = [...(estimateResponse.data || [])].sort((a, b) => b.versionNo - a.versionNo)[0];
+      const estimate = latest?.id ? await estimatesService.getEstimate(latest.id) : undefined;
+      const objectUrl = URL.createObjectURL(buildDossierExcel(dossier, estimate));
       const link = document.createElement('a');
       link.href = objectUrl;
-      link.download = `${displayCode || dossier.code || 'ho-so'}-file-goc${extension}`;
+      link.download = `${(displayCode || dossier.code || 'ho-so').replace(/[\\/:*?"<>|]/g, '_')}.xlsx`;
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-      message.success('Đã tải tệp Excel gốc');
+      message.success('Đã xuất Excel chi tiết hồ sơ');
     } catch (error: any) {
       const errorText = error?.response?.data?.message || error?.message;
-      message.error(errorText || 'Không thể tải tệp Excel gốc');
+      message.error(errorText || 'Không thể xuất Excel chi tiết hồ sơ');
     } finally {
-      setIsDownloadingOriginal(false);
+      setIsExportingExcel(false);
     }
   };
 
@@ -246,9 +240,10 @@ export function DossierHeader({
         import('pdfmake/build/vfs_fonts'),
       ]);
       pdfMake.addVirtualFileSystem(vfs);
-      const logoDataUrl = await loadDossierPdfLogo();
+      const pdfMetadata = await dossiersService.getPdfMetadata(dossier.id, latestEstimate.id);
+      const logoDataUrl = await loadDossierPdfLogo(pdfMetadata.logoUrl);
       const pdfBlob = await pdfMake
-        .createPdf(buildDossierPdfDefinition(dossier, estimate!, logoDataUrl))
+        .createPdf(buildDossierPdfDefinition(dossier, estimate!, logoDataUrl, pdfMetadata))
         .getBlob();
       if (printWindow.closed) return;
 
@@ -405,18 +400,12 @@ export function DossierHeader({
         )}
         <Button
           icon={<DownloadOutlined />}
-          loading={isDownloadingOriginal}
-          disabled={isLoadingEstimate || !hasOriginalFile}
-          title={
-            isLoadingEstimate
-              ? 'Đang kiểm tra tệp Excel gốc'
-              : hasOriginalFile
-                ? 'Tải tệp Excel đã dùng để nhập hồ sơ'
-                : 'Hồ sơ này chưa có tệp Excel gốc được lưu'
-          }
-          onClick={handleDownloadOriginal}
+          loading={isExportingExcel}
+          disabled={!dossier?.id}
+          title="Xuất thông tin hồ sơ và dự toán mới nhất"
+          onClick={handleExportExcel}
         >
-          Tải file gốc
+          Tải file Excel
         </Button>
         <Button
           icon={<FilePdfOutlined />}

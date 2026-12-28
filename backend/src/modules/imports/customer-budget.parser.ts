@@ -17,6 +17,7 @@ import {
 } from '../../common/utils/estimate-valuation.util';
 import { formatVnd } from '../../common/utils/formatters.util';
 import type { ReconciliationResolution } from './imported-budget-payload.types';
+import { importMarketTypeCode } from './import-required-fields';
 
 export { EXCEL_VAT_DIVISOR };
 
@@ -146,7 +147,7 @@ function serviceCategoryCode(
   return 'OTHER';
 }
 
-function businessLineCode(value: string, marketType: string): string {
+export function businessLineCode(value: string, marketType: string): string {
   const normalizedValue = value.toUpperCase();
   const normalizedMarketType = marketType.toUpperCase();
 
@@ -163,24 +164,6 @@ function businessLineCode(value: string, marketType: string): string {
   if (normalizedMarketType.includes('OUTBOUND')) return 'TOUR_OUTBOUND';
   if (normalizedMarketType.includes('INBOUND')) return 'TOUR_INBOUND';
   return 'TOUR_DOMESTIC';
-}
-
-function marketTypeCode(value: string): string {
-  const normalized = value.toUpperCase();
-  if (normalized.includes('CHÂU ÂU') || normalized.includes('EU')) {
-    return 'INBOUND_EU';
-  }
-  if (normalized.includes('BẮC MỸ') || normalized.includes('US')) {
-    return 'INBOUND_US';
-  }
-  if (normalized.includes('CHÂU Á') || normalized.includes('ASIA')) {
-    return 'INBOUND_ASIA';
-  }
-  if (normalized.includes('OUTBOUND') || normalized.includes('QUỐC TẾ')) {
-    return 'OUTBOUND';
-  }
-  if (normalized.includes('INBOUND')) return 'INBOUND';
-  return 'DOMESTIC';
 }
 
 function isCategoryMarker(value: unknown): boolean {
@@ -623,6 +606,63 @@ const CUSTOMER_NAME_LABELS = [
   'TÊN KH',
 ];
 
+const CUSTOMER_CODE_LABELS = ['MA-KHACH-HANG', 'MA-KH'];
+
+function normalizeCodeLabel(value: string): string {
+  return slug(value.replace(/đ/gi, 'd'));
+}
+
+function isCustomerCodeLabel(value: string): boolean {
+  return CUSTOMER_CODE_LABELS.includes(normalizeCodeLabel(value.split(/[:：]/, 1)[0]));
+}
+
+function extractCustomerCodeFromHeader(
+  sheet: xlsx.WorkSheet,
+  headerRow: number,
+  maxCol: number,
+): string {
+  const readCode = (r: number, c: number): string => {
+    if (r < 0 || r >= headerRow || c < 0 || c > maxCol) return '';
+    const cell = sheet[xlsx.utils.encode_cell({ r, c })];
+    if (!cell || cell.v == null || cell.v instanceof Date || cell.t === 'e') return '';
+    const value = text(cell.w ?? cell.v);
+    const label = normalizeCodeLabel(value);
+    if (!value || CUSTOMER_CODE_LABELS.includes(label) ||
+      label === 'MA-HO-SO' || label === 'MA-HS' ||
+      isHeaderMetadataLabel(value)) return '';
+    return value;
+  };
+
+  for (let r = 0; r < headerRow; r++) {
+    for (let c = 0; c <= maxCol; c++) {
+      const raw = text(sheet[xlsx.utils.encode_cell({ r, c })]?.v);
+      if (!raw) continue;
+      const colon = raw.search(/[:：]/);
+      const label = normalizeCodeLabel(colon < 0 ? raw : raw.slice(0, colon));
+      if (!CUSTOMER_CODE_LABELS.includes(label)) continue;
+      if (colon >= 0) {
+        const inline = raw.slice(colon + 1).trim();
+        if (inline) return inline;
+      }
+      const merged = (sheet['!merges'] || []).find(
+        (range) => r >= range.s.r && r <= range.e.r && c >= range.s.c && c <= range.e.c,
+      );
+      const right = merged?.e.c ?? c;
+      for (let next = right + 1; next <= Math.min(right + 4, maxCol); next++) {
+        const cell = sheet[xlsx.utils.encode_cell({ r, c: next })];
+        if (cell?.v == null || text(cell.v) === '') continue;
+        const value = readCode(r, next);
+        if (value) return value;
+        break;
+      }
+      const below = (merged?.e.r ?? r) + 1;
+      const value = readCode(below, c);
+      if (value) return value;
+    }
+  }
+  return '';
+}
+
 const PHONE_LABELS = [
   'SỐ ĐIỆN THOẠI',
   'ĐIỆN THOẠI',
@@ -842,7 +882,7 @@ function extractCustomerHeaderContacts(
       if (!strVal || strVal.includes('|')) continue;
       const upperVal = strVal.toUpperCase();
 
-      if (matchesLabelList(upperVal, CUSTOMER_NAME_LABELS)) {
+      if (!isCustomerCodeLabel(strVal) && matchesLabelList(upperVal, CUSTOMER_NAME_LABELS)) {
         hasExplicitNameLabel = true;
         if (!customerName) {
           customerName = extractLabeledFieldValue({
@@ -1185,6 +1225,11 @@ export function parseCustomerBudgetWorkbook(
     costHeaderRow,
     headerMaxCol,
   );
+  const customerCode = extractCustomerCodeFromHeader(
+    sheet,
+    costHeaderRow,
+    Math.min(range.e.c, 100),
+  );
   let title = '';
   let dob = '';
   let route = '';
@@ -1288,7 +1333,7 @@ export function parseCustomerBudgetWorkbook(
   }
 
   businessLineName = businessLineName || text(cell('H13')) || 'TOUR';
-  marketTypeName = marketTypeName || text(cell('H15')) || 'NỘI ĐỊA';
+  // A missing classification must remain visible to staging validation.
 
   const startCode = formatDateCode(startDate);
   const code = `${startCode}-${slug(title).slice(0, 30)}`.slice(0, 50);
@@ -1664,7 +1709,7 @@ export function parseCustomerBudgetWorkbook(
   return {
     'Mã hồ sơ': code,
     'Tên hồ sơ': title,
-    'Mã khách hàng': '',
+    'Mã khách hàng': customerCode,
     'Tên khách hàng': customerName,
     'Số điện thoại': phone,
     Email: email,
@@ -1677,7 +1722,7 @@ export function parseCustomerBudgetWorkbook(
     __importFormat: CUSTOMER_BUDGET_FORMAT,
     __businessLineCode: businessLineCode(businessLineName, marketTypeName),
     __businessLineName: businessLineName,
-    __marketTypeCode: marketTypeCode(marketTypeName),
+    __marketTypeCode: importMarketTypeCode(marketTypeName) || '',
     __marketTypeName: marketTypeName,
     __revenueLines: revenueLines,
     __costLines: costLines,

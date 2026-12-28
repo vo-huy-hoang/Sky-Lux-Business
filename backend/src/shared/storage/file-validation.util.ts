@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import * as path from 'path';
 import {
-  CHAT_AND_DOCUMENT_EXTENSIONS,
+  DOCUMENT_AND_ATTACHMENT_EXTENSIONS,
   IMPORT_EXTENSIONS,
   UPLOAD_POLICY_CONFIG,
 } from './upload-policy.constants';
@@ -11,7 +11,7 @@ import type {
 } from './upload-policy.constants';
 
 export {
-  CHAT_AND_DOCUMENT_EXTENSIONS,
+  DOCUMENT_AND_ATTACHMENT_EXTENSIONS,
   IMPORT_EXTENSIONS,
   UPLOAD_POLICY_CONFIG,
 };
@@ -105,7 +105,6 @@ export function createUploadMulterOptions(
 
 const POLICY_ALLOWED_EXTENSIONS: Record<UploadPolicy, Set<string>> = {
   import: new Set(UPLOAD_POLICY_CONFIG.import.allowedExtensions),
-  chat: new Set(UPLOAD_POLICY_CONFIG.chat.allowedExtensions),
   document: new Set(UPLOAD_POLICY_CONFIG.document.allowedExtensions),
   attachment: new Set(UPLOAD_POLICY_CONFIG.attachment.allowedExtensions),
 };

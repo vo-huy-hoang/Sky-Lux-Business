@@ -10,6 +10,7 @@ import {
 } from '@ant-design/icons';
 import { DossierDangerDeleteModal } from '@/components/dossiers/DossierDangerDeleteModal';
 import { DossierPurgeModal } from '@/components/dossiers/DossierPurgeModal';
+import { SalesReportButton } from '@/components/dossiers/SalesReportButton';
 import {
   DossierActiveTable,
   DossierArchivedTable,
@@ -76,7 +77,8 @@ function DossiersContent() {
       }`}
       suppressHydrationWarning
     >
-      <div className="flex justify-end" suppressHydrationWarning>
+      <div className="flex flex-wrap justify-end gap-2" suppressHydrationWarning>
+        {isSales && !isCeoAdmin && !isOperator && <SalesReportButton />}
         <Link href="/imports">
           <Button
             icon={<FileExcelOutlined />}

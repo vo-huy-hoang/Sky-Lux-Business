@@ -168,7 +168,7 @@ describe('AuthService', () => {
       fullName: 'Test User',
       email: 'test@example.com',
       roles: ['SALES'],
-      permissions: ['chat.access'],
+      permissions: ['dossier.view.own'],
     };
 
     const authenticatedUser = {
@@ -332,13 +332,25 @@ describe('AuthService', () => {
 
   describe('Security Cache Invalidation (0ms Realtime Revocation)', () => {
     it('changePassword increments authVersion, revokes tokens, and immediately invalidates Redis auth-meta cache', async () => {
+      const configService = testingModule.get<ConfigService>(ConfigService);
+      const jwtService = testingModule.get<JwtService>(JwtService);
+      jest.spyOn(configService, 'get').mockReturnValue('test-jwt-secret');
+      jest.spyOn(jwtService, 'signAsync').mockResolvedValue('rotated-jwt');
+
       const mockUser = {
         id: 'user-uuid-1',
+        organizationId: 'org-1',
+        email: 'user1@skylux.vn',
+        fullName: 'User One',
+        employeeCode: 'EMP001',
         passwordHash: 'old-hashed-password',
         authVersion: 1,
+        roles: [{ id: 'role-sales', code: 'SALES', isSystem: false }],
       };
       mockUserRepository.findOne.mockResolvedValue(mockUser);
       mockUserRepository.save.mockImplementation((u: any) => Promise.resolve(u));
+      mockRefreshTokenRepository.create.mockImplementation((v: any) => v);
+      mockRefreshTokenRepository.save.mockResolvedValue({ id: 'rt-new' });
       mockRefreshTokenRepository.update.mockResolvedValue({ affected: 2 });
 
       const result = await service.changePassword('user-uuid-1', {
@@ -346,7 +358,17 @@ describe('AuthService', () => {
         newPassword: 'newPassword123',
       });
 
-      expect(result).toEqual({ message: 'Đổi mật khẩu thành công' });
+      expect(result).toEqual(
+        expect.objectContaining({
+          message: 'Đổi mật khẩu thành công',
+          accessToken: 'rotated-jwt',
+          refreshToken: 'rotated-jwt',
+          user: expect.objectContaining({
+            id: 'user-uuid-1',
+            mustChangePassword: false,
+          }),
+        }),
+      );
       expect(mockUser.authVersion).toBe(2);
       expect(mockUserRepository.save).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -361,6 +383,37 @@ describe('AuthService', () => {
       );
       // Redis auth-meta cache is actively deleted for 0ms realtime revocation
       expect(mockRedisService.del).toHaveBeenCalledWith('user:auth-meta:user-uuid-1');
+    });
+
+    it('rejects changePassword when user account is LOCKED or INACTIVE before minting new tokens', async () => {
+      mockUserRepository.findOne.mockResolvedValueOnce({
+        id: 'locked-u-1',
+        passwordHash: 'old-hashed-password',
+        status: UserStatus.LOCKED,
+        authVersion: 1,
+      });
+
+      await expect(
+        service.changePassword('locked-u-1', {
+          currentPassword: 'currentPassword123',
+          newPassword: 'newPassword123',
+        }),
+      ).rejects.toThrow(UnauthorizedException);
+
+      mockUserRepository.findOne.mockResolvedValueOnce({
+        id: 'inactive-u-1',
+        passwordHash: 'old-hashed-password',
+        status: UserStatus.INACTIVE,
+        authVersion: 1,
+      });
+
+      await expect(
+        service.changePassword('inactive-u-1', {
+          currentPassword: 'currentPassword123',
+          newPassword: 'newPassword123',
+        }),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(mockUserRepository.save).not.toHaveBeenCalled();
     });
 
     it('revokeUserTokens invalidates Redis auth-meta cache', async () => {

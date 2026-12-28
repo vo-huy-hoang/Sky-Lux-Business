@@ -250,21 +250,25 @@ export class AuthService {
     return {
       accessToken,
       refreshToken,
-      user: {
-        id: user.id,
-        organizationId: user.organizationId,
-        organizationName: user.organization?.name,
-        departmentId: user.departmentId,
-        departmentName: user.department?.name,
-        employeeCode: user.employeeCode,
-        fullName: user.fullName,
-        email: user.email,
-        phone: user.phone,
-        avatarUrl: user.avatarUrl,
-        mustChangePassword: Boolean(user.mustChangePassword),
-        roles: this.extractAuthenticRoleCodes(user.roles),
-        permissions,
-      },
+      user: this.buildSessionUser(user, permissions),
+    };
+  }
+
+  private buildSessionUser(user: User, permissions: string[]) {
+    return {
+      id: user.id,
+      organizationId: user.organizationId,
+      organizationName: user.organization?.name,
+      departmentId: user.departmentId,
+      departmentName: user.department?.name,
+      employeeCode: user.employeeCode,
+      fullName: user.fullName,
+      email: user.email,
+      phone: user.phone,
+      avatarUrl: user.avatarUrl,
+      mustChangePassword: Boolean(user.mustChangePassword),
+      roles: this.extractAuthenticRoleCodes(user.roles),
+      permissions,
     };
   }
 
@@ -558,12 +562,27 @@ export class AuthService {
     return { token };
   }
 
-  async changePassword(userId: string, changePasswordDto: ChangePasswordDto) {
+  async changePassword(
+    userId: string,
+    changePasswordDto: ChangePasswordDto,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
     const { currentPassword, newPassword } = changePasswordDto;
 
-    const user = await this.findUserWithPasswordHash({ id: userId });
+    const user = await this.findUserWithPasswordHash({ id: userId }, true);
     if (!user) {
       throw new NotFoundException('Người dùng không tồn tại');
+    }
+
+    if (user.status === UserStatus.LOCKED) {
+      throw new UnauthorizedException(
+        'Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.',
+      );
+    }
+
+    if (user.status === UserStatus.INACTIVE) {
+      throw new UnauthorizedException('Tài khoản chưa được kích hoạt.');
     }
 
     const isMatch = await bcrypt.compare(currentPassword, user.passwordHash);
@@ -582,11 +601,25 @@ export class AuthService {
     user.authVersion = (user.authVersion ?? 0) + 1;
     await this.userRepository.save(user);
 
-    // A password change invalidates every other active session, including the
-    // current refresh token. The client will sign in again with the new secret.
+    // Revoke every previous session (refresh tokens + auth-meta cache), then
+    // rotate a fresh HttpOnly session directly for the current caller so the
+    // browser does not need to re-transmit the new password via /auth/login.
     await this.revokeUserTokens(userId);
 
-    return { message: 'Đổi mật khẩu thành công' };
+    const permissions = await this.extractUserPermissions(user.roles);
+    const { accessToken, refreshToken } = await this.generateTokens(
+      user,
+      permissions,
+      ipAddress,
+      userAgent,
+    );
+
+    return {
+      message: 'Đổi mật khẩu thành công',
+      accessToken,
+      refreshToken,
+      user: this.buildSessionUser(user, permissions),
+    };
   }
 
   private async invalidateAuthMetaCache(userId: string): Promise<void> {

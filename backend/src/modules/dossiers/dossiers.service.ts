@@ -7,7 +7,10 @@ import {
   Optional,
   Logger,
 } from '@nestjs/common';
-import { NotificationsService } from '../notifications/notifications.service';
+import {
+  dispatchNotifications,
+  NotificationsService,
+} from '../notifications/notifications.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   DataSource,
@@ -24,6 +27,7 @@ import { Estimate } from '../estimates/entities/estimate.entity';
 import { Customer } from '../customers/entities/customer.entity';
 import { CustomerAccessPolicyService } from '../customers/customer-access-policy.service';
 import { User } from '../users/entities/user.entity';
+import { Organization } from '../organizations/entities/organization.entity';
 import { BusinessLine } from '../master-data/entities/business-line.entity';
 import { MarketType } from '../master-data/entities/market-type.entity';
 import { AuditLog } from '../audit-logs/entities/audit-log.entity';
@@ -36,7 +40,20 @@ import { CreateCommentDto } from './dto/create-comment.dto';
 import { QueryCommentDto } from './dto/query-comment.dto';
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { PaginatedResponse } from '../../common/interfaces/api-response.interface';
-import { DossierStatus, PaymentStatus } from '../../common/enums';
+import {
+  DossierStatus,
+  EstimateStatus,
+  PaymentDirection,
+  PaymentStatus,
+  UserStatus,
+} from '../../common/enums';
+import { resolvePeriodRange } from '../../common/utils/period-range.util';
+import {
+  latestApprovedEstimateJoinCondition,
+  VALUED_COST_NET_SQL,
+  VALUED_REVENUE_NET_SQL,
+  WORKBOOK_GROSS_SQL,
+} from '../financials/financial-read-model.sql';
 import { hasAuthenticSuperAdmin } from '../../common/constants/system-roles';
 import { toPublicUser } from '../../common/utils/public-user';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
@@ -510,6 +527,146 @@ export class DossiersService {
     return dossier;
   }
 
+  async getPdfMetadata(user: CurrentUserPayload, id: string, estimateId: string) {
+    const dossier = await this.findOne(user, id, false);
+    const organizationId = user.organizationId;
+    const estimate = await this.dataSource.getRepository(Estimate).findOne({
+      where: { id: estimateId, dossierId: id, organizationId },
+      select: { id: true, createdBy: true },
+    });
+    if (!estimate) throw new NotFoundException('Không tìm thấy dự toán của hồ sơ');
+
+    const [organization, director, preparer] = await Promise.all([
+      this.dataSource.getRepository(Organization).findOne({
+        where: { id: organizationId },
+        select: { id: true, logoUrl: true },
+      }),
+      this.userRepository.findOne({
+        where: { organizationId, status: UserStatus.ACTIVE, roles: { code: 'CEO_ADMIN', organizationId } },
+        select: { id: true, fullName: true, createdAt: true },
+        order: { createdAt: 'ASC', id: 'ASC' },
+      }),
+      (estimate.createdBy || dossier.createdBy)
+        ? this.userRepository.findOne({
+            where: { id: estimate.createdBy || dossier.createdBy, organizationId },
+            select: { id: true, fullName: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    return {
+      logoUrl: organization?.logoUrl,
+      directorName: director?.fullName,
+      preparerName: preparer?.fullName,
+    };
+  }
+
+  async getMySalesReport(user: CurrentUserPayload, month?: string) {
+    if (!user.roles.includes('SALES')) {
+      throw new ForbiddenException('Chỉ tài khoản sale được xuất báo cáo này');
+    }
+    if (
+      month !== undefined &&
+      (typeof month !== 'string' || !/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month))
+    ) {
+      throw new BadRequestException('Tháng báo cáo phải có định dạng YYYY-MM');
+    }
+
+    const organizationId = user.organizationId;
+    const lineSum = (table: string, expression: string) => `(
+      SELECT COALESCE(SUM(${expression}), 0) FROM ${table} line_value
+      WHERE line_value.estimate_id = estimate.id
+        AND line_value.organization_id = :organizationId
+        AND line_value.deleted_at IS NULL
+    )`;
+    const revenueNet = lineSum('estimate_revenue_lines', VALUED_REVENUE_NET_SQL('line_value'));
+    const revenueGross = lineSum('estimate_revenue_lines', WORKBOOK_GROSS_SQL('line_value'));
+    const costNet = lineSum('estimate_cost_lines', VALUED_COST_NET_SQL('line_value'));
+    const customerPaid = `(
+      SELECT COALESCE(SUM(payment.amount), 0) FROM payments payment
+      WHERE payment.dossier_id = dossier.id
+        AND payment.organization_id = :organizationId
+        AND payment.payment_direction = :receiptDirection
+        AND payment.status <> :cancelledPayment
+        AND payment.deleted_at IS NULL
+    )`;
+
+    const query = this.dataSource.getRepository(Dossier)
+      .createQueryBuilder('dossier')
+      .leftJoin('dossier.customer', 'customer')
+      .innerJoin('dossier.estimates', 'estimate',
+        latestApprovedEstimateJoinCondition('dossier', 'estimate'),
+        { approvedEstimateStatus: EstimateStatus.APPROVED, organizationId })
+      .where('dossier.organizationId = :organizationId', { organizationId })
+      .andWhere('dossier.salesUserId = :salesUserId', { salesUserId: user.id })
+      .andWhere('dossier.status = :lockedStatus', { lockedStatus: DossierStatus.LOCKED })
+      .andWhere('dossier.lockedAt IS NOT NULL')
+      .andWhere('estimate.approvedAt IS NOT NULL')
+      .andWhere(`EXISTS (
+        SELECT 1 FROM estimates imported
+        WHERE imported.dossier_id = dossier.id
+          AND imported.organization_id = :organizationId
+          AND imported.source_import_session_id IS NOT NULL
+          AND imported.deleted_at IS NULL
+      )`)
+      .setParameters({
+        receiptDirection: PaymentDirection.CUSTOMER_RECEIPT,
+        cancelledPayment: PaymentStatus.CANCELLED,
+      })
+      .select('dossier.id', 'id')
+      .addSelect('dossier.code', 'code')
+      .addSelect('dossier.displayCode', 'displayCode')
+      .addSelect('customer.displayName', 'customerName')
+      .addSelect('estimate.approvedAt', 'approvedAt')
+      .addSelect(revenueNet, 'revenueNet')
+      .addSelect(revenueGross, 'revenueGross')
+      .addSelect(costNet, 'costNet')
+      .addSelect(customerPaid, 'customerPaid')
+      .orderBy('estimate.approvedAt', 'DESC')
+      .addOrderBy('dossier.code', 'ASC');
+
+    if (month) {
+      const { startUtc, endUtc } = resolvePeriodRange('MONTHLY', `${month}-01`);
+      query.andWhere('estimate.approvedAt BETWEEN :startUtc AND :endUtc', { startUtc, endUtc });
+    }
+
+    const [rawRows, organization, director, salesUser] = await Promise.all([
+      query.getRawMany<Record<string, string>>(),
+      this.dataSource.getRepository(Organization).findOne({
+        where: { id: organizationId },
+        select: { id: true, logoUrl: true },
+      }),
+      this.userRepository.findOne({
+        where: { organizationId, status: UserStatus.ACTIVE, roles: { code: 'CEO_ADMIN', organizationId } },
+        select: { id: true, fullName: true, createdAt: true },
+        order: { createdAt: 'ASC', id: 'ASC' },
+      }),
+      this.userRepository.findOne({
+        where: { id: user.id, organizationId },
+        select: { id: true, fullName: true },
+      }),
+    ]);
+
+    return {
+      logoUrl: organization?.logoUrl,
+      directorName: director?.fullName,
+      salesName: salesUser?.fullName || user.fullName,
+      rows: rawRows.map((row) => {
+        const revenue = Math.round(Number(row.revenueNet || 0));
+        const cost = Math.round(Number(row.costNet || 0));
+        return {
+          id: row.id,
+          code: row.displayCode || row.code,
+          customerName: row.customerName || '—',
+          approvedAt: row.approvedAt,
+          revenue,
+          cost,
+          profit: revenue - cost,
+          receivable: Math.max(0, Math.round(Number(row.revenueGross || 0) - Number(row.customerPaid || 0))),
+        };
+      }),
+    };
+  }
+
   async create(
     user: CurrentUserPayload,
     createDossierDto: CreateDossierDto,
@@ -890,6 +1047,62 @@ export class DossiersService {
           operatorUserId: updatedDossier.operatorUserId ?? null,
         },
       });
+
+      if (this.notificationsService) {
+        const assignedSales =
+          updatedDossier.salesUserId &&
+          updatedDossier.salesUserId !== previousSalesUserId &&
+          updatedDossier.salesUserId !== user.id
+            ? updatedDossier.salesUserId
+            : null;
+        const assignedOperator =
+          updatedDossier.operatorUserId &&
+          updatedDossier.operatorUserId !== previousOperatorUserId &&
+          updatedDossier.operatorUserId !== user.id
+            ? updatedDossier.operatorUserId
+            : null;
+        const dossierName = updatedDossier.name || updatedDossier.code;
+        const assignerName = user.fullName || 'Quản trị viên';
+
+        const assignments = new Map<string, ('SALES' | 'OPERATOR')[]>();
+        if (assignedSales) {
+          assignments.set(assignedSales, ['SALES']);
+        }
+        if (assignedOperator) {
+          assignments.set(assignedOperator, [
+            ...(assignments.get(assignedOperator) || []),
+            'OPERATOR',
+          ]);
+        }
+
+        for (const [recipientId, assignedRoles] of assignments.entries()) {
+          const roleLabel =
+            assignedRoles.length === 2
+              ? 'Sales & Điều hành'
+              : assignedRoles[0] === 'SALES'
+                ? 'Sales'
+                : 'Điều hành';
+          try {
+            await this.notificationsService.notify({
+              organizationId: user.organizationId,
+              userId: recipientId,
+              title: `Bạn được phân công phụ trách hồ sơ ${updatedDossier.code}`,
+              content: `${assignerName} đã giao bạn vai trò ${roleLabel} cho hồ sơ "${dossierName}".`,
+              type: 'DOSSIER',
+              linkUrl: `/dossiers/${updatedDossier.id}`,
+              metadata: {
+                dossierId: updatedDossier.id,
+                action: 'ASSIGNED',
+                assignedRoles,
+              },
+            });
+          } catch (error) {
+            this.logger.warn(
+              `Không thể gửi thông báo bàn giao hồ sơ ${updatedDossier.id} tới ${recipientId}: ${(error as Error)?.message || error}`,
+            );
+          }
+        }
+      }
     }
     return updatedDossier;
   }
@@ -1447,35 +1660,42 @@ export class DossiersService {
           });
           if (parentComment && parentComment.userId !== user.id) {
             notifiedUserIds.add(parentComment.userId);
-            await this.notificationsService.notify({
-              organizationId: user.organizationId,
-              userId: parentComment.userId,
-              title: `Phản hồi mới trong hồ sơ ${dossier.code}`,
-              content: `${user.fullName || 'Đồng nghiệp'} đã phản hồi: "${snippet}"`,
-              type: 'DOSSIER',
-              linkUrl,
-              metadata: { dossierId, commentId: savedComment.id },
-            });
+            await dispatchNotifications(
+              this.notificationsService,
+              {
+                organizationId: user.organizationId,
+                userIds: [parentComment.userId],
+                excludeUserId: user.id,
+                title: `Phản hồi mới trong hồ sơ ${dossier.code}`,
+                content: `${user.fullName || 'Đồng nghiệp'} đã phản hồi: "${snippet}"`,
+                type: 'DOSSIER',
+                linkUrl,
+                metadata: { dossierId, commentId: savedComment.id },
+                contextLabel: `phản hồi bình luận hồ sơ ${dossierId}`,
+              },
+              this.logger,
+            );
           }
         }
 
-        const stakeholders = [
-          dossier.salesUserId,
-          dossier.operatorUserId,
-        ].filter((id): id is string =>
-          Boolean(id && id !== user.id && !notifiedUserIds.has(id)),
+        const stakeholders = [dossier.salesUserId, dossier.operatorUserId].filter(
+          (id): id is string => Boolean(id && !notifiedUserIds.has(id)),
         );
-        for (const targetId of stakeholders) {
-          await this.notificationsService.notify({
+        await dispatchNotifications(
+          this.notificationsService,
+          {
             organizationId: user.organizationId,
-            userId: targetId,
+            userIds: stakeholders,
+            excludeUserId: user.id,
             title: `Bình luận mới trong hồ sơ ${dossier.code}`,
             content: `${user.fullName || 'Đồng nghiệp'}: "${snippet}"`,
             type: 'DOSSIER',
             linkUrl,
             metadata: { dossierId, commentId: savedComment.id },
-          });
-        }
+            contextLabel: `bình luận hồ sơ ${dossierId}`,
+          },
+          this.logger,
+        );
       } catch (err) {
         this.logger.error(
           `Lỗi gửi thông báo bình luận hồ sơ ${dossierId}: ${err?.message}`,

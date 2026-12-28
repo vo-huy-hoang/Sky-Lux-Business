@@ -293,6 +293,7 @@ export default function UserModal() {
             >
               <Input.Password
                 prefix={<LockOutlined className="text-slate-400" />}
+                autoComplete="new-password"
                 placeholder={
                   isEditing
                     ? 'Để trống nếu không muốn đặt lại mật khẩu'

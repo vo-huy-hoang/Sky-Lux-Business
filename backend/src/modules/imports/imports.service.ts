@@ -9,7 +9,6 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, IsNull, EntityManager } from 'typeorm';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
-import { randomInt } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -50,6 +49,7 @@ import {
   normalizeCustomerEmail,
   normalizeCustomerPhone,
 } from './customer-contact-policy';
+import { matchCustomerCodeName } from './customer-code-name-match';
 import { CustomerIdentityIndex } from './queue/customer-identity-index';
 import {
   ImportedBudgetPayload,
@@ -57,7 +57,9 @@ import {
   ImportedRevenueLine,
   resolveReconciliationResolution,
 } from './imported-budget-payload.types';
-import { normalizeAndValidateStagingRowSync } from './staging-row-validator';
+import { normalizeAndValidateStagingRowSync, resolveStagingMappingKeys } from './staging-row-validator';
+import { evaluateImportRequirements, readImportMarketType } from './import-required-fields';
+import { createDossierImportCodeAllocator } from './dossier-import-code.util';
 import {
   findMatchingReturningCustomer,
   hasReturningCustomerLookupKey,
@@ -70,6 +72,7 @@ import {
 import { DossierWorkflowService } from '../approvals/dossier-workflow.service';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { ImportAccessPolicyService } from './import-access-policy.service';
+import { toPublicUser } from '../../common/utils/public-user';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
 import {
   computeLineAmounts,
@@ -130,19 +133,6 @@ function catalogCode(value: string, prefix: string, suffix = ''): string {
     0,
     50,
   );
-}
-
-function generateImportedDossierCode(name?: unknown): string {
-  const safeName = typeof name === 'string' && name.trim() ? name : 'DOSSIER';
-  const nameSlug = safeName
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-zA-Z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .toUpperCase()
-    .slice(0, 30);
-  const randomNumber = randomInt(100000, 1000000).toString();
-  return `${randomNumber}-${nameSlug || 'DOSSIER'}`.slice(0, 50);
 }
 
 export interface ConfirmedDossierSummary {
@@ -381,6 +371,12 @@ export class ImportsService {
       throw new NotFoundException(
         `Không tìm thấy phiên nhập dữ liệu với ID: ${id}`,
       );
+    }
+
+    if (authorizedSession.uploader) {
+      authorizedSession.uploader = toPublicUser(
+        authorizedSession.uploader,
+      ) as any;
     }
 
     if (authorizedSession.status === ImportSessionStatus.CONFIRMED) {
@@ -934,6 +930,26 @@ export class ImportsService {
           'Không có dòng dữ liệu hợp lệ nào để import.',
         );
       }
+      const nextDossierCode = await createDossierImportCodeAllocator(
+        transactionalEntityManager,
+        organizationId,
+        importingUserId,
+      );
+      const keys = resolveStagingMappingKeys(session.template?.mappingConfig);
+      for (const row of validRows) {
+        const raw = row.rawData || {};
+        const requirements = evaluateImportRequirements({
+          customerName: raw[keys.customerNameKey] ?? raw['Tên khách hàng'] ?? raw.customerName,
+          phone: raw[keys.phoneKey] ?? raw['Số điện thoại'] ?? raw['Số ĐT'] ?? raw.phone,
+          email: raw[keys.emailKey] ?? raw.Email ?? raw.email,
+          marketType: readImportMarketType(raw, session.template?.mappingConfig),
+        });
+        if (requirements.warnings.length) {
+          throw new BadRequestException(
+            `Dòng ${row.rowNumber}: ${requirements.warnings.map((warning) => warning.message).join(' ')}`,
+          );
+        }
+      }
       importedRowsCount = validRows.length;
 
       for (const row of validRows) {
@@ -1009,25 +1025,46 @@ export class ImportsService {
             phone: normalizeCustomerPhone(phone) || phone,
             email: normalizeCustomerEmail(email) || email,
           };
-          const existingCustomers = hasReturningCustomerLookupKey(identityQuery)
+          const existingCustomers = !customerCode && hasReturningCustomerLookupKey(identityQuery)
             ? await transactionalEntityManager.find(Customer, {
                 where: { organizationId },
                 order: { createdAt: 'ASC' },
               })
             : [];
-          const existingCustomer = findMatchingReturningCustomer(
-            existingCustomers,
-            identityQuery,
-          );
+          const existingCustomer = customerCode
+            ? await transactionalEntityManager.findOne(Customer, {
+                where: { organizationId, code: customerCode },
+              })
+            : findMatchingReturningCustomer(existingCustomers, identityQuery);
 
           if (existingCustomer) {
-            // Returning customer (matching normalized name + phone/email) is
-            // linked directly without modifying any master fields.
+            if (customerCode) {
+              const match = matchCustomerCodeName(
+                { code: customerCode, displayName: existingCustomer.displayName },
+                customerName,
+              );
+              if (match === 'CONFLICT') {
+                throw new BadRequestException(
+                  `Mã khách hàng ${customerCode} đang thuộc “${existingCustomer.displayName}”, khác tên trong Excel “${customerName}”. Vui lòng kiểm tra lại mã hoặc tên khách hàng.`,
+                );
+              }
+              if (match === 'PLACEHOLDER' && customerName?.trim()) {
+                const updated = await transactionalEntityManager.update(
+                  Customer,
+                  { id: existingCustomer.id, organizationId, displayName: existingCustomer.displayName },
+                  { displayName: customerName.trim() },
+                );
+                if (updated.affected === 0) {
+                  throw new BadRequestException(`Thông tin khách hàng ${customerCode} đã thay đổi. Vui lòng kiểm tra lại.`);
+                }
+              }
+            }
             resolvedCustomerId = existingCustomer.id;
           } else {
-            let generatedCode = `IMP-${id.slice(0, 8).toUpperCase()}`;
+            let generatedCode = customerCode || `IMP-${id.slice(0, 8).toUpperCase()}`;
             let suffix = 1;
             while (
+              !customerCode &&
               await transactionalEntityManager.findOne(Customer, {
                 where: { organizationId, code: generatedCode },
               })
@@ -1054,11 +1091,17 @@ export class ImportsService {
           );
         }
 
-        const businessLine = businessLineCode
-          ? await transactionalEntityManager.findOne(BusinessLine, {
-              where: { code: businessLineCode },
-            })
-          : null;
+        const businessLine =
+          (businessLineCode
+            ? await transactionalEntityManager.findOne(BusinessLine, {
+                where: { code: businessLineCode },
+              })
+            : null) ||
+          (businessLineName
+            ? await transactionalEntityManager.findOne(BusinessLine, {
+                where: { name: businessLineName },
+              })
+            : null);
         const marketType = marketTypeCode
           ? await transactionalEntityManager.findOne(MarketType, {
               where: { code: marketTypeCode },
@@ -1070,16 +1113,8 @@ export class ImportsService {
           dossierFields.endDate ||
           dossierFields.startDate;
 
-        const generatedDossierCode = generateImportedDossierCode(
-          dossierFields.name,
-        );
-        const resolvedDossierDisplayCode =
-          await resolveUniqueDisplayCodeInManager(
-            transactionalEntityManager,
-            Dossier,
-            organizationId,
-            buildInitialDisplayCode(generatedDossierCode),
-          );
+        const { code: generatedDossierCode, ...importNumber } = nextDossierCode();
+        const resolvedDossierDisplayCode = generatedDossierCode;
 
         // Map normalizedData directly to Dossier properties
         const dossierData = {
@@ -1089,6 +1124,7 @@ export class ImportsService {
             : {}),
           code: generatedDossierCode,
           displayCode: resolvedDossierDisplayCode,
+          ...importNumber,
           organizationId,
           status: legacyTargetStatus,
           customerId: resolvedCustomerId,
@@ -1422,8 +1458,7 @@ export class ImportsService {
         );
 
         const finalDossierId = savedDossier.id;
-        const finalCode =
-          savedDossier.code || generateImportedDossierCode(dossierFields.name);
+        const finalCode = savedDossier.code || generatedDossierCode;
         const linkedCustomer = resolvedCustomerId
           ? await transactionalEntityManager.findOne(Customer, {
               where: { id: resolvedCustomerId, organizationId },

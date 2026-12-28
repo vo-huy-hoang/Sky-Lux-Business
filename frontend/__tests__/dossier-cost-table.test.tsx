@@ -794,7 +794,7 @@ describe("Phase 36, 37 & 38: Dossier Cost, Revenue, Workflow & Rapid Actions Int
       expect(screen.queryByText(/Loại hình:/i)).not.toBeInTheDocument();
     });
 
-    it("DossierHeader render nút Sửa dự toán và Tải file gốc", () => {
+    it("DossierHeader render nút Sửa dự toán và Tải file Excel", () => {
       const mockDossier = {
         id: "dossier-123",
         code: "DOS-2026-001",
@@ -806,7 +806,7 @@ describe("Phase 36, 37 & 38: Dossier Cost, Revenue, Workflow & Rapid Actions Int
         "href",
         "/dossiers/dossier-123/edit-import",
       );
-      expect(screen.getByText("Tải file gốc")).toBeInTheDocument();
+      expect(screen.getByText("Tải file Excel")).toBeInTheDocument();
     });
 
     it("DossierHeader ẩn nút Sửa dự toán khi hồ sơ đã bị LOCKED", () => {
@@ -817,7 +817,7 @@ describe("Phase 36, 37 & 38: Dossier Cost, Revenue, Workflow & Rapid Actions Int
       };
       renderWithQuery(<DossierHeader dossier={mockDossier} />);
       expect(screen.queryByText("Sửa dự toán")).not.toBeInTheDocument();
-      expect(screen.getByText("Tải file gốc")).toBeInTheDocument();
+      expect(screen.getByText("Tải file Excel")).toBeInTheDocument();
     });
 
     it("DossierWorkflowActionBar không lặp nút Sửa dự toán ở thanh cố định cuối trang", () => {

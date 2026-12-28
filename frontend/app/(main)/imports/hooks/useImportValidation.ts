@@ -93,13 +93,10 @@ function buildMissingCustomerDescription(
     const fieldList = missingCustomerInfo.labels
       .map((label) => label.toLowerCase())
       .join(", ");
-    const actionHint = missingCustomerInfo.missingName
-      ? " Vui lòng bổ sung Tên khách hàng trước khi xác nhận import."
-      : " Bạn vẫn có thể xác nhận hoặc bổ sung trước khi tạo hồ sơ.";
-    return `Khách hàng chưa có ${fieldList}.${actionHint}`;
+    return `Khách hàng chưa có ${fieldList}. Vui lòng bổ sung đầy đủ trước khi xác nhận import.`;
   }
 
-  return "Khách hàng chưa có số điện thoại và email. Bạn vẫn có thể xác nhận hoặc bổ sung trước khi tạo hồ sơ.";
+  return "Vui lòng bổ sung đầy đủ tên khách hàng, số điện thoại và email trước khi import.";
 }
 
 export function analyzeImportHeaderWarnings(params: {

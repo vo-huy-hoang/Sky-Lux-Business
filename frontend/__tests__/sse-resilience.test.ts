@@ -1,4 +1,4 @@
-import { calculateBackoffWithJitter } from '../hooks/chat';
+import { calculateBackoffWithJitter } from '../lib/backoff';
 import { useUIStore } from '../lib/stores/ui-store';
 
 describe('Phase 21: SSE Resilience & Exponential Backoff with Full Jitter', () => {

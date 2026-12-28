@@ -47,7 +47,6 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
   { code: 'audit.view', name: 'Xem nhật ký kiểm toán', module: 'AUDIT' },
   { code: 'task.view', name: 'Xem công việc', module: 'TASK' },
   { code: 'task.manage', name: 'Quản lý công việc', module: 'TASK' },
-  { code: 'chat.access', name: 'Sử dụng hệ thống chat', module: 'CHAT' },
   { code: 'kpi.view', name: 'Xem KPI cá nhân', module: 'KPI' },
   { code: 'kpi.view.team', name: 'Xem KPI phòng ban', module: 'KPI' },
   { code: 'kpi.view.all', name: 'Xem toàn bộ KPI', module: 'KPI' },

@@ -1,14 +1,43 @@
 'use client';
 
-import React, { useMemo } from 'react';
-import { Card, Col, Empty, Skeleton } from 'antd';
-import type { ChartOptions } from 'chart.js';
+import React, { useMemo, useState } from 'react';
+import { Alert, Button, Card, Col, Empty, Segmented, Skeleton } from 'antd';
+import { useQuery } from '@tanstack/react-query';
+import type { BarElement, ChartOptions, Plugin } from 'chart.js';
 import { Bar, Doughnut } from 'react-chartjs-2';
 import '@/lib/chart-setup';
 import { DossierItem } from '@/types/dossier';
 import { WidgetErrorBoundary } from '@/components/common/widget-error-boundary';
 import { themeTokens } from '@/lib/theme/tokens.config';
 import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
+import { queryKeys } from '@/lib/query-keys';
+import { dashboardsService } from '@/services/dashboards.service';
+import type { SalesDossierTrendPeriod } from '@/types/dashboard';
+
+const salesDossierValueLabels: Plugin<'bar'> = {
+  id: 'salesDossierValueLabels',
+  afterDatasetsDraw(chart) {
+    const { ctx, chartArea } = chart;
+    const bars = chart.getDatasetMeta(0).data as BarElement[];
+    const values = chart.data.datasets[0]?.data || [];
+    ctx.save();
+    ctx.font = `${chart.width < 480 ? 10 : 12}px ${themeTokens.font.sans}`;
+    ctx.fillStyle = themeTokens.neutral.text;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    let previousRight = -Infinity;
+    bars.forEach((bar, index) => {
+      const value = values[index];
+      if (typeof value !== 'number') return;
+      const label = value.toLocaleString('vi-VN');
+      const halfWidth = ctx.measureText(label).width / 2;
+      if (bar.x - halfWidth < previousRight + 4 || bar.x < chartArea.left || bar.x > chartArea.right) return;
+      ctx.fillText(label, bar.x, bar.y - 4);
+      previousRight = bar.x + halfWidth;
+    });
+    ctx.restore();
+  },
+};
 
 function getStatus(status?: string) {
   return getDossierStatusMeta(status);
@@ -41,13 +70,23 @@ function buildDailyCounts(items: DossierItem[]) {
 interface DossierOperationalChartsProps {
   dossiers: DossierItem[];
   isLoadingDossiers: boolean;
+  salesUserId?: string;
 }
 
 export default function DossierOperationalCharts({
   dossiers,
   isLoadingDossiers,
+  salesUserId,
 }: DossierOperationalChartsProps) {
+  const [period, setPeriod] = useState<SalesDossierTrendPeriod>('DAILY');
+  const salesTrend = useQuery({
+    queryKey: queryKeys.dashboards.salesDossierTrend(salesUserId || '', period),
+    queryFn: ({ signal }) => dashboardsService.getSalesDossierTrend(period, { signal }),
+    enabled: Boolean(salesUserId),
+  });
   const dailyCounts = useMemo(() => buildDailyCounts(dossiers), [dossiers]);
+  const trendCounts = salesUserId ? salesTrend.data || [] : dailyCounts;
+  const periodLabel = period === 'DAILY' ? 'ngày' : period === 'MONTHLY' ? 'tháng' : 'năm';
   const statusCounts = useMemo(() => {
     return dossiers.reduce<Record<string, number>>((acc, item) => {
       acc[item.status] = (acc[item.status] || 0) + 1;
@@ -58,6 +97,7 @@ export default function DossierOperationalCharts({
   const barOptions: ChartOptions<'bar'> = {
     responsive: true,
     maintainAspectRatio: false,
+    layout: salesUserId ? { padding: { top: 20 } } : undefined,
     plugins: {
       legend: { display: false },
       tooltip: {
@@ -82,14 +122,16 @@ export default function DossierOperationalCharts({
   };
 
   const barData = {
-    labels: dailyCounts.map((item) => item.label),
+    labels: trendCounts.map((item) => item.label),
     datasets: [
       {
-        data: dailyCounts.map((item) => item.count),
-        backgroundColor: themeTokens.brand.primary[700],
-        borderRadius: 999,
+        data: trendCounts.map((item) => item.count),
+        backgroundColor: salesUserId ? themeTokens.charts.salesDossierTrendBar : themeTokens.brand.primary[700],
+        borderRadius: salesUserId ? 0 : 999,
         borderSkipped: false,
-        barThickness: 18,
+        ...(salesUserId
+          ? { categoryPercentage: 0.82, barPercentage: 0.94, maxBarThickness: 64 }
+          : { barThickness: 18 }),
       },
     ],
   };
@@ -111,16 +153,42 @@ export default function DossierOperationalCharts({
   return (
     <>
       <Col xs={24} xl={14}>
-        <WidgetErrorBoundary title="Hồ sơ tạo theo ngày">
+        <WidgetErrorBoundary title="Hồ sơ tạo theo thời gian">
           <Card
             className="skylux-card h-full"
-            title={<span className="font-bold text-slate-900">Hồ sơ tạo theo ngày</span>}
+            title={<span className="font-bold text-slate-900">Hồ sơ tạo theo {periodLabel}</span>}
+            extra={salesUserId && (
+              <Segmented
+                aria-label="Khoảng thời gian biểu đồ hồ sơ"
+                size="small"
+                value={period}
+                onChange={(value) => setPeriod(value as SalesDossierTrendPeriod)}
+                options={[
+                  { label: 'Ngày', value: 'DAILY' },
+                  { label: 'Tháng', value: 'MONTHLY' },
+                  { label: 'Năm', value: 'YEARLY' },
+                ]}
+              />
+            )}
           >
             <div className="h-[288px]">
-              {isLoadingDossiers ? (
+              {(salesUserId ? salesTrend.isLoading : isLoadingDossiers) ? (
                 <Skeleton active paragraph={{ rows: 8 }} />
-              ) : dossiers.length ? (
-                <Bar data={barData} options={barOptions} />
+              ) : salesUserId && salesTrend.isError ? (
+                <Alert
+                  type="error"
+                  showIcon
+                  title="Không thể tải thống kê hồ sơ"
+                  action={<Button size="small" onClick={() => salesTrend.refetch()}>Thử lại</Button>}
+                />
+              ) : trendCounts.length && (salesUserId || dossiers.length) ? (
+                <Bar
+                  data={barData}
+                  options={barOptions}
+                  plugins={salesUserId ? [salesDossierValueLabels] : []}
+                  aria-label={`Hồ sơ tạo theo ${periodLabel}`}
+                  role="img"
+                />
               ) : (
                 <Empty description="Chưa có dữ liệu hồ sơ để hiển thị biểu đồ" />
               )}

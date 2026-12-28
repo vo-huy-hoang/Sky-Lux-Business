@@ -11,7 +11,6 @@ import {
   DollarOutlined,
   FileExcelOutlined,
   ShopOutlined,
-  MessageOutlined,
   AuditOutlined,
   CheckCircleOutlined,
   TeamOutlined,
@@ -81,16 +80,6 @@ export function ClientHeader() {
         <a href="#features" onClick={(e) => handleScrollTo(e, 'features')} className="py-1.5 block">
           <div className="font-bold text-sm text-(--color-text)">CRM Khách Hàng & Nhà Cung Cấp</div>
           <div className="text-xs text-(--color-text-muted)">Danh bạ khách hàng B2B/B2C, quản lý đối tác khách sạn, xe và vé tour</div>
-        </a>
-      ),
-    },
-    {
-      key: 'realtime-chat',
-      icon: <MessageOutlined style={{ color: themeTokens.semantic.purple.main }} />,
-      label: (
-        <a href="#features" onClick={(e) => handleScrollTo(e, 'features')} className="py-1.5 block">
-          <div className="font-semibold text-sm text-(--color-text)">Trò Chuyện & SSE Thời Gian Thực</div>
-          <div className="text-xs text-(--color-text-muted)">Thông báo in-app và chat nội bộ theo từng tour, không tốn phí bên thứ 3</div>
         </a>
       ),
     },

@@ -2,23 +2,6 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 
 export type SSEStreamStatus = 'connected' | 'reconnecting' | 'offline' | 'reconnect_failed';
-export type ChatStreamStatus = 'idle' | SSEStreamStatus;
-
-export function computeCombinedConnectionStatus(
-  notificationsStatus: SSEStreamStatus,
-  chatStatus: ChatStreamStatus,
-): SSEStreamStatus {
-  if (notificationsStatus === 'offline' || chatStatus === 'offline') {
-    return 'offline';
-  }
-  if (notificationsStatus === 'reconnect_failed' || chatStatus === 'reconnect_failed') {
-    return 'reconnect_failed';
-  }
-  if (notificationsStatus === 'reconnecting' || chatStatus === 'reconnecting') {
-    return 'reconnecting';
-  }
-  return 'connected';
-}
 
 export interface UIState {
   sidebarCollapsed: boolean;
@@ -31,12 +14,11 @@ export interface UIState {
   activeModalId: string | null;
   openModal: (modalId: string) => void;
   closeModal: () => void;
+  notificationSoundEnabled: boolean;
+  toggleNotificationSound: () => void;
+  setNotificationSoundEnabled: (enabled: boolean) => void;
   connectionStatus: SSEStreamStatus;
   setConnectionStatus: (status: SSEStreamStatus) => void;
-  notificationsStatus: SSEStreamStatus;
-  setNotificationsStatus: (status: SSEStreamStatus) => void;
-  chatStatus: ChatStreamStatus;
-  setChatStatus: (status: ChatStreamStatus) => void;
   reconnectAttempt: number;
   setReconnectAttempt: (attempt: number) => void;
   reconnectTrigger: number;
@@ -60,20 +42,15 @@ export const useUIStore = create<UIState>()(
       activeModalId: null,
       openModal: (modalId: string) => set({ activeModalId: modalId }),
       closeModal: () => set({ activeModalId: null }),
+      notificationSoundEnabled: true,
+      toggleNotificationSound: () =>
+        set((state) => ({
+          notificationSoundEnabled: !state.notificationSoundEnabled,
+        })),
+      setNotificationSoundEnabled: (enabled: boolean) =>
+        set({ notificationSoundEnabled: enabled }),
       connectionStatus: 'connected',
       setConnectionStatus: (status) => set({ connectionStatus: status }),
-      notificationsStatus: 'connected',
-      setNotificationsStatus: (status) =>
-        set((state) => ({
-          notificationsStatus: status,
-          connectionStatus: computeCombinedConnectionStatus(status, state.chatStatus),
-        })),
-      chatStatus: 'idle',
-      setChatStatus: (status) =>
-        set((state) => ({
-          chatStatus: status,
-          connectionStatus: computeCombinedConnectionStatus(state.notificationsStatus, status),
-        })),
       reconnectAttempt: 0,
       setReconnectAttempt: (attempt) => set({ reconnectAttempt: attempt }),
       reconnectTrigger: 0,
@@ -91,7 +68,33 @@ export const useUIStore = create<UIState>()(
       partialize: (state) => ({
         sidebarCollapsed: state.sidebarCollapsed,
         themeMode: state.themeMode,
+        notificationSoundEnabled: state.notificationSoundEnabled,
       }),
     },
   ),
 );
+
+export function bindUIStoreCrossTabSync(
+  target?: Pick<EventTarget, 'addEventListener' | 'removeEventListener'> | null,
+): () => void {
+  const eventTarget =
+    target !== undefined
+      ? target
+      : typeof window !== 'undefined'
+        ? window
+        : null;
+  if (!eventTarget) return () => {};
+
+  const storageKey = useUIStore.persist.getOptions().name;
+  const handleStorage = (event: Event) => {
+    const storageEvent = event as StorageEvent;
+    if (storageEvent.key === storageKey || storageEvent.key === null) {
+      void useUIStore.persist.rehydrate();
+    }
+  };
+
+  eventTarget.addEventListener('storage', handleStorage);
+  return () => {
+    eventTarget.removeEventListener('storage', handleStorage);
+  };
+}

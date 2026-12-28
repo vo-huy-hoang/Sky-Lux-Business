@@ -115,6 +115,22 @@ export class ReportsController {
     });
   }
 
+  @Post('export-data')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('report.export')
+  async exportData(
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('departmentId') departmentId: string,
+    @CurrentUser('roles') roles: string[],
+    @CurrentUser('permissions') permissions: string[],
+    @Body() request: ReportExportDto,
+  ) {
+    return this.reportsService.getExportData(
+      organizationId, userId, request, { userId, departmentId, roles, permissions },
+    );
+  }
+
   @Post('export')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('report.export')

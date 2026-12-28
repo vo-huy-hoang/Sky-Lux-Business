@@ -1070,4 +1070,114 @@ describe('TasksService', () => {
       ).resolves.toEqual({ restored: true });
     });
   });
+
+  describe('Group 2: Task completion & extension notifications', () => {
+    it('notifies task creator when assignee completes a non-KPI task', async () => {
+      const assignedTask = {
+        ...mockTask,
+        id: 'task-complete-1',
+        title: 'Chốt danh sách đoàn',
+        createdBy: 'manager-uuid',
+        assignedTo: mockUserPayload.id,
+        status: TaskStatus.IN_PROGRESS,
+      } as unknown as Task;
+
+      (taskRepository.findOne as jest.Mock).mockResolvedValue(assignedTask);
+      (taskRepository.save as jest.Mock).mockImplementation(async (t) => t);
+
+      await service.completeTask(mockUserPayload, 'task-complete-1', {
+        comment: 'Đã hoàn tất gửi khách',
+      });
+
+      expect(notificationsService.notify).toHaveBeenCalledTimes(1);
+      expect(notificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          organizationId: 'org-uuid',
+          userId: 'manager-uuid',
+          type: 'TASK',
+          linkUrl: '/tasks',
+          metadata: expect.objectContaining({
+            taskId: 'task-complete-1',
+            action: 'COMPLETED',
+          }),
+        }),
+      );
+    });
+
+    it('notifies assignee when manager extends task due date', async () => {
+      const taskToExtend = {
+        ...mockTask,
+        id: 'task-extend-1',
+        title: 'Chuẩn bị visa đoàn',
+        createdBy: 'manager-uuid',
+        assignedTo: mockUserPayload.id,
+        status: TaskStatus.IN_PROGRESS,
+      } as unknown as Task;
+
+      (taskRepository.findOne as jest.Mock).mockResolvedValue(taskToExtend);
+      (taskRepository.save as jest.Mock).mockImplementation(async (t) => t);
+
+      await service.requestExtension(mockManagerPayload, 'task-extend-1', {
+        dueDate: '2026-12-30T10:00:00.000Z',
+        reason: 'Khách bổ sung hộ chiếu',
+      });
+
+      expect(notificationsService.notify).toHaveBeenCalledTimes(1);
+      expect(notificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          organizationId: 'org-uuid',
+          userId: mockUserPayload.id,
+          type: 'TASK',
+          linkUrl: '/tasks',
+          metadata: expect.objectContaining({
+            taskId: 'task-extend-1',
+            action: 'EXTENDED',
+          }),
+        }),
+      );
+    });
+
+    it('suppresses duplicate task-completed notification only when KPI sync succeeded for the same creator', async () => {
+      const kpiLinkedTask = {
+        ...mockTask,
+        id: 'task-kpi-1',
+        title: 'Gọi khách hàng mới',
+        createdBy: 'manager-uuid',
+        assignedTo: mockUserPayload.id,
+        status: TaskStatus.IN_PROGRESS,
+        kpiTargetId: 'kpi-1',
+        kpiTarget: {
+          id: 'kpi-1',
+          userId: mockUserPayload.id,
+          createdBy: 'manager-uuid',
+        },
+      } as unknown as Task;
+
+      (taskRepository.findOne as jest.Mock).mockResolvedValue({
+        ...kpiLinkedTask,
+      });
+      (taskRepository.save as jest.Mock).mockImplementation(async (t) => t);
+      kpisService.recordTaskLinkedCompletion.mockResolvedValueOnce({});
+
+      await service.completeTask(mockUserPayload, 'task-kpi-1', {});
+      expect(notificationsService.notify).not.toHaveBeenCalled();
+
+      // If KPI sync fails (non-403 error swallowed), task completion notification still fires
+      (taskRepository.findOne as jest.Mock).mockResolvedValue({
+        ...kpiLinkedTask,
+      });
+      kpisService.recordTaskLinkedCompletion.mockRejectedValueOnce(
+        new Error('Transient KPI failure'),
+      );
+
+      await service.completeTask(mockUserPayload, 'task-kpi-1', {});
+      expect(notificationsService.notify).toHaveBeenCalledTimes(1);
+      expect(notificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'manager-uuid',
+          metadata: expect.objectContaining({ action: 'COMPLETED' }),
+        }),
+      );
+    });
+  });
 });

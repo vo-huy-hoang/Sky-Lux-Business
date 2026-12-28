@@ -135,6 +135,7 @@ describe('DossierWorkflowService', () => {
       approvalRepository,
       historyRepository,
       manager,
+      dataSource,
       notificationsService,
       auditLogsService,
       redisService,
@@ -1458,6 +1459,136 @@ describe('DossierWorkflowService', () => {
       await expect(
         context.service.submit(user, dossier.id, { marketTypeId: 'invalid-mt' }),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it('notifies both assigned Sales and Operator when CEO approves a dossier', async () => {
+      const context = createService();
+      const ceoUser: CurrentUserPayload = {
+        ...user,
+        id: 'ceo-user',
+        fullName: 'CEO Admin',
+        roles: ['CEO_ADMIN'],
+        permissions: ['*'],
+      };
+      const reviewDossier = {
+        ...dossier,
+        status: DossierStatus.IN_REVIEW,
+        salesUserId: 'sales-user',
+        operatorUserId: 'operator-user',
+      } as Dossier;
+      const reviewEstimate = {
+        ...estimate,
+        status: EstimateStatus.IN_REVIEW,
+      } as Estimate;
+
+      context.dossierRepository.findOne.mockResolvedValue(reviewDossier);
+      context.estimateRepository.findOne.mockResolvedValue(reviewEstimate);
+      context.dossierRepository.save.mockImplementation(async (d) => d);
+      context.estimateRepository.save.mockImplementation(async (e) => e);
+      context.approvalRepository.findOne.mockResolvedValue(null);
+      context.approvalRepository.save.mockImplementation(async (a) => a);
+      context.historyRepository.save.mockImplementation(async (h) => h);
+
+      await context.service.approve(ceoUser, dossier.id, {});
+
+      expect(context.notificationsService.notify).toHaveBeenCalledTimes(2);
+      expect(context.notificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'sales-user',
+          type: 'DOSSIER',
+          metadata: expect.objectContaining({ action: 'APPROVE' }),
+        }),
+      );
+      expect(context.notificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'operator-user',
+          type: 'DOSSIER',
+          metadata: expect.objectContaining({ action: 'APPROVE' }),
+        }),
+      );
+    });
+
+    it('continues notifying remaining recipients when one recipient fails (e.g. soft-deleted user)', async () => {
+      const context = createService();
+      const ceoUser: CurrentUserPayload = {
+        ...user,
+        id: 'ceo-user',
+        fullName: 'CEO Admin',
+        roles: ['CEO_ADMIN'],
+        permissions: ['*'],
+      };
+      const reviewDossier = {
+        ...dossier,
+        status: DossierStatus.IN_REVIEW,
+        salesUserId: 'deleted-sales-user',
+        operatorUserId: 'active-operator-user',
+      } as Dossier;
+      const reviewEstimate = {
+        ...estimate,
+        status: EstimateStatus.IN_REVIEW,
+      } as Estimate;
+
+      context.dossierRepository.findOne.mockResolvedValue(reviewDossier);
+      context.estimateRepository.findOne.mockResolvedValue(reviewEstimate);
+      context.dossierRepository.save.mockImplementation(async (d) => d);
+      context.estimateRepository.save.mockImplementation(async (e) => e);
+      context.approvalRepository.findOne.mockResolvedValue(null);
+      context.approvalRepository.save.mockImplementation(async (a) => a);
+      context.historyRepository.save.mockImplementation(async (h) => h);
+      context.notificationsService.notify
+        .mockRejectedValueOnce(new NotFoundException('Deleted user'))
+        .mockResolvedValueOnce({});
+
+      await expect(
+        context.service.approve(ceoUser, dossier.id, {}),
+      ).resolves.toBeDefined();
+
+      expect(context.notificationsService.notify).toHaveBeenCalledTimes(2);
+      expect(context.notificationsService.notify).toHaveBeenLastCalledWith(
+        expect.objectContaining({ userId: 'active-operator-user' }),
+      );
+    });
+
+    it('preserves audit logging in respondToChangeRequest even if notify throws for soft-deleted requester', async () => {
+      const context = createService();
+      const changeRequestRepo = {
+        findOne: jest.fn().mockResolvedValue({
+          id: 'cr-1',
+          dossierId: dossier.id,
+          organizationId: user.organizationId,
+          requestedBy: 'deleted-operator',
+          status: 'OPEN',
+        }),
+        save: jest.fn(async (req) => req),
+      };
+      (context.dataSource.getRepository as jest.Mock).mockReturnValue(
+        changeRequestRepo,
+      );
+      context.dossierRepository.findOne.mockResolvedValue({
+        ...dossier,
+        status: DossierStatus.NEED_CHANGES,
+      });
+      context.notificationsService.notify.mockRejectedValueOnce(
+        new NotFoundException('Deleted requester'),
+      );
+
+      const res = await context.service.respondToChangeRequest(
+        user,
+        dossier.id,
+        'cr-1',
+        { responseText: 'Đã bổ sung chứng từ' },
+      );
+
+      expect(res.data.responseText).toBe('Đã bổ sung chứng từ');
+      expect(context.auditLogsService.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          entityId: dossier.id,
+          afterData: expect.objectContaining({
+            changeRequestId: 'cr-1',
+            action: 'RESPOND_CHANGE_REQUEST',
+          }),
+        }),
+      );
     });
   });
 });

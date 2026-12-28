@@ -646,6 +646,12 @@ describe('CustomersService', () => {
           id: 'u1',
           fullName: 'Sales One',
           email: 's1@skylux.vn',
+          phone: '0909123456',
+          authVersion: 7,
+          mustChangePassword: true,
+          twoFactorEnabled: false,
+          notificationPreferences: { dossierUpdates: true },
+          lastLoginAt: new Date('2026-01-01T00:00:00Z'),
           passwordHash: '$2b$10$supersecretpasswordhash',
         },
         operatorUser: {
@@ -684,6 +690,12 @@ describe('CustomersService', () => {
         },
       );
       expect((result.data[0].salesUser as any).passwordHash).toBeUndefined();
+      expect((result.data[0].salesUser as any).authVersion).toBeUndefined();
+      expect((result.data[0].salesUser as any).mustChangePassword).toBeUndefined();
+      expect((result.data[0].salesUser as any).twoFactorEnabled).toBeUndefined();
+      expect((result.data[0].salesUser as any).notificationPreferences).toBeUndefined();
+      expect((result.data[0].salesUser as any).lastLoginAt).toBeUndefined();
+      expect((result.data[0].salesUser as any).phone).toBeUndefined();
       expect((result.data[0].operatorUser as any).passwordHash).toBeUndefined();
       expect(result.data[0].salesUser?.fullName).toBe('Sales One');
     });

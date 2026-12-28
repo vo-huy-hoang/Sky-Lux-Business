@@ -4,6 +4,11 @@ import { Organization } from '../../organizations/entities/organization.entity';
 import { User } from '../../users/entities/user.entity';
 
 @Entity('notifications')
+@Index(
+  'IDX_notifications_org_user_read_created',
+  ['organizationId', 'userId', 'isRead', 'createdAt'],
+  { where: '"deleted_at" IS NULL' },
+)
 export class Notification extends BaseEntity {
   @Column({ name: 'organization_id', type: 'uuid' })
   organizationId: string;
@@ -23,7 +28,6 @@ export class Notification extends BaseEntity {
   @Column({ name: 'link_url', type: 'text', nullable: true })
   linkUrl?: string;
 
-  @Index()
   @Column({ name: 'is_read', type: 'boolean', default: false })
   isRead: boolean;
 

@@ -141,12 +141,11 @@
 
 .attentionPanel { padding-bottom: 15px; }
 .attentionHint { color: #7a8580; font-size: 11px; }
-.attentionGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.attentionGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
 .attentionCard { display: flex; min-height: 68px; align-items: center; gap: 12px; border: 0; border-radius: 8px; padding: 11px 13px; text-align: left; font: inherit; cursor: pointer; transition: filter 160ms ease; }
 .attentionCard:hover { filter: saturate(1.12) brightness(.985); }
 .attentionDanger { color: #bf302e; background: #fff0f0; }
 .attentionWarning { color: #bd7b0d; background: #fff6e7; }
-.attentionSuccess { color: #176c51; background: #edf8f3; }
 .attentionIcon { display: grid; width: 43px; height: 43px; flex: 0 0 43px; place-items: center; border-radius: 8px; background: rgb(255 255 255 / 72%); font-size: 19px; }
 .attentionCard > span:nth-child(2) { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
 .attentionCard strong { font-size: 23px; font-weight: 700; line-height: 1.1; }

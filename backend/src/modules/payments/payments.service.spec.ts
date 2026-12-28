@@ -50,6 +50,11 @@ describe('PaymentsService', () => {
     delByPattern: jest.fn(),
   };
 
+  const mockNotificationsService = {
+    notify: jest.fn(),
+    publishOrganizationEvent: jest.fn(),
+  };
+
   beforeEach(async () => {
     jest.clearAllMocks();
     mockDataSource = {
@@ -89,10 +94,7 @@ describe('PaymentsService', () => {
         },
         {
           provide: NotificationsService,
-          useValue: {
-            notify: jest.fn(),
-            publishOrganizationEvent: jest.fn(),
-          },
+          useValue: mockNotificationsService,
         },
         {
           provide: DataSource,
@@ -805,6 +807,152 @@ describe('PaymentsService', () => {
       });
       expect(noteUpdated.data.note).toBe('Adjusted bank ref note');
       expect(noteUpdated.data.amount).toBe(100000);
+    });
+
+    it('distinguishes SUPPLIER_PAYMENT notifications, notifies deduped Sales+Operator on create/update, and scopes payment.updated SSE', async () => {
+      const accountant = createUser();
+      const savedSupplierPayment = {
+        id: 'pay-sup-1',
+        dossierId: 'dossier-1',
+        organizationId: 'org-1',
+        amount: 2500000,
+        paymentDate: '2026-09-08',
+        paymentMethod: PaymentMethod.BANK_TRANSFER,
+        paymentDirection: PaymentDirection.SUPPLIER_PAYMENT,
+        status: PaymentStatus.PAID,
+      } as Payment;
+
+      mockRepository.findOne.mockResolvedValue({
+        id: 'dossier-1',
+        organizationId: 'org-1',
+        code: 'DOS-SUP-1',
+        salesUserId: 'sales-1',
+        operatorUserId: 'operator-1',
+      });
+      mockRepository.create.mockImplementation((value) => value);
+      mockRepository.save.mockResolvedValue(savedSupplierPayment);
+      mockRedisService.delByPattern.mockResolvedValue(undefined);
+      mockRepository.createQueryBuilder.mockReturnValueOnce({
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue({
+          id: 'dossier-1',
+          organizationId: 'org-1',
+          code: 'DOS-SUP-1',
+          salesUserId: 'sales-1',
+          operatorUserId: 'operator-1',
+        }),
+      });
+
+      await service.createPayment(accountant, 'dossier-1', {
+        amount: 2500000,
+        paidAt: '2026-09-08T10:00:00Z',
+        paymentDirection: PaymentDirection.SUPPLIER_PAYMENT,
+      });
+
+      expect(mockNotificationsService.publishOrganizationEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'payment.updated',
+          organizationId: 'org-1',
+          data: { dossierId: 'dossier-1', paymentId: 'pay-sup-1' },
+          targetUserIds: expect.arrayContaining([
+            'sales-1',
+            'operator-1',
+            accountant.id,
+          ]),
+          allowedRoles: expect.arrayContaining(['ACCOUNTANT', 'CEO_ADMIN']),
+          allowedPermissions: expect.arrayContaining(['finance.view', 'finance.manage']),
+        }),
+      );
+      expect(
+        mockNotificationsService.publishOrganizationEvent.mock.calls[0][0]
+          .allowedPermissions,
+      ).not.toContain('dossier.view.all');
+      expect(mockNotificationsService.notify).toHaveBeenCalledTimes(2);
+      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'operator-1',
+          type: 'PAYMENT',
+          title: expect.stringContaining('chi NCC'),
+        }),
+      );
+      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'sales-1',
+          type: 'PAYMENT',
+          title: expect.stringContaining('chi NCC'),
+        }),
+      );
+
+      // Update payment with CUSTOMER_RECEIPT where Sales === Operator -> deduped to 1 notification, excludes actor
+      mockNotificationsService.notify.mockClear();
+      mockNotificationsService.publishOrganizationEvent.mockClear();
+      const pendingCustomerPayment = {
+        id: 'pay-cust-1',
+        dossierId: 'dossier-2',
+        organizationId: 'org-1',
+        amount: 500000,
+        paymentDate: '2026-09-09',
+        paymentMethod: PaymentMethod.BANK_TRANSFER,
+        paymentDirection: PaymentDirection.CUSTOMER_RECEIPT,
+        status: PaymentStatus.PENDING,
+      } as Payment;
+      mockRepository.findOne
+        .mockResolvedValueOnce({ ...pendingCustomerPayment })
+        .mockResolvedValueOnce({
+          id: 'dossier-2',
+          organizationId: 'org-1',
+          code: 'DOS-CUST-2',
+          status: DossierStatus.APPROVED,
+          salesUserId: 'dual-owner-1',
+          operatorUserId: 'dual-owner-1',
+        });
+      mockDataSource.transaction.mockImplementationOnce(async (cb: any) => {
+        const txDossierRepo = {
+          createQueryBuilder: jest.fn(() => ({
+            setLock: jest.fn().mockReturnThis(),
+            where: jest.fn().mockReturnThis(),
+            andWhere: jest.fn().mockReturnThis(),
+            getOne: jest.fn().mockResolvedValue({
+              id: 'dossier-2',
+              organizationId: 'org-1',
+              code: 'DOS-CUST-2',
+              status: DossierStatus.APPROVED,
+              salesUserId: 'dual-owner-1',
+              operatorUserId: 'dual-owner-1',
+            }),
+          })),
+        };
+        const txPaymentRepo = {
+          createQueryBuilder: jest.fn(() => ({
+            setLock: jest.fn().mockReturnThis(),
+            where: jest.fn().mockReturnThis(),
+            andWhere: jest.fn().mockReturnThis(),
+            getOne: jest.fn().mockResolvedValue({ ...pendingCustomerPayment }),
+          })),
+          save: jest.fn(async (p: any) => p),
+        };
+        return cb({
+          getRepository: jest.fn((entity: any) =>
+            entity === Dossier ? txDossierRepo : txPaymentRepo,
+          ),
+        });
+      });
+
+      await service.updatePayment(accountant, 'pay-cust-1', {
+        note: 'Xác nhận chuyển khoản',
+      });
+
+      expect(mockNotificationsService.notify).toHaveBeenCalledTimes(1);
+      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'dual-owner-1',
+          type: 'PAYMENT',
+          title: expect.stringContaining('cập nhật phiếu thu'),
+          metadata: expect.objectContaining({ action: 'UPDATED' }),
+        }),
+      );
     });
   });
 

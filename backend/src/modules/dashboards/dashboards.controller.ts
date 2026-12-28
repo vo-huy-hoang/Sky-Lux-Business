@@ -10,6 +10,7 @@ import {
   QueryCeoMonthlyTrendDto,
   QueryDashboardDto,
   QueryOperatorMonthlyTrendDto,
+  QuerySalesDossierTrendDto,
 } from './dto/query-dashboard.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
@@ -37,6 +38,17 @@ export class DashboardsController {
       userId,
       queryDto,
     );
+  }
+
+  @Get('sales/dossier-trend')
+  @RequirePermissions('dashboard.sales')
+  @ApiOperation({ summary: 'Thống kê hồ sơ tạo theo ngày, tháng hoặc năm của Sales' })
+  getSalesDossierTrend(
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('id') userId: string,
+    @Query() query: QuerySalesDossierTrendDto,
+  ) {
+    return this.dashboardsService.getSalesDossierTrend(organizationId, userId, query.period);
   }
 
   @Get('operator')

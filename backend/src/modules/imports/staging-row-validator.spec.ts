@@ -7,6 +7,7 @@ describe('staging-row-validator (contact policy parity & warning lifecycle)', ()
     const result = normalizeAndValidateStagingRowSync({
       incomingRawData: {
         __importFormat: CUSTOMER_BUDGET_FORMAT,
+        'Loại hình': 'INBOUND',
         'Tên hồ sơ': 'Tour Đà Nẵng',
         'Tên khách hàng': 'Nguyễn Văn A',
         'Số điện thoại': '350.500.000',
@@ -24,10 +25,11 @@ describe('staging-row-validator (contact policy parity & warning lifecycle)', ()
     );
   });
 
-  it('emits MISSING_CUSTOMER_CONTACT when both phone and email are empty and clears it when valid phone is saved', () => {
+  it('blocks missing phone and email and clears the error after correction', () => {
     const missingResult = normalizeAndValidateStagingRowSync({
       incomingRawData: {
         __importFormat: CUSTOMER_BUDGET_FORMAT,
+        'Loại hình': 'INBOUND',
         'Tên hồ sơ': 'Tour Đà Nẵng',
         'Tên khách hàng': 'Anh Min',
         'Số điện thoại': '',
@@ -37,16 +39,17 @@ describe('staging-row-validator (contact policy parity & warning lifecycle)', ()
       existingNormalizedData: {},
     });
 
-    expect(missingResult.status).toBe('VALID');
+    expect(missingResult.status).toBe('ERROR');
     expect(missingResult.normalizedData?.warnings).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ type: 'MISSING_CUSTOMER_CONTACT' }),
+        expect.objectContaining({ type: 'MISSING_REQUIRED_CUSTOMER_FIELDS', missingFields: ['phone', 'email'] }),
       ]),
     );
 
     const resolvedResult = normalizeAndValidateStagingRowSync({
       incomingRawData: {
         __importFormat: CUSTOMER_BUDGET_FORMAT,
+        'Loại hình': 'INBOUND',
         'Tên hồ sơ': 'Tour Đà Nẵng',
         'Tên khách hàng': 'Anh Min',
         'Số điện thoại': '+84 974 231 560',
@@ -76,6 +79,7 @@ describe('staging-row-validator (contact policy parity & warning lifecycle)', ()
     const conflictResult = normalizeAndValidateStagingRowSync({
       incomingRawData: {
         __importFormat: CUSTOMER_BUDGET_FORMAT,
+        'Loại hình': 'INBOUND',
         'Tên hồ sơ': 'Tour Codluck',
         'Tên khách hàng': 'Võ Huy Hoàng',
         'Số điện thoại': '974231560',
@@ -99,6 +103,7 @@ describe('staging-row-validator (contact policy parity & warning lifecycle)', ()
     const alignedResult = normalizeAndValidateStagingRowSync({
       incomingRawData: {
         __importFormat: CUSTOMER_BUDGET_FORMAT,
+        'Loại hình': 'INBOUND',
         'Tên hồ sơ': 'Tour Codluck',
         'Tên khách hàng': 'Công Ty Codluck',
         'Số điện thoại': '+84 974 231 560',
@@ -119,6 +124,7 @@ describe('staging-row-validator (contact policy parity & warning lifecycle)', ()
     const formulaResult = normalizeAndValidateStagingRowSync({
       incomingRawData: {
         __importFormat: CUSTOMER_BUDGET_FORMAT,
+        'Loại hình': 'INBOUND',
         'Mã hồ sơ': '@HYPERLINK("http://evil")',
         'Tên hồ sơ': '=cmd|/c calc!A1',
         'Tên khách hàng': '+SUM(1,2)',
