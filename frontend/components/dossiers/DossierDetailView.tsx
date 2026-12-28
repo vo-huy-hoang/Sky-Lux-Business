@@ -63,7 +63,6 @@ export default function DossierDetailView({
   const {
     currentEstimate,
     estimate,
-    estimates,
     isLoadingEstimate,
     isEstimatesLoading,
     refetch: refetchEstimates,
@@ -122,8 +121,6 @@ export default function DossierDetailView({
         isCeoAdmin={isCeoAdmin}
         hasPayments={hasPayments}
         currentEstimate={estimate || currentEstimate}
-        hasOriginalFile={estimates.some((item) => Boolean(item.sourceImportSessionId))}
-        isLoadingEstimate={isEstimatesLoading}
         onDeleted={onClose}
       />
 

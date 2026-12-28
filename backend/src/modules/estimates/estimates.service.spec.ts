@@ -573,6 +573,41 @@ describe('EstimatesService', () => {
   });
 
   describe('update', () => {
+    it('saves a supplier on a returned estimate without changing its workflow status', async () => {
+      const dossier = {
+        id: 'dossier-uuid',
+        organizationId: 'org-uuid',
+        salesUserId: 'user-uuid',
+        status: DossierStatus.NEED_CHANGES,
+      };
+      const returnedEstimate = {
+        ...mockEstimate,
+        status: EstimateStatus.NEED_CHANGES,
+        dossier,
+        costLines: [{ id: 'cost-1', description: 'Khách sạn', quantity: 1, unitPrice: 100 }],
+      } as unknown as Estimate;
+      estimateRepository.findOne.mockResolvedValue(returnedEstimate);
+      mockQueryBuilder.getOne.mockResolvedValueOnce({ ...returnedEstimate });
+      mockDossierRepository.createQueryBuilder.mockReturnValueOnce({
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue(dossier),
+      });
+      estimateRepository.save.mockImplementation((entity) => Promise.resolve(entity as any));
+
+      const result = await service.update(mockUserPayload, 'est-uuid', {
+        costLines: [{ id: 'cost-1', description: 'Khách sạn', supplierId: 'supplier-1', quantity: 1, unitPrice: 100 }],
+      });
+
+      expect(mockSupplierRepository.count).toHaveBeenCalled();
+      expect(result.status).toBe(EstimateStatus.NEED_CHANGES);
+      expect(result.costLines[0]).toEqual(expect.objectContaining({ id: 'cost-1', supplierId: 'supplier-1' }));
+      expect(estimateRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ costLines: [expect.objectContaining({ supplierId: 'supplier-1' })] }),
+      );
+    });
+
     it('should throw BadRequestException if estimate is already APPROVED', async () => {
       const approvedEstimate = {
         ...mockEstimate,

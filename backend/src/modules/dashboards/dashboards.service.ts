@@ -24,6 +24,7 @@ import {
 } from '../../common/enums';
 import {
   DEFAULT_BUSINESS_TIMEZONE,
+  resolveCalendarBounds,
   resolvePeriodRange,
 } from '../../common/utils/period-range.util';
 import {
@@ -74,6 +75,61 @@ export class DashboardsService {
       otherSuppliersCount: summary.otherSuppliersCount,
       totalSupplierCount: summary.totalSuppliersCount,
     };
+  }
+
+  async getSalesDossierTrend(
+    organizationId: string,
+    userId: string,
+    period: 'DAILY' | 'MONTHLY' | 'YEARLY' = 'DAILY',
+  ) {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: DEFAULT_BUSINESS_TIMEZONE,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const part = (name: string) => Number(parts.find((p) => p.type === name)?.value);
+    const year = part('year');
+    const month = part('month');
+    const day = part('day');
+    const today = new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10);
+    const length = period === 'DAILY' ? 14 : period === 'MONTHLY' ? 12 : 5;
+    const buckets = Array.from({ length }, (_, index) => {
+      const offset = length - 1 - index;
+      const date = period === 'DAILY'
+        ? new Date(Date.UTC(year, month - 1, day - offset))
+        : period === 'MONTHLY'
+          ? new Date(Date.UTC(year, month - 1 - offset, 1))
+          : new Date(Date.UTC(year - offset, 0, 1));
+      const iso = date.toISOString();
+      const key = iso.slice(0, period === 'DAILY' ? 10 : period === 'MONTHLY' ? 7 : 4);
+      const label = period === 'DAILY'
+        ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+        : period === 'MONTHLY'
+          ? `${iso.slice(5, 7)}/${iso.slice(0, 4)}`
+          : key;
+      return { key, label };
+    });
+    const firstDate = period === 'DAILY'
+      ? buckets[0].key
+      : period === 'MONTHLY'
+        ? `${buckets[0].key}-01`
+        : `${buckets[0].key}-01-01`;
+    const { startUtc, endUtc } = resolveCalendarBounds(firstDate, today);
+    const format = period === 'DAILY' ? 'YYYY-MM-DD' : period === 'MONTHLY' ? 'YYYY-MM' : 'YYYY';
+    const keyExpression = `TO_CHAR(dossier.created_at AT TIME ZONE :businessTimezone, '${format}')`;
+    const rows = await this.dossierRepository
+      .createQueryBuilder('dossier')
+      .select(keyExpression, 'key')
+      .addSelect('COUNT(dossier.id)', 'count')
+      .where('dossier.organizationId = :organizationId', { organizationId })
+      .andWhere('dossier.salesUserId = :userId', { userId })
+      .andWhere('dossier.createdAt BETWEEN :startUtc AND :endUtc', { startUtc, endUtc })
+      .setParameter('businessTimezone', DEFAULT_BUSINESS_TIMEZONE)
+      .groupBy(keyExpression)
+      .getRawMany<{ key: string; count: string }>();
+    const counts = new Map(rows.map((row) => [row.key, Number(row.count)]));
+    return buckets.map((bucket) => ({ ...bucket, count: counts.get(bucket.key) || 0 }));
   }
 
   async getSalesDashboard(

@@ -270,6 +270,9 @@ export class TasksService {
       Boolean(
         user.roles?.some((role) => ['SUPER_ADMIN', 'CEO_ADMIN'].includes(role)),
       ) || Boolean(user.permissions?.includes('*'));
+    if (isExecutiveActor && !dtoData.assignedTo) {
+      throw new BadRequestException('Vui lòng chọn người phụ trách');
+    }
     const resolvedAssignedTo =
       dtoData.assignedTo ??
       (!isExecutiveActor || kpiTargetId ? user.id : undefined);

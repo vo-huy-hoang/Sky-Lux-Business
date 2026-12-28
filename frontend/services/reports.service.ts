@@ -71,6 +71,12 @@ export const reportsService = {
       responseType: 'blob',
     }),
 
+  /** Dữ liệu đầy đủ theo bộ lọc và quyền xuất báo cáo. */
+  getExportData: (payload: ExportReportPayload, options?: RequestOptions) =>
+    http.post<{ reportType: ReportType; rows: Record<string, unknown>[] }>(
+      '/reports/export-data', payload, { signal: options?.signal },
+    ),
+
   getSaved: (
     params?: { page?: number; pageSize?: number; search?: string },
     options?: RequestOptions,

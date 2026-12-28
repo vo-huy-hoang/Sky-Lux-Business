@@ -1,3 +1,13 @@
+jest.mock('./dossier-import-code.util', () => {
+  const actual = jest.requireActual<typeof import('./dossier-import-code.util')>('./dossier-import-code.util');
+  const { importCodeManagerFixture } = jest.requireActual<typeof import('../../common/testing/import-fixtures')>('../../common/testing/import-fixtures');
+  return {
+    ...actual,
+    createDossierImportCodeAllocator: (_manager: unknown, organizationId: string, userId: string | undefined, now?: Date) =>
+      actual.createDossierImportCodeAllocator(importCodeManagerFixture() as unknown as import('typeorm').EntityManager, organizationId, userId, now),
+  };
+});
+
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { getQueueToken } from '@nestjs/bullmq';
@@ -226,6 +236,8 @@ describe('Ticket 03: Customer Contact E2E Pipeline Regression (Excel Parse -> Va
       E10: 974231560,
       F10: 'Email',
       G10: 'HuyHoangDN2005@Gmail.com',
+      G15: 'LOẠI HÌNH',
+      H15: 'INBOUND',
       B16: 'TỔNG DOANH THU',
       C16: 145800000,
       A18: 'STT',
@@ -276,7 +288,7 @@ describe('Ticket 03: Customer Contact E2E Pipeline Regression (Excel Parse -> Va
     );
   });
 
-  it('prevents revenue leakage into blank phone, emits CUSTOMER_IDENTITY_CONFLICT, and returns email-only contact on DossierDetail', async () => {
+  it('prevents revenue leakage into blank phone and requires correction before confirmation', async () => {
     customersStore.push({
       id: 'existing-satguru',
       organizationId,
@@ -295,6 +307,8 @@ describe('Ticket 03: Customer Contact E2E Pipeline Regression (Excel Parse -> Va
       E10: '',
       F10: 'Email',
       G10: 'invoice.vn@satgurutravel.com',
+      G15: 'LOẠI HÌNH',
+      H15: 'INBOUND',
       B16: 'TỔNG DOANH THU',
       C16: 350000000, // 9-digit total starting with 3 - must NOT become phone
       A18: 'STT',
@@ -330,6 +344,11 @@ describe('Ticket 03: Customer Contact E2E Pipeline Regression (Excel Parse -> Va
     } as unknown as ImportRow);
 
     await (processor as any).handleValidateRows(sessionId);
+    expect(rowsStore[0].status).toBe('ERROR');
+    await expect(importsService.confirm(actorUser, sessionId)).rejects.toThrow();
+
+    rowsStore[0].rawData['Số điện thoại'] = '0912345678';
+    await (processor as any).handleValidateRows(sessionId);
     expect(rowsStore[0].normalizedData?.warnings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ type: 'CUSTOMER_IDENTITY_CONFLICT' }),
@@ -346,7 +365,7 @@ describe('Ticket 03: Customer Contact E2E Pipeline Regression (Excel Parse -> Va
     expect(detail.customer).toEqual(
       expect.objectContaining({
         displayName: 'Anh Min',
-        phone: undefined,
+        phone: '0912345678',
         email: 'invoice.vn@satgurutravel.com',
       }),
     );

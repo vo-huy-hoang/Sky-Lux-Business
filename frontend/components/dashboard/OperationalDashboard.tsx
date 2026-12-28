@@ -357,7 +357,11 @@ export function OperationalDashboard() {
       </Row>
 
       <Row gutter={[16, 16]}>
-        <DossierOperationalCharts dossiers={dossiers} isLoadingDossiers={isLoadingDossiers} />
+        <DossierOperationalCharts
+          dossiers={dossiers}
+          isLoadingDossiers={isLoadingDossiers}
+          salesUserId={isSales && !isOperator ? user?.id : undefined}
+        />
         <Col xs={24} md={12} xl={5}>
           <WidgetErrorBoundary title="Tình trạng công việc">
             <Card

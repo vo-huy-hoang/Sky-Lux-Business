@@ -16,6 +16,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { importsService } from '@/services/imports.service';
 import { ImportRow } from '@/types/import';
 import { queryKeys } from '@/lib/query-keys';
+import { useBusinessLines } from '@/hooks/use-master-data';
+import { IMPORT_MARKET_TYPES, normalizeImportMarketType } from '@/lib/import-required-fields';
 import {
   formatScheduleDateIso,
   isScheduleRangeOrderValid,
@@ -36,6 +38,7 @@ interface RowEditModalProps {
   visible: boolean;
   sessionId: string;
   row: ImportRow | null;
+  mappingConfig?: Record<string, any>;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -44,12 +47,17 @@ export const RowEditModal: React.FC<RowEditModalProps> = ({
   visible,
   sessionId,
   row,
+  mappingConfig,
   onClose,
   onSuccess,
 }) => {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [form] = Form.useForm();
+  const { data: businessLines } = useBusinessLines(
+    { pageSize: 100 },
+    { enabled: visible },
+  );
 
   useEffect(() => {
     if (!row || !visible) return;
@@ -58,13 +66,14 @@ export const RowEditModal: React.FC<RowEditModalProps> = ({
     const normalized = (row.normalizedData as Record<string, any>) || {};
 
     form.setFieldsValue({
-      code: raw['Mã hồ sơ'] || raw.code || '',
+      code: '',
       name: normalized.name || raw['Tên hồ sơ'] || raw.name || '',
       customerCode: raw['Mã khách hàng'] || raw.customerCode || '',
-      customerName:
-        normalized.customerName || raw['Tên khách hàng'] || raw.customerName || '',
-      phone: normalized.phone || raw['Số điện thoại'] || raw['Số ĐT'] || raw.phone || '',
-      email: normalized.email || raw['Email'] || raw.email || '',
+      customerName: raw[mappingConfig?.customerNameColumn || 'Tên khách hàng'] ?? raw.customerName ?? normalized.customerName ?? '',
+      phone: raw[mappingConfig?.phoneColumn || 'Số điện thoại'] ?? raw['Số ĐT'] ?? raw.phone ?? normalized.phone ?? '',
+      email: raw[mappingConfig?.emailColumn || 'Email'] ?? raw.email ?? normalized.email ?? '',
+      marketType: normalizeImportMarketType(raw.__marketTypeName ?? raw[mappingConfig?.marketTypeColumn || 'Loại hình'] ?? raw['LOẠI HÌNH'] ?? raw.marketTypeName ?? raw.marketType ?? normalized.marketTypeName),
+      businessLine: raw.__businessLineName ?? raw[mappingConfig?.businessLineColumn || 'MẢNG'] ?? raw.businessLineName ?? normalized.businessLineName ?? '',
       dob:
         normalized.dateOfBirth ||
         raw['Ngày sinh nhật'] ||
@@ -82,7 +91,7 @@ export const RowEditModal: React.FC<RowEditModalProps> = ({
         normalized.tourDuration || raw['Thời gian'] || raw.tourDuration || '',
       priority: raw['Mức độ ưu tiên'] || raw.priority || 'MEDIUM',
     });
-  }, [row, visible, form]);
+  }, [row, visible, form, mappingConfig]);
 
   const updateMutation = useMutation({
     mutationFn: (values: any) => {
@@ -97,10 +106,12 @@ export const RowEditModal: React.FC<RowEditModalProps> = ({
 
       const normalizedPhone = normalizeImportPhoneInput(values.phone);
       const normalizedEmail = normalizeImportEmailInput(values.email);
+      const selectedBusinessLine = businessLines?.data.find(
+        (item) => item.name === values.businessLine || item.code === values.businessLine,
+      );
 
       const rawData = {
         ...(row?.rawData || {}),
-        'Mã hồ sơ': values.code || '',
         'Tên hồ sơ': values.name,
         'Mã khách hàng': values.customerCode || '',
         'Tên khách hàng': values.customerName,
@@ -109,6 +120,21 @@ export const RowEditModal: React.FC<RowEditModalProps> = ({
         phone: normalizedPhone,
         'Email': normalizedEmail,
         email: normalizedEmail,
+        [mappingConfig?.customerNameColumn || 'Tên khách hàng']: values.customerName,
+        [mappingConfig?.phoneColumn || 'Số điện thoại']: normalizedPhone,
+        [mappingConfig?.emailColumn || 'Email']: normalizedEmail,
+        __businessLineName: values.businessLine || '',
+        __businessLineCode: selectedBusinessLine?.code ||
+          (values.businessLine === (row?.rawData?.__businessLineName ?? row?.normalizedData?.businessLineName)
+            ? row?.rawData?.__businessLineCode || row?.normalizedData?.businessLineCode || ''
+            : ''),
+        __selectedBusinessLineCode: selectedBusinessLine?.code ||
+          (values.businessLine === row?.rawData?.__businessLineName
+            ? row?.rawData?.__selectedBusinessLineCode || ''
+            : ''),
+        ...(row?.rawData?.__importFormat === 'SKYLUX_CUSTOMER_BUDGET'
+          ? { __marketTypeName: values.marketType }
+          : { [mappingConfig?.marketTypeColumn || 'Loại hình']: values.marketType }),
         'Ngày sinh nhật': preservedDob,
         'Ngày bắt đầu': startDateIso,
         'Ngày kết thúc': endDateIso,
@@ -177,9 +203,8 @@ export const RowEditModal: React.FC<RowEditModalProps> = ({
           <Form.Item
             name="code"
             label="Mã hồ sơ"
-            rules={[{ required: !isBudget, message: 'Vui lòng nhập mã hồ sơ' }]}
           >
-            <Input placeholder={isBudget ? 'Hệ thống tự tạo' : 'Ví dụ: TOUR-2026-001'} disabled={isBudget} />
+            <Input disabled />
           </Form.Item>
 
           <Form.Item
@@ -200,7 +225,7 @@ export const RowEditModal: React.FC<RowEditModalProps> = ({
         </Form.Item>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-          <Form.Item name="customerName" label="Tên khách hàng" rules={[{ required: isBudget, message: 'Vui lòng nhập tên khách hàng' }]}>
+          <Form.Item name="customerName" label="Tên khách hàng" rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập tên khách hàng' }]}>
             <Input placeholder="Ví dụ: Nguyễn Văn A" />
           </Form.Item>
 
@@ -208,6 +233,7 @@ export const RowEditModal: React.FC<RowEditModalProps> = ({
             name="phone"
             label="Số điện thoại"
             rules={[
+              { required: true, whitespace: true, message: 'Vui lòng nhập số điện thoại' },
               {
                 validator(_, value) {
                   if (!isValidImportPhoneInput(value)) {
@@ -231,6 +257,7 @@ export const RowEditModal: React.FC<RowEditModalProps> = ({
             name="email"
             label="Email"
             rules={[
+              { required: true, whitespace: true, message: 'Vui lòng nhập email' },
               {
                 validator(_, value) {
                   if (!isValidImportEmailInput(value)) {
@@ -248,6 +275,26 @@ export const RowEditModal: React.FC<RowEditModalProps> = ({
 
           <Form.Item name="tourDuration" label="Thời gian tour">
             <Input placeholder="Ví dụ: 3 ngày 2 đêm" />
+          </Form.Item>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+          <Form.Item name="businessLine" label="Mảng">
+            <Select
+              showSearch
+              allowClear
+              placeholder="Chọn mảng"
+              options={(businessLines?.data || []).map((item) => ({
+                value: item.name,
+                label: item.name,
+              }))}
+            />
+          </Form.Item>
+          <Form.Item name="marketType" label="Loại hình" rules={[{ required: true, message: 'Vui lòng chọn loại hình' }]}>
+            <Select
+              placeholder="Chọn loại hình"
+              options={IMPORT_MARKET_TYPES.map((value) => ({ value, label: value }))}
+            />
           </Form.Item>
         </div>
 

@@ -233,6 +233,7 @@ describe('Ticket 02: Import Preview Customer Contact & Warnings UX', () => {
                 __importFormat: 'SKYLUX_CUSTOMER_BUDGET',
                 'Tên hồ sơ': 'Tour Đà Nẵng',
                 'Tên khách hàng': 'Anh Min',
+                'Loại hình': 'INBOUND',
                 'Số điện thoại': '',
                 Email: '',
               },
@@ -297,7 +298,7 @@ describe('Ticket 02: Import Preview Customer Contact & Warnings UX', () => {
     });
   });
 
-  it('surfaces MISSING_CUSTOMER_CONTACT alert, banner hint, and sidebar warning when only Số điện thoại is missing', () => {
+  it('surfaces the required-field warning and edit action when phone is missing', () => {
     const onEditMetadata = jest.fn();
     const previewData: PaginatedImportRowsResponse = {
       data: [
@@ -367,7 +368,7 @@ describe('Ticket 02: Import Preview Customer Contact & Warnings UX', () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getAllByText('Thiếu thông tin liên hệ khách hàng').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('Thiếu thông tin bắt buộc hoặc loại hình không hợp lệ')).toBeInTheDocument();
     expect(screen.getByText('Chưa có SĐT')).toBeInTheDocument();
     expect(screen.getByText('Email: invoice.vn@satgurutravel.com')).toBeInTheDocument();
     expect(

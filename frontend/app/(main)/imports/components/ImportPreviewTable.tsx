@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
-import { Alert, App, Spin } from "antd";
+import { Alert, App, Button, Pagination, Spin } from "antd";
 import {
   BarChartOutlined,
   CalculatorOutlined,
@@ -10,6 +10,7 @@ import {
   WarningOutlined,
 } from "@ant-design/icons";
 import { reconcileEstimateValuation } from "@/lib/estimate-valuation";
+import { getImportRequiredWarnings } from "@/lib/import-required-fields";
 import {
   ImportRow,
   ImportSession,
@@ -46,6 +47,7 @@ export interface ImportPreviewTableProps {
   isLoading?: boolean;
   onEditMetadata?: (row: ImportRow) => void;
   onUpdateRowStaging?: UpdateRowStagingHandler;
+  onPageChange?: (page: number, pageSize: number) => void;
 }
 
 type PreviewTab = "ALL" | "REVENUE" | "COST" | "SUMMARY" | "RAW";
@@ -68,6 +70,7 @@ export function ImportPreviewTable({
   isLoading,
   onEditMetadata,
   onUpdateRowStaging,
+  onPageChange,
 }: ImportPreviewTableProps) {
   const { message } = App.useApp();
   const fallbackStagingMutation = useImportStagingMutation();
@@ -78,6 +81,11 @@ export function ImportPreviewTable({
   const [reconciliationChoice, setReconciliationChoice] =
     useState<ReconciliationChoice>("USE_CALCULATED_ITEMS");
   const [isSavingChanges, setIsSavingChanges] = useState(false);
+  const requiredWarnings = (previewData?.data || [])
+    .map((row) => ({ row, messages: getImportRequiredWarnings(row, session?.template?.mappingConfig) }))
+    .filter((item) => item.messages.length > 0);
+  const needsRevalidation = session?.status === "READY_FOR_REVIEW" &&
+    typeof session.summary?.requiredFieldErrorRows !== "number";
 
   const persistRowStaging = async (
     rowId: string,
@@ -365,6 +373,28 @@ export function ImportPreviewTable({
         />
       )}
 
+      {(requiredWarnings.length > 0 || (session?.summary?.requiredFieldErrorRows ?? 0) > 0) && (
+        <Alert
+          type="error"
+          showIcon
+          title="Thiếu thông tin bắt buộc hoặc loại hình không hợp lệ"
+          description={
+            <div className="space-y-2">
+              <div>Vui lòng bổ sung tên khách hàng, email, số điện thoại và chọn đúng loại hình trước khi import.</div>
+              {requiredWarnings.map(({ row, messages }) => (
+                <div key={row.id} className="flex flex-wrap items-center gap-2">
+                  <span>Dòng {row.rowNumber}: {messages.join(" ")}</span>
+                  {onEditMetadata && <Button size="small" onClick={() => onEditMetadata(row)}>Chỉnh sửa thông tin</Button>}
+                </div>
+              ))}
+            </div>
+          }
+        />
+      )}
+      {needsRevalidation && (
+        <Alert type="info" showIcon title="Vui lòng bấm Kiểm tra file để áp dụng quy tắc thông tin bắt buộc." />
+      )}
+
       <ImportMetadataSummaryCard
         metadata={metadata}
         totalPax={totalPax}
@@ -426,6 +456,15 @@ export function ImportPreviewTable({
         <ImportRawExcelTable
           rows={allCosts}
           primaryDuplicateWarning={primaryDuplicateWarning}
+        />
+      )}
+      {onPageChange && previewData?.meta && previewData.meta.totalPages > 1 && (
+        <Pagination
+          current={previewData.meta.page}
+          pageSize={previewData.meta.pageSize}
+          total={previewData.meta.total}
+          showSizeChanger={false}
+          onChange={onPageChange}
         />
       )}
     </section>

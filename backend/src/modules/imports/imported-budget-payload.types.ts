@@ -40,6 +40,15 @@ export type ImportStagingWarning =
       type: 'MISSING_CUSTOMER_CONTACT';
       message: string;
       missingFields?: CustomerContactMissingField[];
+    }
+  | {
+      type: 'MISSING_REQUIRED_CUSTOMER_FIELDS';
+      message: string;
+      missingFields: CustomerContactMissingField[];
+    }
+  | {
+      type: 'INVALID_MARKET_TYPE';
+      message: string;
     };
 
 export interface ImportedRevenueLine {

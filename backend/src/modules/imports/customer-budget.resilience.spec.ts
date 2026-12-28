@@ -1,3 +1,14 @@
+jest.mock('./dossier-import-code.util', () => {
+  const actual = jest.requireActual<typeof import('./dossier-import-code.util')>('./dossier-import-code.util');
+  const { importCodeManagerFixture } = jest.requireActual<typeof import('../../common/testing/import-fixtures')>('../../common/testing/import-fixtures');
+  return {
+    ...actual,
+    createDossierImportCodeAllocator: (_manager: unknown, organizationId: string, userId: string | undefined, now?: Date) =>
+      actual.createDossierImportCodeAllocator(importCodeManagerFixture() as unknown as import('typeorm').EntityManager, organizationId, userId, now),
+  };
+});
+
+import { validImportFixture } from '../../common/testing/import-fixtures';
 import * as xlsx from 'xlsx';
 import * as fs from 'fs';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -206,7 +217,8 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
         id: 'row-1',
         sessionId: 'sess-std',
         status: 'VALID',
-        normalizedData: {
+        rawData: validImportFixture({}),
+          normalizedData: {
           code: 'TOUR-STD-001',
           name: parsed['Tên hồ sơ'],
           customerName: parsed['Tên khách hàng'],
@@ -410,7 +422,8 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
         id: 'row-1',
         sessionId: 'sess-75',
         status: 'VALID',
-        normalizedData: {
+        rawData: validImportFixture({}),
+          normalizedData: {
           code: 'TOUR-75-001',
           name: parsed['Tên hồ sơ'],
           customerName: parsed['Tên khách hàng'],
@@ -482,7 +495,8 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
         id: 'row-1',
         sessionId: 'sess-vat8',
         status: 'VALID',
-        normalizedData: {
+        rawData: validImportFixture({}),
+          normalizedData: {
           name: parsed['Tên hồ sơ'],
           importFormat: CUSTOMER_BUDGET_FORMAT,
           costLines: parsed.__costLines,
@@ -545,7 +559,8 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
         id: 'row-1',
         sessionId: 'sess-override',
         status: 'VALID',
-        normalizedData: {
+        rawData: validImportFixture({}),
+          normalizedData: {
           name: 'Tour Có Chênh Lệch Đối Soát',
           customerName: 'Khách VIP Alpha',
           importFormat: CUSTOMER_BUDGET_FORMAT,
@@ -791,7 +806,8 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
         id: 'row-with-dates',
         sessionId: 'sess-dates-confirm',
         status: 'VALID',
-        normalizedData: {
+        rawData: validImportFixture({}),
+          normalizedData: {
           code: 'TOUR-DEC-02',
           name: 'Tour Đà Nẵng 4N3Đ',
           customerName: 'Khách A',
@@ -808,7 +824,8 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
         id: 'row-without-dates',
         sessionId: 'sess-dates-confirm',
         status: 'VALID',
-        normalizedData: {
+        rawData: validImportFixture({}),
+          normalizedData: {
           code: 'TOUR-NO-DATE',
           name: 'Tour Chưa Có Ngày',
           customerName: 'Khách B',
@@ -835,8 +852,10 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     expect(dossiers[1].revenueRecognitionDate).toBeUndefined();
   });
 
-  it('SATGURU agency E2E: parses 11-14/12/2026, creates new customer for blank phone + shared email + differing name, and reuses existing customer when name + email match without overwriting', async () => {
+  it('SATGURU agency E2E: parses dates, requires a phone, and reuses matching customers without overwriting', async () => {
     const sheet = xlsx.utils.aoa_to_sheet([]);
+    sheet['G15'] = { v: 'LOẠI HÌNH', t: 's' };
+    sheet['H15'] = { v: 'INBOUND', t: 's' };
     sheet['A9'] = { v: 'DỰ TRÙ', t: 's' };
     sheet['D9'] = { v: 'SATGURU HANOI - HALONG 4N3Đ', t: 's' };
     sheet['C10'] = { v: 'Khách hàng:', t: 's' };
@@ -900,6 +919,8 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
         sourceAmount: 0,
       }),
     );
+
+    (parsed as any)['Số điện thoại'] = '0912345678';
 
     const existingAgencyCustomer = {
       id: 'cust-satguru-1',
@@ -977,7 +998,12 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
 
     const txUpdate = jest.fn();
     const txManager = {
-      findOne: jest.fn().mockResolvedValue(null),
+      findOne: jest.fn(async (entity, options) => {
+        if (entity !== Customer) return null;
+        const where = options?.where || {};
+        return (where.id === existingAgencyCustomer.id || where.code === existingAgencyCustomer.code)
+          ? existingAgencyCustomer : null;
+      }),
       find: jest.fn().mockImplementation(async (entity: any) => {
         if (entity === Customer) return [existingAgencyCustomer];
         return [];
@@ -1081,7 +1107,8 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
         id: 'row-new-1',
         sessionId: 'sess-new-sales-cust',
         status: 'VALID',
-        normalizedData: {
+        rawData: validImportFixture({}),
+          normalizedData: {
           name: 'Tour Mới Của Sales',
           importFormat: CUSTOMER_BUDGET_FORMAT,
           customerName: 'Khách Mới Tinh',
@@ -1149,7 +1176,8 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
         id: 'row-zero-1',
         sessionId: 'sess-zero-guard',
         status: 'VALID',
-        normalizedData: {
+        rawData: validImportFixture({}),
+          normalizedData: {
           name: parsed['Tên hồ sơ'],
           customerName: parsed['Tên khách hàng'],
           importFormat: CUSTOMER_BUDGET_FORMAT,
@@ -1245,7 +1273,8 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
         id: 'row-shifted-rev-1',
         sessionId: 'sess-shifted-rev',
         status: 'VALID',
-        normalizedData: {
+        rawData: validImportFixture({}),
+          normalizedData: {
           name: parsed['Tên hồ sơ'],
           customerName: parsed['Tên khách hàng'],
           importFormat: CUSTOMER_BUDGET_FORMAT,

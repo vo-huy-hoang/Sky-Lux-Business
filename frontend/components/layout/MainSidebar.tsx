@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { BrandLogo } from '@/components/ui';
 import { Layout, Menu } from 'antd';
@@ -44,19 +45,22 @@ export function MainSidebar({ userCtx }: MainSidebarProps) {
   const menuItems: MenuProps['items'] = useMemo(() => {
     const navigationRoutes = getAccessibleRoutes(userCtx).filter(
       (route) =>
-        route.path !== '/settings' &&
+        route.path !== '/messages' &&
         isRouteVisibleInNavigation(route, userCtx),
     );
     return navigationRoutes.map((r) => ({
       key: r.key,
       icon: r.icon,
       label: (
-        <span
+        <Link
+          href={r.path}
+          prefetch={false}
+          className="skylux-side-menu-link"
           onMouseEnter={() => prefetchRoute(r.path)}
           onFocus={() => prefetchRoute(r.path)}
         >
           {typeof r.label === 'function' ? r.label(userCtx) : r.label}
-        </span>
+        </Link>
       ),
     }));
   }, [prefetchRoute, userCtx]);
@@ -65,8 +69,11 @@ export function MainSidebar({ userCtx }: MainSidebarProps) {
     return getActiveMenuKey(pathname, userCtx);
   }, [pathname, userCtx]);
 
-  const handleMenuClick: MenuProps['onClick'] = ({ key }) => {
-    if (key && key !== pathname) {
+  const handleMenuClick: MenuProps['onClick'] = ({ key, domEvent }) => {
+    if (domEvent.metaKey || domEvent.ctrlKey || domEvent.shiftKey || domEvent.altKey) return;
+    const target = domEvent.target;
+    const clickedLink = target instanceof Element && Boolean(target.closest('a'));
+    if (!clickedLink && key && key !== pathname) {
       router.push(key);
     }
     if (isMobile) {

@@ -105,6 +105,7 @@ export const themeTokens = {
     ],
     salesRevenueBar: '#D4AF37',
     salesDossiersBar: '#004230',
+    salesDossierTrendBar: '#0A8A61',
     gridLines: '#EEF0EF',
   },
   tables: {
@@ -308,6 +309,10 @@ export const antThemeConfig = {
       controlHeight: 42,
       borderRadius: themeTokens.radius.base,
       optionSelectedBg: themeTokens.brand.primary.soft,
+    },
+    DatePicker: {
+      controlHeight: 42,
+      borderRadius: themeTokens.radius.base,
     },
     Card: {
       borderRadiusLG: themeTokens.radius.card,

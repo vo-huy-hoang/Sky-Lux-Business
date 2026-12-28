@@ -86,6 +86,25 @@ export class DossiersController {
     return this.dossiersService.findArchived(user, queryDto);
   }
 
+  @Get('my-sales-report')
+  getMySalesReport(
+    @CurrentUser() user: CurrentUserPayload,
+    @Query('month') month?: string,
+  ) {
+    this.checkViewPermission(user);
+    return this.dossiersService.getMySalesReport(user, month);
+  }
+
+  @Get(':id/pdf-metadata')
+  getPdfMetadata(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('estimateId', ParseUUIDPipe) estimateId: string,
+  ) {
+    this.checkViewPermission(user);
+    return this.dossiersService.getPdfMetadata(user, id, estimateId);
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Lấy chi tiết hồ sơ theo ID (API-DOSSIER-002)' })
   @ApiParam({ name: 'id', description: 'Dossier UUID' })

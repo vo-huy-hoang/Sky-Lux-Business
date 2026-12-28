@@ -134,12 +134,12 @@ export class ReportsService {
     );
   }
 
-  async exportReport(
+  async getExportData(
     organizationId: string,
     userId: string,
     request: ReportExportDto,
     access?: ReportAccessContext,
-  ): Promise<ReportExportResult> {
+  ) {
     const reportType = this.normalizeReportType(request.reportType);
     if (!['XLSX', 'CSV', 'PDF'].includes(request.format.toUpperCase())) {
       throw new BadRequestException('format phải là XLSX, CSV hoặc PDF');
@@ -199,6 +199,33 @@ export class ReportsService {
     }
 
     const rows = report.data;
+    if (reportType === 'customer') {
+      await this.auditLogsService.record({
+        organizationId,
+        actorUserId: userId,
+        action: AuditAction.CUSTOMER_LIST_EXPORTED,
+        entityType: AuditEntityType.CUSTOMER,
+        entityId: 'customer-report',
+        afterData: {
+          format,
+          rowCount: rows.length,
+          filters: request.filters ?? {},
+        },
+      });
+    }
+    return { reportType, rows };
+  }
+
+  async exportReport(
+    organizationId: string,
+    userId: string,
+    request: ReportExportDto,
+    access?: ReportAccessContext,
+  ): Promise<ReportExportResult> {
+    const { reportType, rows } = await this.getExportData(
+      organizationId, userId, request, access,
+    );
+    const format = request.format.toUpperCase() as ReportExportDto['format'];
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
     const extension = format.toLowerCase();
     let buffer: Buffer;
@@ -222,21 +249,6 @@ export class ReportsService {
         format === 'CSV'
           ? 'text/csv; charset=utf-8'
           : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-    }
-
-    if (reportType === 'customer') {
-      await this.auditLogsService.record({
-        organizationId,
-        actorUserId: userId,
-        action: AuditAction.CUSTOMER_LIST_EXPORTED,
-        entityType: AuditEntityType.CUSTOMER,
-        entityId: 'customer-report',
-        afterData: {
-          format,
-          rowCount: rows.length,
-          filters: request.filters ?? {},
-        },
-      });
     }
 
     return {

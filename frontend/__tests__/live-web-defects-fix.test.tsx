@@ -336,8 +336,8 @@ describe('Live Web Defects Fix Verification', () => {
     });
   });
 
-  describe('Bug 5: DossierHeader disables stubbed "Tải file gốc" button', () => {
-    it('renders "Tải file gốc" button as disabled like "Xuất PDF"', () => {
+  describe('DossierHeader Excel export', () => {
+    it('enables Excel export for a dossier without an approved estimate', () => {
       useAuthStore.setState({
         isAuthenticated: true,
         hasHydrated: true,
@@ -357,9 +357,9 @@ describe('Live Web Defects Fix Verification', () => {
         </TestProviders>,
       );
 
-      const downloadBtn = screen.getByRole('button', { name: /Tải file gốc/i });
+      const downloadBtn = screen.getByRole('button', { name: /Tải file Excel/i });
       const pdfBtn = screen.getByRole('button', { name: /Xuất PDF/i });
-      expect(downloadBtn).toBeDisabled();
+      expect(downloadBtn).toBeEnabled();
       expect(pdfBtn).toBeDisabled();
     });
   });

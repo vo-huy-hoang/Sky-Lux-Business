@@ -261,11 +261,25 @@ html:root body {
   }
 
   .skylux-side-menu .ant-menu-item {
+    position: relative;
     height: 52px;
     line-height: 52px;
     margin: 5px 0;
     border-radius: 7px;
     background: transparent;
+  }
+
+  .skylux-side-menu .skylux-side-menu-link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+  }
+
+  .skylux-side-menu .skylux-side-menu-link:focus-visible::after {
+    outline: 2px solid var(--color-gold);
+    outline-offset: -2px;
   }
 
   .skylux-side-menu .ant-menu-item .ant-menu-title-content {

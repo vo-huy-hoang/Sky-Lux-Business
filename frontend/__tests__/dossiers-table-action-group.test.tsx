@@ -11,6 +11,7 @@ jest.mock('@rc-component/util/lib/getScrollBarSize', () => ({
 }));
 
 jest.mock('@ant-design/icons', () => ({
+  ...jest.requireActual('@ant-design/icons'),
   CheckCircleOutlined: () => null,
   ClockCircleOutlined: () => null,
   EyeOutlined: () => null,
