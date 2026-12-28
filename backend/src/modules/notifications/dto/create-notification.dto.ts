@@ -3,9 +3,13 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   MaxLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+
+// eslint-disable-next-line no-control-regex
+export const SAFE_INTERNAL_PATH_REGEX = /^\/(?!\/|%2f|%5c)[^\x00-\x1f\\]*$/i;
 
 export class CreateNotificationDto {
   @ApiProperty({ description: 'ID người nhận thông báo' })
@@ -28,18 +32,22 @@ export class CreateNotificationDto {
   content: string;
 
   @ApiPropertyOptional({
-    description: 'Loại thông báo (DOSSIER, ESTIMATE, TASK, SYSTEM, CHAT)',
+    description: 'Loại thông báo (DOSSIER, ESTIMATE, TASK, KPI, PAYMENT, SYSTEM)',
     default: 'SYSTEM',
   })
   @IsString()
+  @MaxLength(50, { message: 'Loại thông báo không được vượt quá 50 ký tự' })
   @IsOptional()
   type?: string = 'SYSTEM';
 
   @ApiPropertyOptional({
-    description: 'Đường dẫn liên kết khi click thông báo',
+    description: 'Đường dẫn liên kết nội bộ khi click thông báo',
     example: '/dossiers/123',
   })
   @IsString()
+  @Matches(SAFE_INTERNAL_PATH_REGEX, {
+    message: 'linkUrl phải là đường dẫn nội bộ hợp lệ bắt đầu bằng /',
+  })
   @IsOptional()
   linkUrl?: string;
 

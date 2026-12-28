@@ -4,6 +4,7 @@ import {
   Get,
   Patch,
   Body,
+  Header,
   HttpCode,
   HttpStatus,
   Req,
@@ -74,6 +75,8 @@ export class AuthController {
   @Public()
   @Throttle({ auth: { limit: 5, ttl: 60000 } })
   @Post('login')
+  @Header('Cache-Control', 'no-store')
+  @Header('Pragma', 'no-cache')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Đăng nhập hệ thống (API-AUTH-001)' })
   @ApiResponse({
@@ -130,6 +133,8 @@ export class AuthController {
   @Public()
   @Throttle({ auth: { limit: 10, ttl: 60000 } })
   @Post('refresh')
+  @Header('Cache-Control', 'no-store')
+  @Header('Pragma', 'no-cache')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Làm mới Access Token (API-AUTH-003)' })
   @ApiResponse({ status: 200, description: 'Cấp token mới thành công' })
@@ -158,6 +163,8 @@ export class AuthController {
   }
 
   @Get('me')
+  @Header('Cache-Control', 'no-store')
+  @Header('Pragma', 'no-cache')
   @ApiBearerAuth()
   @ApiOperation({
     summary:
@@ -208,6 +215,8 @@ export class AuthController {
   }
 
   @Get('stream-token')
+  @Header('Cache-Control', 'no-store')
+  @Header('Pragma', 'no-cache')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Cấp token ngắn hạn cho kết nối SSE' })
   @ApiResponse({ status: 200, description: 'Cấp stream token thành công' })
@@ -217,15 +226,33 @@ export class AuthController {
 
   @Throttle({ auth: { limit: 5, ttl: 60000 } })
   @Post('change-password')
+  @Header('Cache-Control', 'no-store')
+  @Header('Pragma', 'no-cache')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Đổi mật khẩu người dùng (API-AUTH-005)' })
   @ApiResponse({ status: 200, description: 'Đổi mật khẩu thành công' })
   @ApiResponse({ status: 400, description: 'Mật khẩu hiện tại không đúng' })
-  changePassword(
+  async changePassword(
     @CurrentUser('id') userId: string,
     @Body() changePasswordDto: ChangePasswordDto,
+    @Req() req?: Request,
+    @Res({ passthrough: true }) res?: Response,
   ) {
-    return this.authService.changePassword(userId, changePasswordDto);
+    const ipAddress = req?.ip;
+    const userAgent = req?.headers?.['user-agent'];
+    const result = await this.authService.changePassword(
+      userId,
+      changePasswordDto,
+      ipAddress,
+      userAgent,
+    );
+    if (res && result?.accessToken && result?.refreshToken) {
+      this.issueSessionCookies(res, result.accessToken, result.refreshToken);
+    }
+    return {
+      message: result?.message ?? 'Đổi mật khẩu thành công',
+      ...(result?.user ? { user: result.user } : {}),
+    };
   }
 }

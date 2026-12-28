@@ -2,23 +2,25 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { Drawer, Tooltip, Popconfirm } from 'antd';
+import { Drawer, Skeleton, Tooltip } from 'antd';
 import {
   BellOutlined,
-  BellFilled,
   CheckOutlined,
-  CheckCircleFilled,
   CheckCircleOutlined,
-  DeleteOutlined,
+  CheckSquareOutlined,
   CloseOutlined,
   ClockCircleOutlined,
+  DollarCircleOutlined,
   FileProtectOutlined,
-  FolderOpenFilled,
-  ExclamationCircleFilled,
-  CloseCircleFilled,
+  FolderOpenOutlined,
+  ExclamationCircleOutlined,
+  CloseCircleOutlined,
   ArrowRightOutlined,
+  ReloadOutlined,
+  TrophyOutlined,
 } from '@ant-design/icons';
 import { useUIStore } from '@/lib/stores/ui-store';
+import { safeRedirectPath } from '@/lib/session-manager';
 import {
   AppNotification,
   mapBackendToAppNotification,
@@ -29,7 +31,8 @@ import {
   useMarkNotificationReadMutation,
   useMarkAllNotificationsReadMutation,
 } from '@/hooks/useNotificationsRealtime';
-import { themeTokens } from '@/lib/theme/tokens.config';
+
+const DRAWER_NOTIFICATION_LIMIT = 50;
 
 function formatNotificationTime(createdAt?: string): string {
   if (!createdAt) return '';
@@ -61,32 +64,28 @@ interface NotificationMeta {
 }
 
 function getNotificationMeta(item: AppNotification): NotificationMeta {
-  const title = (item.title || '').toLowerCase();
-  const message = (item.message || '').toLowerCase();
-  const type = item.type;
+  const action = item.action;
 
-  if (
-    type === 'success' ||
-    title.includes('hoàn thành') ||
-    message.includes('hoàn thành') ||
-    title.includes('phê duyệt') ||
-    message.includes('phê duyệt') ||
-    title.includes('thành công')
-  ) {
+  if (action === 'APPROVE' || action === 'APPROVED') {
     return {
-      category: title.includes('hoàn thành') ? 'Hoàn thành' : 'Đã duyệt',
+      category: 'Đã duyệt',
+      icon: <CheckCircleOutlined className="text-sm" />,
+      statusClass: 'skylux-status-valid',
+    };
+  }
+
+  if (action === 'COMPLETE' || action === 'COMPLETED') {
+    return {
+      category: 'Hoàn thành',
       icon: <CheckCircleOutlined className="text-sm" />,
       statusClass: 'skylux-status-valid',
     };
   }
 
   if (
-    title.includes('thẩm định') ||
-    message.includes('thẩm định') ||
-    title.includes('tiếp nhận') ||
-    message.includes('tiếp nhận') ||
-    title.includes('xét duyệt') ||
-    message.includes('xét duyệt')
+    action === 'SUBMIT' ||
+    action === 'RESUBMIT' ||
+    action === 'START_REVIEW'
   ) {
     return {
       category: 'Thẩm định',
@@ -96,46 +95,92 @@ function getNotificationMeta(item: AppNotification): NotificationMeta {
   }
 
   if (
-    type === 'warning' ||
-    title.includes('yêu cầu sửa') ||
-    message.includes('yêu cầu sửa') ||
-    title.includes('cảnh báo') ||
-    message.includes('cảnh báo') ||
-    title.includes('lưu ý')
+    action === 'REQUEST_CHANGES' ||
+    action === 'NEED_CHANGES' ||
+    action === 'RETURN_TO_OPERATIONS' ||
+    action === 'EXTENDED'
   ) {
     return {
-      category: 'Cần chú ý',
-      icon: <ExclamationCircleFilled className="text-sm" />,
+      category: action === 'EXTENDED' ? 'Gia hạn' : 'Cần chỉnh sửa',
+      icon: <ExclamationCircleOutlined className="text-sm" />,
       statusClass: 'skylux-status-warning',
     };
   }
 
   if (
-    type === 'error' ||
-    title.includes('từ chối') ||
-    message.includes('từ chối') ||
-    title.includes('hủy') ||
-    message.includes('hủy') ||
-    title.includes('thất bại') ||
-    message.includes('thất bại')
+    action === 'REJECT' ||
+    action === 'REJECTED' ||
+    action === 'CANCEL' ||
+    action === 'CANCELLED'
   ) {
     return {
       category: 'Từ chối',
-      icon: <CloseCircleFilled className="text-sm" />,
+      icon: <CloseCircleOutlined className="text-sm" />,
       statusClass: 'skylux-status-danger',
     };
   }
 
-  if (
-    title.includes('hồ sơ') ||
-    title.includes('dos-') ||
-    title.includes('imp-') ||
-    title.includes('nhập')
-  ) {
+  if (item.domainType === 'PAYMENT') {
     return {
-      category: 'Hồ sơ',
-      icon: <FolderOpenFilled className="text-sm" />,
+      category: 'Thanh toán',
+      icon: <DollarCircleOutlined className="text-sm" />,
+      statusClass: 'skylux-status-valid',
+    };
+  }
+
+  if (item.domainType === 'TASK') {
+    return {
+      category: 'Công việc',
+      icon: <CheckSquareOutlined className="text-sm" />,
+      statusClass: 'skylux-status-info',
+    };
+  }
+
+  if (item.domainType === 'KPI') {
+    return {
+      category: 'KPI',
+      icon: <TrophyOutlined className="text-sm" />,
       statusClass: 'skylux-status-purple',
+    };
+  }
+
+  if (item.domainType === 'APPROVAL' || item.domainType === 'ESTIMATE') {
+    return {
+      category: item.domainType === 'ESTIMATE' ? 'Dự toán' : 'Phê duyệt',
+      icon: <FileProtectOutlined className="text-sm" />,
+      statusClass: 'skylux-status-info',
+    };
+  }
+
+  if (item.domainType === 'DOSSIER') {
+    return {
+      category: action === 'LOCK' ? 'Đã khóa' : 'Hồ sơ',
+      icon: <FolderOpenOutlined className="text-sm" />,
+      statusClass: 'skylux-status-purple',
+    };
+  }
+
+  if (item.type === 'success') {
+    return {
+      category: 'Thành công',
+      icon: <CheckCircleOutlined className="text-sm" />,
+      statusClass: 'skylux-status-valid',
+    };
+  }
+
+  if (item.type === 'warning') {
+    return {
+      category: 'Cần chú ý',
+      icon: <ExclamationCircleOutlined className="text-sm" />,
+      statusClass: 'skylux-status-warning',
+    };
+  }
+
+  if (item.type === 'error') {
+    return {
+      category: 'Cảnh báo',
+      icon: <CloseCircleOutlined className="text-sm" />,
+      statusClass: 'skylux-status-danger',
     };
   }
 
@@ -163,59 +208,46 @@ export function NotificationDrawer() {
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
 
-  const { data: notificationsData } = useNotificationsQuery({ limit: 50 });
+  const allQuery = useNotificationsQuery(
+    { limit: DRAWER_NOTIFICATION_LIMIT },
+    { enabled: open },
+  );
+  const unreadQuery = useNotificationsQuery(
+    { isRead: false, limit: DRAWER_NOTIFICATION_LIMIT },
+    { enabled: open && activeFilter === 'unread' },
+  );
   const { data: unreadCountData } = useUnreadNotificationsCountQuery();
-  const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
 
-  const notifications = useMemo<AppNotification[]>(() => {
-    return (notificationsData?.data || [])
-      .map(mapBackendToAppNotification)
-      .filter((n) => !dismissedIds.has(n.id));
-  }, [notificationsData?.data, dismissedIds]);
+  const activeQuery = activeFilter === 'unread' ? unreadQuery : allQuery;
 
-  const clearAll = () => {
-    const allIds = (notificationsData?.data || []).map((n) => n.id);
-    setDismissedIds(new Set(allIds));
-  };
-
-  const removeNotification = (id: string) => {
-    setDismissedIds((prev) => new Set(prev).add(id));
-  };
+  const displayedNotifications = useMemo<AppNotification[]>(() => {
+    return (activeQuery.data?.data || []).map(mapBackendToAppNotification);
+  }, [activeQuery.data?.data]);
 
   const markNotificationReadMutation = useMarkNotificationReadMutation();
   const markAllNotificationsReadMutation = useMarkAllNotificationsReadMutation();
 
-  const unreadCount =
-    unreadCountData?.unreadCount ??
-    notifications.filter((n) => !n.read).length;
-
-  const filteredNotifications = useMemo(() => {
-    if (activeFilter === 'unread') {
-      return notifications.filter((n) => !n.read);
-    }
-    return notifications;
-  }, [notifications, activeFilter]);
+  const allTotal =
+    allQuery.data?.meta?.total ?? allQuery.data?.data?.length ?? 0;
+  const activeTotal =
+    activeQuery.data?.meta?.total ?? displayedNotifications.length;
+  const unreadCount = unreadCountData?.unreadCount ?? 0;
 
   const handleCardClick = (item: AppNotification) => {
     if (!item.read) {
       markNotificationReadMutation.mutate(item.id);
     }
-    if (item.actionUrl) {
-      router.push(item.actionUrl);
+    const safeUrl = safeRedirectPath(item.actionUrl, '');
+    if (safeUrl) {
+      router.push(safeUrl);
       setOpen(false);
     }
   };
 
-  const handleMarkSingleRead = (e: React.MouseEvent, item: AppNotification) => {
-    e.stopPropagation();
+  const handleMarkSingleRead = (item: AppNotification) => {
     if (!item.read) {
       markNotificationReadMutation.mutate(item.id);
     }
-  };
-
-  const handleDeleteSingle = (e: React.MouseEvent, id: string) => {
-    e.stopPropagation();
-    removeNotification(id);
   };
 
   return (
@@ -251,7 +283,7 @@ export function NotificationDrawer() {
               </h3>
               {unreadCount > 0 && (
                 <span
-                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold"
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums"
                   style={{
                     background: 'var(--color-primary-soft)',
                     color: 'var(--color-primary-800)',
@@ -276,60 +308,29 @@ export function NotificationDrawer() {
 
           {/* Top Actions */}
           <div className="flex items-center gap-1 pt-0.5">
-            {notifications.length > 0 && (
-              <>
-                <Tooltip title="Đánh dấu tất cả đã đọc" placement="bottom">
-                  <button
-                    type="button"
-                    onClick={() => markAllNotificationsReadMutation.mutate()}
-                    disabled={unreadCount === 0 || markAllNotificationsReadMutation.isPending}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer border border-transparent"
-                    style={{
-                      color: 'var(--color-primary-700)',
-                      background: 'transparent',
-                    }}
-                    onMouseEnter={(e) => {
-                      if (unreadCount > 0) {
-                        e.currentTarget.style.background = 'var(--color-primary-soft)';
-                      }
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.background = 'transparent';
-                    }}
-                  >
-                    <CheckOutlined className="text-xs" />
-                    <span className="hidden sm:inline">Đọc tất cả</span>
-                  </button>
-                </Tooltip>
-
-                <Popconfirm
-                  title="Xóa tất cả thông báo?"
-                  description="Bạn có chắc chắn muốn làm sạch toàn bộ danh sách thông báo?"
-                  onConfirm={clearAll}
-                  okText="Xóa"
-                  cancelText="Hủy"
-                  okButtonProps={{ danger: true, size: 'small' }}
-                  cancelButtonProps={{ size: 'small' }}
-                  placement="bottomRight"
+            {unreadCount > 0 && (
+              <Tooltip title="Đánh dấu tất cả đã đọc" placement="bottom">
+                <button
+                  type="button"
+                  onClick={() => markAllNotificationsReadMutation.mutate()}
+                  disabled={markAllNotificationsReadMutation.isPending}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer border border-transparent hover:bg-[var(--color-primary-soft)]"
+                  style={{
+                    color: 'var(--color-primary-700)',
+                    background: 'transparent',
+                  }}
                 >
-                  <Tooltip title="Xóa tất cả" placement="bottom">
-                    <button
-                      type="button"
-                      className="w-7 h-7 rounded-md flex items-center justify-center transition-colors cursor-pointer border-0 bg-transparent hover:bg-rose-50 hover:text-rose-600 text-slate-400"
-                      aria-label="Xóa tất cả"
-                    >
-                      <DeleteOutlined className="text-sm" />
-                    </button>
-                  </Tooltip>
-                </Popconfirm>
-              </>
+                  <CheckOutlined className="text-xs" />
+                  <span className="hidden sm:inline">Đọc tất cả</span>
+                </button>
+              </Tooltip>
             )}
 
             {/* Close Button */}
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="w-7 h-7 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors ml-1 cursor-pointer border-0 bg-transparent"
+              className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] transition-colors ml-1 cursor-pointer border-0 bg-transparent"
               aria-label="Đóng"
             >
               <CloseOutlined className="text-sm" />
@@ -338,9 +339,11 @@ export function NotificationDrawer() {
         </div>
 
         {/* Minimalist Corporate Underline Tabs */}
-        <div className="flex items-center gap-6 mt-3">
+        <div className="flex items-center gap-6 mt-3" role="tablist" aria-label="Bộ lọc thông báo">
           <button
             type="button"
+            role="tab"
+            aria-selected={activeFilter === 'all'}
             onClick={() => setActiveFilter('all')}
             className="relative pb-2.5 text-xs font-semibold transition-all cursor-pointer border-0 bg-transparent flex items-center gap-2"
             style={{
@@ -349,13 +352,13 @@ export function NotificationDrawer() {
           >
             <span>Tất cả</span>
             <span
-              className="text-[11px] px-1.5 py-0.2 rounded-full font-medium"
+              className="text-[11px] px-1.5 py-0.2 rounded-full font-medium tabular-nums"
               style={{
                 background: activeFilter === 'all' ? 'var(--color-primary-soft)' : 'var(--color-divider)',
                 color: activeFilter === 'all' ? 'var(--color-primary-800)' : 'var(--color-text-soft)',
               }}
             >
-              {notifications.length}
+              {allTotal}
             </span>
             {activeFilter === 'all' && (
               <span
@@ -367,6 +370,8 @@ export function NotificationDrawer() {
 
           <button
             type="button"
+            role="tab"
+            aria-selected={activeFilter === 'unread'}
             onClick={() => setActiveFilter('unread')}
             className="relative pb-2.5 text-xs font-semibold transition-all cursor-pointer border-0 bg-transparent flex items-center gap-2"
             style={{
@@ -376,7 +381,7 @@ export function NotificationDrawer() {
             <span>Chưa đọc</span>
             {unreadCount > 0 ? (
               <span
-                className="text-[11px] px-1.5 py-0.2 rounded-full font-semibold"
+                className="text-[11px] px-1.5 py-0.2 rounded-full font-semibold tabular-nums"
                 style={{
                   background: 'var(--color-gold-soft)',
                   color: 'var(--color-gold-strong)',
@@ -387,7 +392,7 @@ export function NotificationDrawer() {
               </span>
             ) : (
               <span
-                className="text-[11px] px-1.5 py-0.2 rounded-full font-medium"
+                className="text-[11px] px-1.5 py-0.2 rounded-full font-medium tabular-nums"
                 style={{
                   background: 'var(--color-divider)',
                   color: 'var(--color-text-soft)',
@@ -407,16 +412,56 @@ export function NotificationDrawer() {
       </div>
 
       {/* Notification Items List */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
-        {filteredNotifications.length === 0 ? (
+      <div className="flex-1 overflow-y-auto" style={{ background: 'var(--color-surface)' }}>
+        {activeQuery.isLoading ? (
+          <div className="divide-y" style={{ borderColor: 'var(--color-divider)' }} aria-busy="true" aria-label="Đang tải thông báo">
+            {[0, 1, 2].map((idx) => (
+              <div
+                key={idx}
+                className="px-5 py-4"
+                style={{
+                  borderBottom: '1px solid var(--color-divider)',
+                }}
+              >
+                <Skeleton active paragraph={{ rows: 2 }} title={{ width: '65%' }} />
+              </div>
+            ))}
+          </div>
+        ) : activeQuery.isError ? (
           <div className="flex flex-col items-center justify-center py-20 px-4 text-center">
-            <div
-              className="w-12 h-12 rounded-full flex items-center justify-center mb-3.5 text-lg shadow-[0_2px_8px_rgba(0,0,0,0.03)]"
+            <ExclamationCircleOutlined
+              className="text-2xl mb-3"
+              style={{ color: 'var(--color-danger)' }}
+            />
+            <h4
+              className="text-sm font-bold mb-1"
+              style={{ color: 'var(--color-text)' }}
+            >
+              Không thể tải danh sách thông báo
+            </h4>
+            <p
+              className="text-xs max-w-[260px] leading-relaxed m-0"
+              style={{ color: 'var(--color-text-muted)' }}
+            >
+              Đã xảy ra lỗi kết nối. Vui lòng thử tải lại.
+            </p>
+            <button
+              type="button"
+              onClick={() => void activeQuery.refetch()}
+              className="mt-4 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer border"
               style={{
+                color: 'var(--color-primary-700)',
                 background: 'var(--color-surface)',
-                border: '1px solid var(--color-divider)',
+                borderColor: 'var(--color-border)',
               }}
             >
+              <ReloadOutlined className="text-xs" />
+              <span>Thử lại</span>
+            </button>
+          </div>
+        ) : displayedNotifications.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-20 px-4 text-center">
+            <div className="mb-3 text-2xl">
               {activeFilter === 'unread' ? (
                 <CheckCircleOutlined style={{ color: 'var(--color-primary-700)' }} />
               ) : (
@@ -429,7 +474,7 @@ export function NotificationDrawer() {
             >
               {activeFilter === 'unread'
                 ? 'Không có thông báo chưa đọc'
-                : 'Bạn đã xem hết thông báo'}
+                : 'Chưa có thông báo nào'}
             </h4>
             <p
               className="text-xs max-w-[240px] leading-relaxed m-0"
@@ -439,157 +484,169 @@ export function NotificationDrawer() {
                 ? 'Tuyệt vời! Bạn đã cập nhật mọi thông tin quan trọng trong hệ thống.'
                 : 'Khi có thay đổi về tiến trình hồ sơ hoặc phê duyệt, thông báo sẽ hiển thị ở đây.'}
             </p>
-            {activeFilter === 'unread' && notifications.length > 0 && (
+            {activeFilter === 'unread' && allTotal > 0 && (
               <button
                 type="button"
                 onClick={() => setActiveFilter('all')}
                 className="mt-4 text-xs font-semibold cursor-pointer bg-transparent border-0 flex items-center gap-1 mx-auto hover:underline"
                 style={{ color: 'var(--color-primary-700)' }}
               >
-                <span>Xem tất cả ({notifications.length} thông báo)</span>
+                <span>Xem tất cả ({allTotal} thông báo)</span>
                 <ArrowRightOutlined className="text-[10px]" />
               </button>
             )}
           </div>
         ) : (
-          filteredNotifications.map((item) => {
-            const meta = getNotificationMeta(item);
-            const isUnread = !item.read;
+          <div>
+            {displayedNotifications.map((item) => {
+              const meta = getNotificationMeta(item);
+              const isUnread = !item.read;
+              const safeUrl = safeRedirectPath(item.actionUrl, '');
+              const isActionable = isUnread || Boolean(safeUrl);
 
-            return (
-              <div
-                key={item.id}
-                onClick={() => handleCardClick(item)}
-                className="group relative rounded-xl p-3.5 transition-all duration-200 cursor-pointer border"
-                style={{
-                  background: isUnread ? themeTokens.neutral.surface : 'var(--color-surface)',
-                  borderColor: isUnread ? 'var(--color-primary-soft-2)' : 'var(--color-border)',
-                  boxShadow: isUnread
-                    ? '0 2px 8px rgba(0, 56, 42, 0.05)'
-                    : '0 1px 2px rgba(0, 0, 0, 0.02)',
-                }}
-              >
-                {/* Subtle Luxury Left Accent for Unread: Gold Indicator */}
-                {isUnread && (
-                  <div
-                    className="absolute left-0 top-3 bottom-3 w-[3px] rounded-r-full"
-                    style={{ background: 'var(--color-gold-strong)' }}
-                  />
-                )}
-
-                <div className="flex items-start gap-3 pl-1">
-                  {/* Status Icon */}
-                  <div
-                    className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 text-sm mt-0.5 transition-colors"
-                    style={{
-                      background: isUnread ? 'var(--color-primary-soft)' : 'var(--color-bg)',
-                      color: isUnread ? 'var(--color-primary-700)' : 'var(--color-text-muted)',
-                      border: '1px solid var(--color-border)',
-                    }}
-                  >
-                    {meta.icon}
-                  </div>
-
-                  {/* Main Content */}
-                  <div className="flex-1 min-w-0">
-                    {/* Header: Title + Category Tag + Unread Dot */}
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        {isUnread && (
-                          <span
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{ background: 'var(--color-gold-strong)' }}
-                            title="Chưa đọc"
-                          />
-                        )}
-                        <h4
-                          className="text-[13px] font-semibold leading-snug line-clamp-1 m-0 transition-colors"
-                          style={{
-                            color: isUnread ? 'var(--color-text)' : 'var(--color-text-muted)',
-                          }}
-                        >
-                          {item.title}
-                        </h4>
-                      </div>
-
-                      {/* Tag using system status class from globals.css */}
-                      <span
-                        className={`ant-tag ${meta.statusClass} shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full`}
-                        style={{ margin: 0, height: 'auto', lineHeight: '18px' }}
-                      >
-                        {meta.category}
-                      </span>
-                    </div>
-
-                    {/* Message Body */}
-                    <p
-                      className="text-xs mt-1 mb-2 leading-relaxed line-clamp-2"
-                      style={{
-                        color: isUnread ? 'var(--color-text)' : 'var(--color-text-muted)',
-                        opacity: isUnread ? 0.9 : 0.75,
-                      }}
-                    >
-                      {item.message}
-                    </p>
-
-                    {/* Footer Row: Timestamp + Actions */}
+              return (
+                <article
+                  key={item.id}
+                  className="group relative px-5 py-3.5 transition-colors duration-150 hover:bg-[var(--color-surface-hover)]"
+                  style={{
+                    background: isUnread ? 'var(--color-primary-soft)' : 'var(--color-surface)',
+                    borderBottom: '1px solid var(--color-divider)',
+                  }}
+                >
+                  {/* Subtle Left Accent for Unread */}
+                  {isUnread && (
                     <div
-                      className="flex items-center justify-between pt-1.5 text-[11px]"
-                      style={{
-                        borderTop: '1px solid var(--color-divider)',
-                        color: 'var(--color-text-soft)',
-                      }}
-                    >
-                      <div className="flex items-center gap-1">
-                        <ClockCircleOutlined className="text-[10px]" />
-                        <span>{formatNotificationTime(item.createdAt)}</span>
-                      </div>
+                      className="absolute left-0 top-0 bottom-0 w-[3px] pointer-events-none"
+                      style={{ background: 'var(--color-gold-strong)' }}
+                    />
+                  )}
 
-                      {/* Right Action Area */}
-                      <div className="flex items-center gap-1.5">
-                        {item.actionUrl && (
-                          <span
-                            className="inline-flex items-center gap-0.5 text-xs font-semibold transition-colors"
-                            style={{ color: 'var(--color-primary-700)' }}
+                  <div className="flex items-start gap-3">
+                    {/* Naked Status Icon (no icon-in-a-box) */}
+                    <span
+                      className="shrink-0 mt-0.5 text-base pointer-events-none"
+                      style={{
+                        color: isUnread ? 'var(--color-primary-700)' : 'var(--color-text-muted)',
+                      }}
+                      aria-hidden="true"
+                    >
+                      {meta.icon}
+                    </span>
+
+                    {/* Main Content */}
+                    <div className="flex-1 min-w-0">
+                      {/* Header: Title + Category Tag + Unread Dot */}
+                      <div className="flex items-start justify-between gap-2">
+                        {isActionable ? (
+                          <button
+                            type="button"
+                            onClick={() => handleCardClick(item)}
+                            aria-label={`${item.title} — ${item.message}`}
+                            className="flex items-center gap-1.5 min-w-0 flex-1 text-left bg-transparent border-0 p-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary-700)] after:content-[''] after:absolute after:inset-0 after:z-0"
                           >
-                            <span>Chi tiết</span>
-                            <ArrowRightOutlined className="text-[10px] transform group-hover:translate-x-0.5 transition-transform" />
+                            {isUnread && (
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{ background: 'var(--color-gold-strong)' }}
+                                title="Chưa đọc"
+                              />
+                            )}
+                            <span
+                              className="text-[13px] font-semibold leading-snug line-clamp-1 transition-colors"
+                              style={{
+                                color: isUnread ? 'var(--color-text)' : 'var(--color-text-muted)',
+                              }}
+                            >
+                              {item.title}
+                            </span>
+                          </button>
+                        ) : (
+                          <span className="flex items-center gap-1.5 min-w-0 flex-1 text-left">
+                            <span
+                              className="text-[13px] font-semibold leading-snug line-clamp-1"
+                              style={{ color: 'var(--color-text-muted)' }}
+                            >
+                              {item.title}
+                            </span>
                           </span>
                         )}
 
-                        {/* Quick Action Icons visible on mobile or desktop hover */}
-                        <div className="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity flex items-center gap-1 ml-1.5">
-                          {isUnread && (
-                            <Tooltip title="Đánh dấu đã đọc" placement="top">
-                              <button
-                                type="button"
-                                onClick={(e) => handleMarkSingleRead(e, item)}
-                                className="w-6 h-6 rounded flex items-center justify-center transition-colors cursor-pointer border-0 bg-transparent hover:bg-[var(--color-primary-soft)]"
-                                style={{ color: 'var(--color-primary-700)' }}
-                                aria-label="Đánh dấu đã đọc"
-                              >
-                                <CheckOutlined className="text-[10px]" />
-                              </button>
-                            </Tooltip>
-                          )}
-                          <Tooltip title="Xóa" placement="top">
-                            <button
-                              type="button"
-                              onClick={(e) => handleDeleteSingle(e, item.id)}
-                              className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer border-0 bg-transparent"
-                              aria-label="Xóa"
+                        {/* Tag using system status class from globals.css */}
+                        <span
+                          className={`ant-tag ${meta.statusClass} shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full pointer-events-none`}
+                          style={{ margin: 0, height: 'auto', lineHeight: '18px' }}
+                        >
+                          {meta.category}
+                        </span>
+                      </div>
+
+                      {/* Message Body */}
+                      <p
+                        className="text-xs mt-1 mb-2 leading-relaxed line-clamp-2 pointer-events-none"
+                        style={{
+                          color: isUnread ? 'var(--color-text)' : 'var(--color-text-muted)',
+                          opacity: isUnread ? 0.92 : 0.8,
+                        }}
+                      >
+                        {item.message}
+                      </p>
+
+                      {/* Footer Row: Timestamp + Actions */}
+                      <div
+                        className="flex items-center justify-between text-[11px]"
+                        style={{ color: 'var(--color-text-soft)' }}
+                      >
+                        <div className="flex items-center gap-1 pointer-events-none">
+                          <ClockCircleOutlined className="text-[10px]" />
+                          <span>{formatNotificationTime(item.createdAt)}</span>
+                        </div>
+
+                        {/* Right Action Area */}
+                        <div className="flex items-center gap-1.5">
+                          {safeUrl && (
+                            <span
+                              className="inline-flex items-center gap-0.5 text-xs font-semibold transition-colors pointer-events-none"
+                              style={{ color: 'var(--color-primary-700)' }}
                             >
-                              <DeleteOutlined className="text-[10px]" />
-                            </button>
-                          </Tooltip>
+                              <span>Chi tiết</span>
+                              <ArrowRightOutlined className="text-[10px] transform group-hover:translate-x-0.5 transition-transform" />
+                            </span>
+                          )}
+
+                          {isUnread && (
+                            <div className="relative z-10 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition-opacity flex items-center gap-1 ml-1.5">
+                              <Tooltip title="Đánh dấu đã đọc" placement="top">
+                                <button
+                                  type="button"
+                                  onClick={() => handleMarkSingleRead(item)}
+                                  className="w-6 h-6 rounded flex items-center justify-center transition-colors cursor-pointer border-0 bg-transparent hover:bg-[var(--color-surface)]"
+                                  style={{ color: 'var(--color-primary-700)' }}
+                                  aria-label="Đánh dấu đã đọc"
+                                >
+                                  <CheckOutlined className="text-[10px]" />
+                                </button>
+                              </Tooltip>
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              </div>
-            );
-          })
+                </article>
+              );
+            })}
+
+            {activeTotal > DRAWER_NOTIFICATION_LIMIT && (
+              <p
+                className="text-center text-xs py-3 m-0 tabular-nums"
+                style={{ color: 'var(--color-text-soft)' }}
+              >
+                {activeFilter === 'unread'
+                  ? `Hiển thị ${DRAWER_NOTIFICATION_LIMIT} thông báo chưa đọc gần nhất`
+                  : `Hiển thị ${DRAWER_NOTIFICATION_LIMIT} thông báo gần nhất`}
+              </p>
+            )}
+          </div>
         )}
       </div>
     </Drawer>

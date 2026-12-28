@@ -9,7 +9,6 @@ import {
   BarChartOutlined,
   CalendarOutlined,
   ClockCircleOutlined,
-  CustomerServiceOutlined,
   FileTextOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
@@ -119,11 +118,10 @@ export function SuperAdminDashboard() {
       </section>
 
       <section className={`${styles.panel} ${styles.attentionPanel}`}>
-        <div className={styles.panelHeading}><h3>Cần xử lý</h3><span className={styles.attentionHint}>3 mục đang chờ</span></div>
+        <div className={styles.panelHeading}><h3>Cần xử lý</h3><span className={styles.attentionHint}>2 mục đang chờ</span></div>
         <div className={styles.attentionGrid}>
           <button onClick={() => router.push('/revenue')} className={`${styles.attentionCard} ${styles.attentionDanger}`}><span className={styles.attentionIcon}><FileTextOutlined /></span><span><strong>3</strong><small>hóa đơn quá hạn</small></span><ArrowRightOutlined className={styles.attentionArrow} /></button>
           <button onClick={() => router.push('/users')} className={`${styles.attentionCard} ${styles.attentionWarning}`}><span className={styles.attentionIcon}><ClockCircleOutlined /></span><span><strong>2</strong><small>dùng thử sắp hết hạn</small></span><ArrowRightOutlined className={styles.attentionArrow} /></button>
-          <button onClick={() => router.push('/messages')} className={`${styles.attentionCard} ${styles.attentionSuccess}`}><span className={styles.attentionIcon}><CustomerServiceOutlined /></span><span><strong>4</strong><small>yêu cầu hỗ trợ mới</small></span><ArrowRightOutlined className={styles.attentionArrow} /></button>
         </div>
       </section>
 

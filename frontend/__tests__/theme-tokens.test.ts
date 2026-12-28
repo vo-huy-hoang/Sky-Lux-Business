@@ -186,6 +186,11 @@ describe('CSS Cascade Layers, Unified Tokens & AntdRegistry Hygiene (Ticket 07)'
     expect(globalsCss).toMatch(/@layer\s+utilities\s*\{/);
   });
 
+  it('prevents Drawer/Modal scroll-locker double-compensation alongside scrollbar-gutter: stable', () => {
+    expect(globalsCss).toMatch(/scrollbar-gutter:\s*stable\s*;/);
+    expect(globalsCss).toMatch(/html:root\s+body\s*\{[^}]*width:\s*100%\s*;/);
+  });
+
   it('unifies parallel --ceo-* / --op-* tokens and legacy op-status-* / hidden-h1 rules', () => {
     expect(globalsCss).not.toMatch(/--ceo-/);
     expect(globalsCss).not.toMatch(/--op-/);

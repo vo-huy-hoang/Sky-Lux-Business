@@ -1,7 +1,10 @@
 import { HttpStatus, HttpException, ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
 import { ThrottlerStorageRedisService } from './throttler-storage-redis.service';
 import { CustomThrottlerGuard } from './custom-throttler.guard';
+import { derivePurposeSecret } from '../utils/jwt-purpose.util';
 
 describe('Phase 24: Distributed Throttler & Auth Shield', () => {
   describe('ThrottlerStorageRedisService (Memory Fallback & Resilience)', () => {
@@ -240,6 +243,162 @@ describe('Phase 24: Distributed Throttler & Auth Shield', () => {
 
       // The 21st attempt from this IP exceeds the IP ceiling of 20 and is blocked with 429
       await expect(makeRequest('victim21@example.com')).rejects.toThrow(HttpException);
+    });
+
+    it('isolates authenticated users behind the same office IP via verified JWT userId', async () => {
+      const secret = 'test-jwt-secret-for-throttler';
+      const jwtService = new JwtService();
+      const configService = {
+        get: jest.fn((key: string) =>
+          key === 'JWT_SECRET' ? secret : undefined,
+        ),
+      } as unknown as ConfigService;
+
+      const userAwareGuard = new CustomThrottlerGuard(
+        { throttlers: [{ name: 'default', limit: 2, ttl: 60000 }] },
+        storage,
+        reflector,
+        jwtService,
+        configService,
+      );
+      await userAwareGuard.onModuleInit();
+
+      const accessSecret = derivePurposeSecret(secret, 'access');
+      const refreshSecret = derivePurposeSecret(secret, 'refresh');
+      const tokenUserA = await jwtService.signAsync(
+        { id: 'user-a' },
+        { secret: accessSecret, expiresIn: '1h' },
+      );
+      const tokenUserB = await jwtService.signAsync(
+        { id: 'user-b' },
+        { secret: accessSecret, expiresIn: '1h' },
+      );
+      const refreshTokenUserA = await jwtService.signAsync(
+        { id: 'user-a' },
+        { secret: refreshSecret, expiresIn: '7d' },
+      );
+
+      const officeIp = '14.161.10.25';
+
+      // Cookie-authenticated requests resolve to user:<id>, not shared office IP
+      expect(
+        await (userAwareGuard as any).getTracker({
+          ip: officeIp,
+          url: '/api/dossiers',
+          headers: { cookie: `access_token=${tokenUserA}` },
+          body: {},
+        }),
+      ).toBe('user:user-a');
+
+      // Bearer-authenticated POST with body.email still tracks user:<id> (not splintered by email)
+      expect(
+        await (userAwareGuard as any).getTracker({
+          ip: officeIp,
+          url: '/api/users',
+          headers: { authorization: `Bearer ${tokenUserB}` },
+          body: { email: 'newstaff@skylux.vn' },
+        }),
+      ).toBe('user:user-b');
+
+      // Refresh endpoint verifies refresh_token cookie when access_token is absent/expired
+      expect(
+        await (userAwareGuard as any).getTracker({
+          ip: officeIp,
+          url: '/api/auth/refresh',
+          headers: { cookie: `refresh_token=${refreshTokenUserA}` },
+          body: {},
+        }),
+      ).toBe('user:user-a');
+
+      // Tampered/forged JWT fails closed to client IP
+      expect(
+        await (userAwareGuard as any).getTracker({
+          ip: officeIp,
+          url: '/api/dossiers',
+          headers: { cookie: 'access_token=forged.jwt.token' },
+          body: {},
+        }),
+      ).toBe(officeIp);
+
+      // Login endpoint always tracks ip:email even when a valid access_token cookie is present,
+      // including case-insensitive / trailing-slash Express paths
+      expect(
+        await (userAwareGuard as any).getTracker({
+          ip: officeIp,
+          url: '/api/auth/LOGIN/',
+          headers: { cookie: `access_token=${tokenUserA}` },
+          body: { email: 'Target@SkyLux.VN' },
+        }),
+      ).toBe(`${officeIp}:target@skylux.vn`);
+
+      // Refresh endpoint with trailing slash + expired access_token + valid refresh_token isolates per user
+      const expiredAccessToken = await jwtService.signAsync(
+        { id: 'user-a' },
+        { secret: accessSecret, expiresIn: '-10s' },
+      );
+      expect(
+        await (userAwareGuard as any).getTracker({
+          ip: officeIp,
+          url: '/api/auth/refresh/',
+          headers: {
+            cookie: `access_token=${expiredAccessToken}; refresh_token=${refreshTokenUserA}`,
+          },
+          body: {},
+        }),
+      ).toBe('user:user-a');
+
+      // Expired access_token on regular endpoint fails closed to IP
+      expect(
+        await (userAwareGuard as any).getTracker({
+          ip: officeIp,
+          url: '/api/dossiers',
+          headers: { cookie: `access_token=${expiredAccessToken}` },
+          body: {},
+        }),
+      ).toBe(officeIp);
+
+      // Wrong-purpose JWT (refresh token placed in access_token cookie) fails closed to IP
+      expect(
+        await (userAwareGuard as any).getTracker({
+          ip: officeIp,
+          url: '/api/dossiers',
+          headers: { cookie: `access_token=${refreshTokenUserA}` },
+          body: {},
+        }),
+      ).toBe(officeIp);
+
+      // Tampered refresh_token on /api/auth/refresh fails closed to IP
+      expect(
+        await (userAwareGuard as any).getTracker({
+          ip: officeIp,
+          url: '/api/auth/refresh',
+          headers: { cookie: 'refresh_token=invalid.refresh.jwt' },
+          body: {},
+        }),
+      ).toBe(officeIp);
+
+      // Stale/expired access_token cookie falls back to valid case-insensitive Bearer header
+      expect(
+        await (userAwareGuard as any).getTracker({
+          ip: officeIp,
+          url: '/api/dossiers',
+          headers: {
+            cookie: `access_token=${expiredAccessToken}`,
+            authorization: `bearer ${tokenUserB}`,
+          },
+          body: {},
+        }),
+      ).toBe('user:user-b');
+
+      // Unauthenticated non-login route cannot splinter IP rate-limit bucket by varying body.email
+      expect(
+        await (userAwareGuard as any).getTracker({
+          ip: officeIp,
+          url: '/api/health',
+          headers: {},
+          body: { email: 'random-bypass@example.com' },
+        }),
+      ).toBe(officeIp);
     });
   });
 });

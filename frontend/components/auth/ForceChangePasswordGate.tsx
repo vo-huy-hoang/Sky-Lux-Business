@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { Alert, App, Button, Card, Form, Input, Typography } from 'antd';
 import { LockOutlined, LogoutOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
@@ -21,10 +20,8 @@ export function ForceChangePasswordGate({ user }: ForceChangePasswordGateProps) 
   const { message } = App.useApp();
   const [form] = Form.useForm();
   const [submitting, setSubmitting] = useState(false);
-  const router = useRouter();
   const queryClient = useQueryClient();
   const setAuth = useAuthStore((state) => state.setAuth);
-  const logout = useAuthStore((state) => state.logout);
 
   const handleSubmit = async (values: {
     currentPassword: string;
@@ -32,24 +29,24 @@ export function ForceChangePasswordGate({ user }: ForceChangePasswordGateProps) 
   }) => {
     setSubmitting(true);
     try {
-      await authService.changePassword({
+      const response = await authService.changePassword({
         currentPassword: values.currentPassword,
         newPassword: values.newPassword,
       });
 
-      try {
-        const refreshedSession = await authService.login({
-          email: user.email,
-          password: values.newPassword,
-        });
+      if (response?.user) {
         queryClient.clear();
-        setAuth(refreshedSession);
+        setAuth({ user: response.user });
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('skylux:token-refreshed'));
+        }
         message.success('Đổi mật khẩu thành công!');
-      } catch {
-        queryClient.clear();
-        logout();
+      } else {
         message.success('Đổi mật khẩu thành công. Vui lòng đăng nhập lại với mật khẩu mới.');
-        router.replace('/login');
+        await teardownSession({
+          queryClient,
+          redirectTo: '/login',
+        });
       }
     } catch (error: any) {
       message.error(error?.message || 'Không thể đổi mật khẩu');

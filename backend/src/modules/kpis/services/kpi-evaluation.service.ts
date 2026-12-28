@@ -354,77 +354,126 @@ export class KpiEvaluationService {
           min: 0.01,
         });
 
-    return runInKpiTransaction(
-      this.dataSource,
-      this.targetRepository,
-      this.resultRepository,
-      async ({ targetRepo, resultRepo, isTransactional }) => {
-        const { target, def, scopeHash, calculationMode } =
-          await this.resolveAuthorizedManageTarget(
+    const { response, target, def, actualValue, achievementRate } =
+      await runInKpiTransaction(
+        this.dataSource,
+        this.targetRepository,
+        this.resultRepository,
+        async ({ targetRepo, resultRepo, isTransactional }) => {
+          const { target, def, scopeHash, calculationMode } =
+            await this.resolveAuthorizedManageTarget(
+              organizationId,
+              targetId,
+              actor,
+              'Chỉ quản lý mới có quyền cập nhật số liệu KPI thủ công',
+              targetRepo,
+              isTransactional,
+            );
+
+          if (calculationMode !== KpiCalculationMode.MANUAL) {
+            throw new BadRequestException(
+              'Chỉ các KPI chế độ Nhập tay (MANUAL) mới cho phép cập nhật số thực tế thủ công',
+            );
+          }
+
+          const existingResult = await findExistingResultForTarget(
+            resultRepo,
             organizationId,
-            targetId,
-            actor,
-            'Chỉ quản lý mới có quyền cập nhật số liệu KPI thủ công',
-            targetRepo,
+            target,
+            scopeHash,
             isTransactional,
           );
+          if (existingResult?.isLocked) {
+            throw new ConflictException('KPI đã khóa và không thể cập nhật');
+          }
 
-        if (calculationMode !== KpiCalculationMode.MANUAL) {
-          throw new BadRequestException(
-            'Chỉ các KPI chế độ Nhập tay (MANUAL) mới cho phép cập nhật số thực tế thủ công',
+          const currentActual = Number(existingResult?.actualValue ?? 0);
+          const nextActual = hasActual
+            ? validatedInput
+            : assertSafeKpiNumber(
+                Number((currentActual + validatedInput).toFixed(2)),
+                'Giá trị thực tế KPI',
+                { min: 0 },
+              );
+          const achievementRate = calculateKpiAchievementRate(
+            nextActual,
+            target.targetValue,
           );
-        }
 
-        const existingResult = await findExistingResultForTarget(
-          resultRepo,
-          organizationId,
-          target,
-          scopeHash,
-          isTransactional,
-        );
-        if (existingResult?.isLocked) {
-          throw new ConflictException('KPI đã khóa và không thể cập nhật');
-        }
+          const saved = await this.saveResultWithConflictRecovery({
+            organizationId,
+            targetId: target.id,
+            existingResult,
+            userId: target.userId,
+            metricCode: target.metricCode,
+            periodType: target.periodType,
+            periodStart: target.periodStart,
+            periodEnd: target.periodEnd,
+            actualValue: nextActual,
+            achievementRate,
+            resultRepo,
+            requireUnlocked: true,
+          });
 
-        const currentActual = Number(existingResult?.actualValue ?? 0);
-        const nextActual = hasActual
-          ? validatedInput
-          : assertSafeKpiNumber(
-              Number((currentActual + validatedInput).toFixed(2)),
-              'Giá trị thực tế KPI',
-              { min: 0 },
-            );
-        const achievementRate = calculateKpiAchievementRate(
-          nextActual,
-          target.targetValue,
-        );
-
-        const saved = await this.saveResultWithConflictRecovery({
-          organizationId,
-          targetId: target.id,
-          existingResult,
-          userId: target.userId,
-          metricCode: target.metricCode,
-          periodType: target.periodType,
-          periodStart: target.periodStart,
-          periodEnd: target.periodEnd,
-          actualValue: nextActual,
-          achievementRate,
-          resultRepo,
-          requireUnlocked: true,
-        });
-
-        return {
-          data: {
-            target: mapKpiTarget(target, def),
+          return {
+            target,
+            def,
             actualValue: Number(saved.actualValue),
             achievementRate: Number(saved.achievementRate),
-            isLocked: Boolean(saved.isLocked),
+            response: {
+              data: {
+                target: mapKpiTarget(target, def),
+                actualValue: Number(saved.actualValue),
+                achievementRate: Number(saved.achievementRate),
+                isLocked: Boolean(saved.isLocked),
+              },
+              meta: {},
+            },
+          };
+        },
+      );
+
+    if (
+      this.notificationsService &&
+      target.userId &&
+      target.userId !== actor.userId
+    ) {
+      const metricLabel = formatKpiMetricLabel(target.metricCode, def);
+      const formattedActual = formatKpiTargetValue(
+        target.metricCode,
+        actualValue,
+        def,
+      );
+      const formattedTarget = formatKpiTargetValue(
+        target.metricCode,
+        target.targetValue,
+        def,
+      );
+      try {
+        await this.notificationsService.notify({
+          organizationId,
+          userId: target.userId,
+          title: `Cập nhật kết quả KPI: ${metricLabel}`,
+          content: `${actor.fullName || 'Quản lý'} đã cập nhật kết quả KPI ${metricLabel} của bạn thành ${formattedActual} / ${formattedTarget} (${achievementRate}%).`,
+          type: 'KPI',
+          linkUrl: '/kpi',
+          metadata: {
+            targetId: target.id,
+            metricCode: target.metricCode,
+            actualValue,
+            achievementRate,
+            action: 'MANUAL_ACTUAL_UPDATED',
           },
-          meta: {},
-        };
-      },
-    );
+        });
+      } catch (error: unknown) {
+        const reason = error instanceof Error ? error.message : String(error);
+        this.logger.warn(
+          `Không thể gửi thông báo cập nhật KPI thủ công tới ${target.userId}: ${reason}`,
+        );
+      }
+    }
+
+    return response;
   }
 
   async toggleResultLock(
@@ -1688,10 +1737,11 @@ export class KpiEvaluationService {
       return;
     }
 
-    const recipients =
+    const recipients = (
       target.createdBy && target.createdBy !== target.userId
         ? [target.createdBy]
-        : await this.findOrgCeoRecipientIds(organizationId, actor.userId);
+        : await this.findOrgCeoRecipientIds(organizationId, actor.userId)
+    ).filter((id) => Boolean(id && id !== actor.userId));
 
     if (recipients.length === 0) {
       return;

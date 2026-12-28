@@ -26,7 +26,6 @@ import {
   FileTextOutlined,
   FolderOpenOutlined,
   GlobalOutlined,
-  LineChartOutlined,
   RightOutlined,
   ShopOutlined,
   WalletOutlined,
@@ -40,8 +39,13 @@ import { EstimateItem, EstimateStatus } from '@/types/estimate';
 import { DossierItem } from '@/types/dossier';
 import { CeoMonthlyTrendItem } from '@/types/dashboard';
 import { useCeoDashboard, useCeoMonthlyTrend } from '@/hooks/dashboards';
-import { useNotificationsQuery } from '@/hooks/useNotificationsRealtime';
+import {
+  useMarkNotificationReadMutation,
+  useNotificationsQuery,
+} from '@/hooks/useNotificationsRealtime';
 import { useFilterStore } from '@/lib/stores/filter-store';
+import { useUIStore } from '@/lib/stores/ui-store';
+import { safeRedirectPath } from '@/lib/session-manager';
 import { queryKeys } from '@/lib/query-keys';
 import { WidgetErrorBoundary } from '@/components/common/widget-error-boundary';
 import { formatCurrency } from '@/lib/financial-calculations';
@@ -74,6 +78,10 @@ export default function CeoDashboard() {
   const selectedYear = useFilterStore((state) => state.selectedYear);
   const dateString = useFilterStore((state) => state.dateString);
   const setDateString = useFilterStore((state) => state.setDateString);
+  const setNotificationsDrawerOpen = useUIStore(
+    (state) => state.setNotificationsDrawerOpen,
+  );
+  const markNotificationReadMutation = useMarkNotificationReadMutation();
   const [allTime, setAllTime] = React.useState(false);
   const anchorDate = dayjs(dateString);
 
@@ -394,36 +402,87 @@ export default function CeoDashboard() {
                   <h2 className="text-[15px] font-bold text-slate-900 m-0">Thông báo & nhanh chóng</h2>
                 </div>
 
-                <div className="space-y-2.5">
-                  {isLoadingNotifications ? <Skeleton active paragraph={{ rows: 3 }} /> : notificationsList.length ? notificationsList.map((notif) => (
-                    <div
-                      key={notif.id}
-                      className="flex items-center justify-between p-2.5 rounded-lg border border-slate-100 bg-white hover:bg-slate-50/70 transition-colors"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-lg bg-[var(--color-info-soft)] text-[var(--color-info)] flex items-center justify-center border border-[var(--color-divider)] shrink-0">
-                          <LineChartOutlined className="text-sm" />
+                <div className="divide-y divide-[var(--color-divider)]">
+                  {isLoadingNotifications ? <Skeleton active paragraph={{ rows: 3 }} /> : notificationsList.length ? notificationsList.map((notif) => {
+                    const targetUrl = safeRedirectPath(notif.linkUrl, '');
+                    const isUnread = !notif.isRead;
+                    return (
+                      <div
+                        key={notif.id}
+                        className="flex items-center justify-between gap-3 py-2.5 px-1 hover:bg-[var(--color-surface-hover)] transition-colors"
+                      >
+                        <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                          <span
+                            className="mt-1.5 w-2 h-2 rounded-full shrink-0"
+                            style={{
+                              background: isUnread
+                                ? 'var(--color-gold-strong)'
+                                : 'var(--color-divider)',
+                            }}
+                            aria-hidden="true"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div
+                              className="text-xs font-semibold truncate"
+                              style={{
+                                color: isUnread
+                                  ? 'var(--color-text)'
+                                  : 'var(--color-text-muted)',
+                              }}
+                            >
+                              {notif.title}
+                            </div>
+                            <div
+                              className="text-xs mt-0.5 truncate"
+                              style={{ color: 'var(--color-text-muted)' }}
+                              title={notif.content}
+                            >
+                              {notif.content || formatDateTime(notif.createdAt)}
+                            </div>
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-slate-800 truncate">{notif.title}</div>
-                          <div className="text-xs text-slate-600 mt-0.5 truncate" title={notif.content}>{notif.content || formatDateTime(notif.createdAt)}</div>
-                        </div>
+                        {targetUrl ? (
+                          <Link
+                            href={targetUrl}
+                            onClick={() => {
+                              if (isUnread && notif.id) {
+                                markNotificationReadMutation.mutate(notif.id);
+                              }
+                            }}
+                            className="shrink-0 p-1.5 text-[var(--color-primary-700)] hover:text-[var(--color-primary-800)]"
+                            aria-label={`Mở thông báo ${notif.title}`}
+                          >
+                            <ArrowRightOutlined className="text-xs" />
+                          </Link>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isUnread && notif.id) {
+                                markNotificationReadMutation.mutate(notif.id);
+                              }
+                              setNotificationsDrawerOpen(true);
+                            }}
+                            className="shrink-0 p-1.5 border-0 bg-transparent text-[var(--color-primary-700)] hover:text-[var(--color-primary-800)] cursor-pointer"
+                            aria-label={`Xem thông báo ${notif.title}`}
+                          >
+                            <ArrowRightOutlined className="text-xs" />
+                          </button>
+                        )}
                       </div>
-                      <Link href={notif.linkUrl || '/dashboard'} className="shrink-0 pl-2 text-[var(--color-primary-700)]" aria-label={`Mở thông báo ${notif.title}`}>
-                        <ArrowRightOutlined className="text-sm" />
-                      </Link>
-                    </div>
-                  )) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Hệ thống vận hành ổn định, không có thông báo mới" />}
+                    );
+                  }) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Hệ thống vận hành ổn định, không có thông báo mới" />}
                 </div>
               </div>
 
-              <Link
-                href="/dashboard"
-                className="flex items-center justify-center gap-1.5 pt-3 mt-3 border-t border-slate-100 text-xs font-semibold text-[var(--color-primary-600)] hover:text-[var(--color-primary-700)] transition-colors"
+              <button
+                type="button"
+                onClick={() => setNotificationsDrawerOpen(true)}
+                className="flex w-full items-center justify-center gap-1.5 pt-3 mt-3 border-0 border-t border-[var(--color-divider)] bg-transparent text-xs font-semibold text-[var(--color-primary-600)] hover:text-[var(--color-primary-700)] transition-colors cursor-pointer"
               >
                 <span>Xem tất cả thông báo</span>
                 <ArrowRightOutlined className="text-[10px]" />
-              </Link>
+              </button>
             </div>
           </WidgetErrorBoundary>
         </div>

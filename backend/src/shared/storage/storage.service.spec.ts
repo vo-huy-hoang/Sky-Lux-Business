@@ -27,7 +27,7 @@ describe('StorageService & StorageController (Ticket 03)', () => {
     fullName: 'User A',
     email: 'a@skylux.vn',
     roles: ['SALES'],
-    permissions: ['chat.access', 'document.view'],
+    permissions: ['document.view'],
   };
 
   const orgBUser: CurrentUserPayload = {
@@ -76,10 +76,10 @@ describe('StorageService & StorageController (Ticket 03)', () => {
             originalname: 'passport.png',
             mimetype: 'image/png',
           },
-          'org-a/chat/2026/11/passport.png',
-          'chat',
+          'org-a/attachments/2026/11/passport.png',
+          'attachment',
         ),
-      ).resolves.toMatchObject({ objectKey: 'org-a/chat/2026/11/passport.png' });
+      ).resolves.toMatchObject({ objectKey: 'org-a/attachments/2026/11/passport.png' });
 
       await expect(
         storageService.uploadFile(
@@ -88,10 +88,10 @@ describe('StorageService & StorageController (Ticket 03)', () => {
             originalname: 'ticket.jpg',
             mimetype: 'image/jpeg',
           },
-          'org-a/chat/2026/11/ticket.jpg',
-          'chat',
+          'org-a/attachments/2026/11/ticket.jpg',
+          'attachment',
         ),
-      ).resolves.toMatchObject({ objectKey: 'org-a/chat/2026/11/ticket.jpg' });
+      ).resolves.toMatchObject({ objectKey: 'org-a/attachments/2026/11/ticket.jpg' });
 
       await expect(
         storageService.uploadFile(
@@ -120,7 +120,7 @@ describe('StorageService & StorageController (Ticket 03)', () => {
       ).not.toThrow();
     });
 
-    it('accepts .doc, .ppt, and .pptx under document and chat policies and rejects spoofed headers or imports', () => {
+    it('accepts .doc, .ppt, and .pptx under document and attachment policies and rejects spoofed headers or imports', () => {
       const ole2Buffer = Buffer.from([
         0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00, 0x00,
       ]);
@@ -148,7 +148,7 @@ describe('StorageService & StorageController (Ticket 03)', () => {
             originalname: 'slides.ppt',
             mimetype: 'application/vnd.ms-powerpoint',
           },
-          'chat',
+          'attachment',
         ),
       ).toEqual({
         extension: '.ppt',
@@ -253,8 +253,8 @@ describe('StorageService & StorageController (Ticket 03)', () => {
             originalname: 'vector.svg',
             mimetype: 'image/svg+xml',
           },
-          'org-a/chat/vector.svg',
-          'chat',
+          'org-a/attachments/vector.svg',
+          'attachment',
         ),
       ).rejects.toThrow(BadRequestException);
 
@@ -265,8 +265,8 @@ describe('StorageService & StorageController (Ticket 03)', () => {
             originalname: 'fake.png',
             mimetype: 'image/png',
           },
-          'org-a/chat/fake.png',
-          'chat',
+          'org-a/attachments/fake.png',
+          'attachment',
         ),
       ).rejects.toThrow(BadRequestException);
 
@@ -307,7 +307,7 @@ describe('StorageService & StorageController (Ticket 03)', () => {
             mimetype: 'image/png',
           },
           'org-a/../../etc/passwd.png',
-          'chat',
+          'attachment',
         ),
       ).rejects.toThrow(BadRequestException);
     });
@@ -378,110 +378,6 @@ describe('StorageService & StorageController (Ticket 03)', () => {
         expect.stringContaining('contract.pdf'),
       );
     });
-
-    it('serves chat raster images inline for same-org user and rejects cross-org chat key', async () => {
-      const pngBuffer = Buffer.from([
-        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00,
-      ]);
-      const chatKey = 'org-a/chat/2026/11/ticket.png';
-      await storageService.uploadFile(
-        {
-          buffer: pngBuffer,
-          originalname: 'ticket.png',
-          mimetype: 'image/png',
-        },
-        chatKey,
-        'chat',
-      );
-
-      const resDenied = { setHeader: jest.fn(), sendFile: jest.fn() } as any;
-      await expect(
-        controller.getChatAttachment(orgBUser, chatKey, undefined, resDenied),
-      ).rejects.toThrow(ForbiddenException);
-
-      const resAllowed = { setHeader: jest.fn(), sendFile: jest.fn() } as any;
-      await controller.getChatAttachment(
-        orgAUser,
-        chatKey,
-        undefined,
-        resAllowed,
-      );
-
-      expect(resAllowed.setHeader).toHaveBeenCalledWith(
-        'X-Content-Type-Options',
-        'nosniff',
-      );
-      expect(resAllowed.setHeader).toHaveBeenCalledWith(
-        'Content-Disposition',
-        expect.stringContaining('inline;'),
-      );
-      expect(resAllowed.sendFile).toHaveBeenCalled();
-    });
-
-    it('blocks same-org users who are not conversation participants or pre-send uploaders from accessing /api/files/chat', async () => {
-      const mockDataSource = {
-        query: jest.fn(),
-      } as any;
-      const guardedController = new StorageController(
-        storageService,
-        mockDataSource,
-      );
-
-      const chatKey = 'org-a/chat/2026/11/user-uploader/secret-chat.png';
-      await storageService.uploadFile(
-        {
-          buffer: Buffer.from([
-            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00,
-          ]),
-          originalname: 'secret-chat.png',
-          mimetype: 'image/png',
-        },
-        chatKey,
-        'chat',
-      );
-
-      // Case 1: Linked to message in conversation where requester is NOT a member
-      mockDataSource.query.mockResolvedValueOnce([{ is_member: false }]);
-      await expect(
-        guardedController.getChatAttachment(
-          { id: 'colleague-not-member', organizationId: 'org-a' } as any,
-          chatKey,
-          undefined,
-          { setHeader: jest.fn(), sendFile: jest.fn() } as any,
-        ),
-      ).rejects.toThrow(ForbiddenException);
-
-      // Case 2: Linked to message where requester IS a member -> allowed
-      mockDataSource.query.mockResolvedValueOnce([{ is_member: true }]);
-      const okRes = { setHeader: jest.fn(), sendFile: jest.fn() } as any;
-      await guardedController.getChatAttachment(
-        { id: 'member-2', organizationId: 'org-a' } as any,
-        chatKey,
-        undefined,
-        okRes,
-      );
-      expect(okRes.sendFile).toHaveBeenCalled();
-
-      // Case 3: Pending pre-send upload -> blocked for other user, allowed for uploader
-      mockDataSource.query.mockResolvedValue([]);
-      await expect(
-        guardedController.getChatAttachment(
-          { id: 'other-user', organizationId: 'org-a' } as any,
-          chatKey,
-          undefined,
-          { setHeader: jest.fn(), sendFile: jest.fn() } as any,
-        ),
-      ).rejects.toThrow(ForbiddenException);
-
-      const uploaderRes = { setHeader: jest.fn(), sendFile: jest.fn() } as any;
-      await guardedController.getChatAttachment(
-        { id: 'user-uploader', organizationId: 'org-a' } as any,
-        chatKey,
-        undefined,
-        uploaderRes,
-      );
-      expect(uploaderRes.sendFile).toHaveBeenCalled();
-    });
   });
 
   describe('Cloudinary Authenticated Mode', () => {
@@ -548,12 +444,11 @@ describe('StorageService & StorageController (Ticket 03)', () => {
   });
 
   describe('Shared UPLOAD_POLICY_CONFIG & storeValidatedUpload Seam', () => {
-    it('defines centralized policy caps and extensions across import, chat, document, and attachment', () => {
+    it('defines centralized policy caps and extensions across import, document, and attachment', () => {
       expect(UPLOAD_POLICY_CONFIG.import.maxFileSizeBytes).toBe(10 * 1024 * 1024);
-      expect(UPLOAD_POLICY_CONFIG.chat.maxFileSizeBytes).toBe(15 * 1024 * 1024);
       expect(UPLOAD_POLICY_CONFIG.document.maxFileSizeBytes).toBe(50 * 1024 * 1024);
       expect(UPLOAD_POLICY_CONFIG.attachment.maxFileSizeBytes).toBe(10 * 1024 * 1024);
-      expect(UPLOAD_POLICY_CONFIG.chat.allowedExtensions).toEqual(
+      expect(UPLOAD_POLICY_CONFIG.attachment.allowedExtensions).toEqual(
         expect.arrayContaining(['.doc', '.ppt', '.pptx']),
       );
     });
@@ -565,10 +460,10 @@ describe('StorageService & StorageController (Ticket 03)', () => {
             buffer: Buffer.from('%PDF-1.4\n%Small'),
             originalname: '../report.pdf',
             mimetype: 'application/pdf',
-            size: 16 * 1024 * 1024, // exceeds 15MB chat limit
+            size: 11 * 1024 * 1024, // exceeds 10MB attachment limit
           },
-          policy: 'chat',
-          keyPrefix: 'org-a/chat/2026/12/user-a',
+          policy: 'attachment',
+          keyPrefix: 'org-a/attachments/2026/12/user-a',
         }),
       ).rejects.toThrow(BadRequestException);
 

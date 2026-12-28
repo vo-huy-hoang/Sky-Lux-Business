@@ -72,6 +72,7 @@ import {
 import { DossierWorkflowService } from '../approvals/dossier-workflow.service';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { ImportAccessPolicyService } from './import-access-policy.service';
+import { toPublicUser } from '../../common/utils/public-user';
 import { DossierAccessPolicyService } from '../dossiers/dossier-access-policy.service';
 import {
   computeLineAmounts,
@@ -370,6 +371,12 @@ export class ImportsService {
       throw new NotFoundException(
         `Không tìm thấy phiên nhập dữ liệu với ID: ${id}`,
       );
+    }
+
+    if (authorizedSession.uploader) {
+      authorizedSession.uploader = toPublicUser(
+        authorizedSession.uploader,
+      ) as any;
     }
 
     if (authorizedSession.status === ImportSessionStatus.CONFIRMED) {

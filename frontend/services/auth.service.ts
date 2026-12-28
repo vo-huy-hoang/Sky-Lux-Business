@@ -75,5 +75,9 @@ export const authService = {
   changePassword: (data: {
     currentPassword: string;
     newPassword: string;
-  }): Promise<null> => http.post<null>('/auth/change-password', data),
+  }): Promise<{ message?: string; user?: LoginResponse['user'] } | null> =>
+    http.post<{ message?: string; user?: LoginResponse['user'] } | null>(
+      '/auth/change-password',
+      data,
+    ),
 };

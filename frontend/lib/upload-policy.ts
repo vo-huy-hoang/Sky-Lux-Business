@@ -1,6 +1,6 @@
-export type UploadPolicyKey = 'import' | 'chat' | 'document' | 'attachment';
+export type UploadPolicyKey = 'import' | 'document' | 'attachment';
 
-const CHAT_AND_DOCUMENT_EXTENSIONS = [
+const DOCUMENT_AND_ATTACHMENT_EXTENSIONS = [
   '.doc',
   '.docx',
   '.pdf',
@@ -25,17 +25,11 @@ export const UPLOAD_POLICY_CONFIG = {
     extensions: IMPORT_EXTENSIONS,
     accept: IMPORT_EXTENSIONS.join(','),
   },
-  chat: {
-    maxFileSizeMb: 15,
-    maxFileSizeBytes: 15 * 1024 * 1024,
-    extensions: CHAT_AND_DOCUMENT_EXTENSIONS,
-    accept: CHAT_AND_DOCUMENT_EXTENSIONS.join(','),
-  },
   document: {
     maxFileSizeMb: 50,
     maxFileSizeBytes: 50 * 1024 * 1024,
-    extensions: CHAT_AND_DOCUMENT_EXTENSIONS,
-    accept: CHAT_AND_DOCUMENT_EXTENSIONS.join(','),
+    extensions: DOCUMENT_AND_ATTACHMENT_EXTENSIONS,
+    accept: DOCUMENT_AND_ATTACHMENT_EXTENSIONS.join(','),
   },
   attachment: {
     maxFiles: 5,
@@ -43,8 +37,8 @@ export const UPLOAD_POLICY_CONFIG = {
     maxFileSizeBytes: 10 * 1024 * 1024,
     maxTotalBytes: 25 * 1024 * 1024,
     multipartTimeoutMs: 90_000,
-    extensions: CHAT_AND_DOCUMENT_EXTENSIONS,
-    accept: CHAT_AND_DOCUMENT_EXTENSIONS.join(','),
+    extensions: DOCUMENT_AND_ATTACHMENT_EXTENSIONS,
+    accept: DOCUMENT_AND_ATTACHMENT_EXTENSIONS.join(','),
   },
 } as const;
 
