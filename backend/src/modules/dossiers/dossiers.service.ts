@@ -17,6 +17,7 @@ import {
   In,
   ObjectLiteral,
   OptimisticLockVersionMismatchError,
+  Raw,
   Repository,
   SelectQueryBuilder,
 } from 'typeorm';
@@ -527,6 +528,27 @@ export class DossiersService {
     return dossier;
   }
 
+  private async findReportDirector(organizationId: string) {
+    const options = {
+      where: { organizationId, status: UserStatus.ACTIVE, roles: { code: 'CEO_ADMIN', organizationId } },
+      select: { id: true, fullName: true, createdAt: true } as const,
+      order: { createdAt: 'ASC', id: 'ASC' } as const,
+    };
+    // Prefer the company's CEO account when the platform administrator also has CEO_ADMIN.
+    const companyDirector = await this.userRepository.findOne({
+      ...options,
+      where: {
+        ...options.where,
+        id: Raw((alias) => `NOT EXISTS (
+          SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+          WHERE ur.user_id = ${alias} AND r.organization_id = :reportOrganizationId
+            AND r.code = :platformRole AND r.deleted_at IS NULL
+        )`, { reportOrganizationId: organizationId, platformRole: 'SUPER_ADMIN' }),
+      },
+    });
+    return companyDirector || this.userRepository.findOne(options);
+  }
+
   async getPdfMetadata(user: CurrentUserPayload, id: string, estimateId: string) {
     const dossier = await this.findOne(user, id, false);
     const organizationId = user.organizationId;
@@ -541,11 +563,7 @@ export class DossiersService {
         where: { id: organizationId },
         select: { id: true, logoUrl: true },
       }),
-      this.userRepository.findOne({
-        where: { organizationId, status: UserStatus.ACTIVE, roles: { code: 'CEO_ADMIN', organizationId } },
-        select: { id: true, fullName: true, createdAt: true },
-        order: { createdAt: 'ASC', id: 'ASC' },
-      }),
+      this.findReportDirector(organizationId),
       (estimate.createdBy || dossier.createdBy)
         ? this.userRepository.findOne({
             where: { id: estimate.createdBy || dossier.createdBy, organizationId },
@@ -635,11 +653,7 @@ export class DossiersService {
         where: { id: organizationId },
         select: { id: true, logoUrl: true },
       }),
-      this.userRepository.findOne({
-        where: { organizationId, status: UserStatus.ACTIVE, roles: { code: 'CEO_ADMIN', organizationId } },
-        select: { id: true, fullName: true, createdAt: true },
-        order: { createdAt: 'ASC', id: 'ASC' },
-      }),
+      this.findReportDirector(organizationId),
       this.userRepository.findOne({
         where: { id: user.id, organizationId },
         select: { id: true, fullName: true },
