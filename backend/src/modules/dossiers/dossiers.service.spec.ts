@@ -104,6 +104,7 @@ describe('DossiersService', () => {
 
   const mockUserRepository = {
     find: jest.fn().mockResolvedValue([{ id: mockUserPayload.id }]),
+    findOne: jest.fn(),
   };
 
   const mockEntityManager = {
@@ -222,6 +223,34 @@ describe('DossiersService', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+
+  describe('PDF director signature', () => {
+    it('uses the active company CEO profile for the organization', async () => {
+      mockUserRepository.findOne.mockResolvedValueOnce({ fullName: 'Trần Minh Anh' });
+
+      const director = await service['findReportDirector']('org-uuid');
+
+      expect(director?.fullName).toBe('Trần Minh Anh');
+      expect(mockUserRepository.findOne).toHaveBeenCalledTimes(1);
+      expect(mockUserRepository.findOne).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({
+          organizationId: 'org-uuid',
+          status: 'ACTIVE',
+          roles: { code: 'CEO_ADMIN', organizationId: 'org-uuid' },
+          id: expect.objectContaining({ type: 'raw' }),
+        }),
+      }));
+    });
+
+    it('falls back to an account with both roles when no separate CEO exists', async () => {
+      mockUserRepository.findOne
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ fullName: 'Lê Minh' });
+
+      expect((await service['findReportDirector']('org-uuid'))?.fullName).toBe('Lê Minh');
+      expect(mockUserRepository.findOne).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('findAll', () => {
