@@ -1824,5 +1824,51 @@ describe('ImportsService', () => {
       expect(lockMock).toHaveBeenCalledWith('pessimistic_write');
       expect(raceTxManager.save).not.toHaveBeenCalled();
     });
+
+    it('sanitizes uploader relation in findOne using toPublicUser allowlist', async () => {
+      sessionRepository.findOne.mockResolvedValueOnce({
+        id: 'session-uploader-1',
+        organizationId: 'org-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
+        uploadedBy: 'u-uploader',
+        uploader: {
+          id: 'u-uploader',
+          fullName: 'Uploader User',
+          email: 'uploader@skylux.vn',
+          phone: '0909888777',
+          passwordHash: '$2b$10$secret',
+          refreshTokenHash: 'rt-secret',
+          authVersion: 4,
+          mustChangePassword: true,
+          twoFactorEnabled: false,
+          notificationPreferences: { dossierUpdates: true },
+          lastLoginAt: new Date('2026-01-01T00:00:00Z'),
+          department: {
+            id: 'dept-1',
+            name: 'Sales',
+            code: 'SALES',
+            manager: { id: 'mgr-1', passwordHash: 'nested-secret' },
+          },
+        },
+      });
+
+      const session = await service.findOne('org-id', 'session-uploader-1');
+      const uploader = session.uploader as any;
+
+      expect(uploader.fullName).toBe('Uploader User');
+      expect(uploader.passwordHash).toBeUndefined();
+      expect(uploader.refreshTokenHash).toBeUndefined();
+      expect(uploader.authVersion).toBeUndefined();
+      expect(uploader.mustChangePassword).toBeUndefined();
+      expect(uploader.twoFactorEnabled).toBeUndefined();
+      expect(uploader.notificationPreferences).toBeUndefined();
+      expect(uploader.lastLoginAt).toBeUndefined();
+      expect(uploader.phone).toBeUndefined();
+      expect(uploader.department).toEqual({
+        id: 'dept-1',
+        code: 'SALES',
+        name: 'Sales',
+      });
+    });
   });
 });

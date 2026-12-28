@@ -1,5 +1,6 @@
 import {
   Put,
+  Header,
   HttpCode,
   HttpStatus,
   Controller,
@@ -95,6 +96,8 @@ export class UsersController {
   }
 
   @Post()
+  @Header('Cache-Control', 'no-store')
+  @Header('Pragma', 'no-cache')
   @RequirePermissions('user.manage')
   @Roles('CEO_ADMIN')
   @ApiOperation({ summary: 'Tạo người dùng mới (API-USERS-003)' })
@@ -131,6 +134,8 @@ export class UsersController {
   }
 
   @Post('ceo')
+  @Header('Cache-Control', 'no-store')
+  @Header('Pragma', 'no-cache')
   @Roles('SUPER_ADMIN')
   @ApiOperation({ summary: 'SUPER_ADMIN tạo CEO_ADMIN cho tổ chức đã có' })
   @ApiResponse({

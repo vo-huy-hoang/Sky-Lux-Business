@@ -556,7 +556,9 @@ export class UsersService {
     return {
       data: {
         ...this.sanitizeUser(savedUser),
-        temporaryPassword: rawPassword,
+        ...(generatedTemporaryPassword
+          ? { temporaryPassword: generatedTemporaryPassword }
+          : {}),
       },
     };
   }

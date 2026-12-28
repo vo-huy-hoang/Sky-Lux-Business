@@ -369,7 +369,7 @@ describe('UsersService', () => {
       expect(softDeletedUser.status).toBe(UserStatus.ACTIVE);
     });
 
-    it('should return temporaryPassword equal to manual password when provided', async () => {
+    it('should NOT echo back manual password as temporaryPassword when provided', async () => {
       const orgId = 'org-uuid';
       mockUserRepository.findOne
         .mockResolvedValueOnce(null)
@@ -391,7 +391,7 @@ describe('UsersService', () => {
         password: 'CustomSecret@123',
       });
 
-      expect(result.data.temporaryPassword).toBe('CustomSecret@123');
+      expect(result.data.temporaryPassword).toBeUndefined();
     });
 
     it('should throw ConflictException if employeeCode exists in organization', async () => {
