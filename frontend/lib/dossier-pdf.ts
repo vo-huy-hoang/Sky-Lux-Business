@@ -176,10 +176,7 @@ export function buildDossierPdfDefinition(
   signatures?: { directorName?: string; preparerName?: string },
 ) {
   const code = dossier.displayCode || dossier.code || 'Hồ sơ';
-  const directorName = signatures?.directorName?.trim();
-  const directorSignatureName = directorName?.toLocaleLowerCase('vi-VN') === 'super administrator'
-    ? 'Nguyễn Viết Trãi'
-    : directorName || '';
+  const directorSignatureName = signatures?.directorName?.trim() || '';
   const logoBlock = logoDataUrl
     ? { image: logoDataUrl, fit: [150, 48], alignment: 'left' }
     : { text: 'OPTRIP', fontSize: 19, bold: true, color: COLORS.emerald };

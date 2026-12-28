@@ -19,10 +19,7 @@ export function buildSalesReportPdf(report: SalesReport, logo: string, month?: s
   const period = month
     ? `THÁNG ${month.slice(5, 7)}/NĂM ${month.slice(0, 4)}`
     : 'TẤT CẢ THỜI GIAN';
-  const director = report.directorName?.trim();
-  const directorName = director?.toLocaleLowerCase('vi-VN') === 'super administrator'
-    ? 'Nguyễn Viết Trãi'
-    : director || '';
+  const directorName = report.directorName?.trim() || '';
   const headers = [
     'Mã hồ sơ', 'Khách hàng', 'Sales', 'Ngày duyệt',
     'Doanh thu', 'Chi phí', 'Lợi nhuận', 'Còn phải thu',
