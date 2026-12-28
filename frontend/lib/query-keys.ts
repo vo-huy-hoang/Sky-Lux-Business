@@ -49,6 +49,8 @@ export const queryKeys = {
     all: ['dashboards'] as const,
     operator: (params?: Record<string, any>) => [...queryKeys.dashboards.all, 'operator', params || {}] as const,
     sales: (params?: Record<string, any>) => [...queryKeys.dashboards.all, 'sales', params || {}] as const,
+    salesDossierTrend: (userId: string, period: string) =>
+      [...queryKeys.dashboards.all, 'sales-dossier-trend', userId, period] as const,
     ceo: (params?: Record<string, any>) => [...queryKeys.dashboards.all, 'ceo', params || {}] as const,
     operatorSalesSummary: (params?: Record<string, any>) =>
       [...queryKeys.dashboards.operator(params), 'sales-summary'] as const,

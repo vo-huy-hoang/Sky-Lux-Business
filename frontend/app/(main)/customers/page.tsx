@@ -151,11 +151,12 @@ export default function CustomersPage() {
       title: 'Mã KH',
       dataIndex: 'displayCode',
       key: 'code',
-      width: 140,
+      width: 180,
       render: (_: string, record: CustomerItem) => (
         <span
           onClick={() => handleViewDetail(record.id)}
-          className="block max-w-full break-all font-bold text-slate-900 hover:text-emerald-700 cursor-pointer transition-colors"
+          title={getDisplayCode(record)}
+          className="block max-w-full truncate whitespace-nowrap font-bold text-slate-900 hover:text-emerald-700 cursor-pointer transition-colors"
         >
           {getDisplayCode(record)}
         </span>

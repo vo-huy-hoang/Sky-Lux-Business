@@ -1,8 +1,8 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
-import { Button, Card, Empty, Skeleton, Switch, Tag, Typography } from 'antd';
+import { App, Button, Card, Empty, Skeleton, Switch, Tag, Typography } from 'antd';
 import { AppstoreOutlined, BankOutlined, CustomerServiceOutlined, GlobalOutlined, HolderOutlined, PlusOutlined, SettingOutlined, TagsOutlined } from '@ant-design/icons';
 import {
   useBusinessLines,
@@ -12,10 +12,61 @@ import {
   useSupplierTypes,
   useUnits,
 } from '@/hooks/use-master-data';
-import { useOrganizationProfile, useOrganizationSettings } from '@/hooks/organizations';
+import { useOrganizationProfile, useOrganizationSettings, useUploadOrganizationLogo } from '@/hooks/organizations';
+import { useAuthStore } from '@/lib/stores/auth-store';
 import { MasterDataItem } from '@/types/master-data';
 
 const { Text } = Typography;
+
+function OrganizationLogoSettings({ logoUrl }: { logoUrl?: string }) {
+  const { message } = App.useApp();
+  const canEdit = useAuthStore((state) => state.isExecutiveAdmin());
+  const upload = useUploadOrganizationLogo();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string>();
+
+  useEffect(() => {
+    if (!file) { setPreview(undefined); return; }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  const save = async () => {
+    if (!file) return;
+    try {
+      await upload.mutateAsync(file);
+      setFile(null);
+      message.success('Đã lưu logo tổ chức cho PDF hồ sơ');
+    } catch (error: any) {
+      message.error(error?.message || 'Không thể lưu logo');
+    }
+  };
+
+  return <>
+    <div className="text-sm font-bold">Logo & nhận diện</div>
+    <div className="mt-3 flex justify-center rounded-md border border-[var(--color-divider)] bg-[var(--color-surface-muted)] p-4">
+      <Image src={preview || logoUrl || '/logo/logo.png?v=2'} alt="Logo tổ chức" width={180} height={64} unoptimized className="h-[64px] w-[180px] object-contain" />
+    </div>
+    <p className="mt-2 text-xs text-[var(--color-text-muted)]">Logo này được dùng khi xuất PDF hồ sơ.</p>
+    {canEdit && <div className="mt-3 flex flex-wrap gap-2">
+      <input ref={inputRef} type="file" accept="image/png,image/jpeg" className="hidden" onChange={(event) => {
+        const selected = event.target.files?.[0];
+        event.target.value = '';
+        if (!selected) return;
+        if (!['image/png', 'image/jpeg'].includes(selected.type) || selected.size > 2 * 1024 * 1024) {
+          message.error('Vui lòng chọn ảnh PNG hoặc JPEG tối đa 2 MB');
+          return;
+        }
+        setFile(selected);
+      }} />
+      <Button onClick={() => inputRef.current?.click()}>Chọn logo</Button>
+      <Button type="primary" disabled={!file} loading={upload.isPending} onClick={save}>Lưu logo</Button>
+      {file && <Button onClick={() => setFile(null)}>Hủy</Button>}
+    </div>}
+  </>;
+}
 
 function CatalogCard({ title, icon, items, loading }: { title: string; icon: React.ReactNode; items?: MasterDataItem[]; loading?: boolean }) {
   return <Card className="ceo-card h-full" title={<span className="flex items-center gap-2">{icon}{title}</span>} extra={<Button size="small" icon={<PlusOutlined />} disabled title="Backend hiện chỉ hỗ trợ đọc danh mục">Thêm mới</Button>}>
@@ -70,8 +121,7 @@ export default function SettingsPage() {
 
     <aside className="space-y-4">
       <Card className="ceo-card" title="Thiết lập nhanh">
-        <div className="text-sm font-bold">Logo & nhận diện</div>
-        <div className="mt-3 flex justify-center rounded-md border border-[var(--color-divider)] bg-[var(--color-surface-muted)] p-4"><Image src="/logo/logo.png?v=2" alt="Logo SkyLux Travel" width={180} height={64} unoptimized className="h-[64px] w-[180px] object-contain" /></div>
+        <OrganizationLogoSettings logoUrl={organization.data?.logoUrl} />
         <div className="mt-4 space-y-3">
           <div className="flex items-center justify-between"><Text type="secondary">Tổ chức</Text><Text strong>{organization.data?.name || (organization.isLoading ? 'Đang tải...' : 'Chưa có dữ liệu')}</Text></div>
           <div className="flex items-center justify-between"><Text type="secondary">Múi giờ</Text><Text strong>{organization.data?.timezone || '-'}</Text></div>
@@ -81,7 +131,6 @@ export default function SettingsPage() {
         <div className="mt-5 border-t border-[var(--color-divider)] pt-4"><div className="mb-3 text-sm font-bold">Màu sắc thương hiệu</div>{[
           ['Xanh chủ đạo', '#0F3D2E'], ['Vàng nhấn', '#D4AF37'], ['Nền chính', '#FFFFFF'], ['Nền phụ', '#F6F8F7'],
         ].map(([label, color]) => <div key={label} className="mb-2 grid grid-cols-[1fr_auto_20px] items-center gap-2 text-xs"><span>{label}</span><code>{color}</code><i className="h-5 w-5 rounded-sm border border-black/10" style={{ background: color }} /></div>)}</div>
-        <Button block className="mt-4 skylux-primary-button" disabled title="Không thay đổi chức năng cấu hình">Lưu thiết lập</Button>
       </Card>
       <Card className="ceo-card" title="Trạng thái tích hợp"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có API trạng thái tích hợp" /></Card>
     </aside>

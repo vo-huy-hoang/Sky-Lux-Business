@@ -7,6 +7,7 @@ import { importsService } from '@/services/imports.service';
 import { ImportRow, ImportSession } from '@/types/import';
 import { queryKeys } from '@/lib/query-keys';
 import { useImportWizardStore } from '@/lib/stores/import-wizard-store';
+import { getImportRequiredWarnings } from '@/lib/import-required-fields';
 
 function getHttpStatus(error: unknown): number | undefined {
   if (!error || typeof error !== 'object') return undefined;
@@ -240,27 +241,12 @@ export function useImportFlow() {
 
   const handleDownloadSample = async () => {
     try {
-      const XLSX = await import('xlsx');
-      const headers = [
-        [
-          'Mã hồ sơ',
-          'Tên hồ sơ',
-          'Mã khách hàng',
-          'Tên khách hàng',
-          'Số điện thoại',
-          'Email',
-          'Ngày sinh nhật',
-          'Tuyến đường',
-          'Ngày bắt đầu',
-          'Ngày kết thúc',
-          'Mức độ ưu tiên',
-        ],
-      ];
-
-      const ws = XLSX.utils.aoa_to_sheet(headers);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Mau_Import_Ho_So');
-      XLSX.writeFile(wb, 'SkyLux_Mau_Import_Du_Toan.xlsx');
+      const link = document.createElement('a');
+      link.href = '/templates/skylux-import-template.xlsx';
+      link.download = 'Mẫu dự toán SkyLux Travel.xlsx';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
     } catch {
       message.error('Không thể tạo tệp tin mẫu Excel');
     }
@@ -339,7 +325,11 @@ export function useImportFlow() {
 
   const canConfirm =
     !hasSessionLoadError &&
-    session?.status !== 'CONFIRMED' &&
+    session?.status === 'READY_FOR_REVIEW' &&
+    Boolean(previewData) &&
+    typeof session.summary?.requiredFieldErrorRows === 'number' &&
+    session.summary.requiredFieldErrorRows === 0 &&
+    !previewData?.data.some((row) => getImportRequiredWarnings(row, session.template?.mappingConfig).length > 0) &&
     (session?.errorRows || 0) === 0 &&
     (session?.validRows || 0) > 0;
 

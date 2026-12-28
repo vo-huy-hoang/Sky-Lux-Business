@@ -15,6 +15,7 @@ import { Supplier } from '../../suppliers/entities/supplier.entity';
 import { Dossier } from '../../dossiers/entities/dossier.entity';
 import {
   CUSTOMER_BUDGET_FORMAT,
+  businessLineCode,
   computeFinancialReconciliation,
   findCustomerBudgetSheet,
   looksLikeCustomerBudgetWorkbook,
@@ -33,6 +34,8 @@ import {
 } from '../schedule-date-extractor';
 import { resolveStagingMappingKeys } from '../staging-row-validator';
 import { evaluateCustomerContact } from '../customer-contact-policy';
+import { matchCustomerCodeName } from '../customer-code-name-match';
+import { evaluateImportRequirements, readImportMarketType } from '../import-required-fields';
 import {
   CustomerIdentity,
   CustomerIdentityIndex,
@@ -78,16 +81,6 @@ export class ImportProcessor extends WorkerHost {
         summary: { error: error.message },
       });
       throw error;
-    }
-  }
-
-  private cleanupTempFile(filePath: string) {
-    try {
-      fs.unlinkSync(filePath);
-    } catch (err: any) {
-      this.logger.warn(
-        `Không thể xóa tệp tin tạm "${filePath}": ${err?.message || err}`,
-      );
     }
   }
 
@@ -153,8 +146,6 @@ export class ImportProcessor extends WorkerHost {
       });
       await this.errorRepository.save(errorEntity);
 
-      this.cleanupTempFile(filePath);
-
       await this.sessionRepository.update(sessionId, {
         status: ImportSessionStatus.READY_FOR_REVIEW,
         totalRows: 1,
@@ -178,8 +169,7 @@ export class ImportProcessor extends WorkerHost {
 
     await this.rowRepository.save(importRows);
 
-    // Clean up temporary local file
-    this.cleanupTempFile(filePath);
+    // The upload is the original file used by dossier downloads. Keep it.
 
     // Update session status to READY_FOR_REVIEW
     await this.sessionRepository.update(sessionId, {
@@ -227,6 +217,7 @@ export class ImportProcessor extends WorkerHost {
     let validRowsCount = 0;
     let errorRowsCount = 0;
     let warningRowsCount = 0;
+    let requiredFieldErrorRows = 0;
 
     const mapping = session.template?.mappingConfig || {};
     const {
@@ -255,7 +246,9 @@ export class ImportProcessor extends WorkerHost {
       // 1. Basic validation rules for Dossier import
       const rawCode = String(data[codeKey] || '');
       const rawName = String(data[nameKey] || '');
-      const rawCustomerCode = String(data[customerKey] || '');
+      const rawCustomerCode = String(
+        data[customerKey] || (isCustomerBudget ? data['Mã khách hàng'] : '') || '',
+      );
       const code = rawCode.trim();
       const name = rawName.trim();
       const customerCode = rawCustomerCode.trim();
@@ -288,9 +281,14 @@ export class ImportProcessor extends WorkerHost {
       if (!customerCode && !isCustomerBudget) {
         errors.push(`${customerKey} không được để trống`);
       }
-      if (isCustomerBudget && !customerName) {
-        errors.push(`${customerNameKey} không được để trống`);
-      }
+      const requirements = evaluateImportRequirements({
+        customerName,
+        phone,
+        email,
+        marketType: readImportMarketType(data, mapping),
+      });
+      errors.push(...requirements.warnings.map((warning) => warning.message));
+      if (requirements.warnings.length) requiredFieldErrorRows++;
 
       // Customer fields validation & canonical normalization via shared policy seam
       const preContactEvaluation = evaluateCustomerContact({
@@ -333,6 +331,11 @@ export class ImportProcessor extends WorkerHost {
         });
         if (customer) {
           customerStatus = 'EXISTING';
+          if (isCustomerBudget && matchCustomerCodeName(customer, customerName) === 'CONFLICT') {
+            errors.push(
+              `Mã khách hàng ${customerCode} đang thuộc “${customer.displayName}”, khác tên trong Excel “${customerName}”. Vui lòng kiểm tra lại mã hoặc tên khách hàng.`,
+            );
+          }
         } else {
           customerStatus = 'NEW_TO_BE_CREATED';
         }
@@ -430,7 +433,7 @@ export class ImportProcessor extends WorkerHost {
         }
       }
 
-      const baseWarnings: ImportStagingWarning[] = [];
+      const baseWarnings: ImportStagingWarning[] = [...requirements.warnings];
       if (supplierLookupUnavailable) {
         baseWarnings.push({
           type: 'SUPPLIER_LOOKUP_UNAVAILABLE',
@@ -461,7 +464,9 @@ export class ImportProcessor extends WorkerHost {
           ...(customer?.id ? { id: customer.id } : {}),
           code: resolvedCustomerCode,
           name:
-            customer?.displayName ||
+            (customer && isCustomerBudget && matchCustomerCodeName(customer, customerName) === 'PLACEHOLDER'
+              ? sanitizeSpreadsheetCellValue(customerName)
+              : customer?.displayName) ||
             (effectiveCustomerName
               ? sanitizeSpreadsheetCellValue(effectiveCustomerName)
               : undefined),
@@ -469,6 +474,8 @@ export class ImportProcessor extends WorkerHost {
         route: sanitizeSpreadsheetCellValue(String(data[routeKey] || '')),
         startDate: normalizedStartDate,
         endDate: normalizedEndDate,
+        marketTypeName: requirements.marketType,
+        marketTypeCode: requirements.marketTypeCode,
         warnings: baseWarnings,
         hasWarning: baseWarnings.length > 0,
         ...(isCustomerBudget && data.tourDuration
@@ -501,16 +508,21 @@ export class ImportProcessor extends WorkerHost {
             }
           : {}),
         ...(normalizedDob ? { dateOfBirth: normalizedDob } : {}),
+        ...(!budgetData && (data.__businessLineName || data['Mảng'] || data['MẢNG'])
+          ? {
+              businessLineName: sanitizeSpreadsheetCellValue(data.__businessLineName || data['Mảng'] || data['MẢNG']),
+              businessLineCode: String(data.__businessLineCode || ''),
+            }
+          : {}),
         ...(budgetData
           ? {
               importFormat: CUSTOMER_BUDGET_FORMAT,
-              businessLineCode: budgetData.__businessLineCode,
+              businessLineCode: budgetData.__selectedBusinessLineCode || businessLineCode(
+                budgetData.__businessLineName ?? '',
+                requirements.marketType ?? '',
+              ),
               businessLineName: budgetData.__businessLineName
                 ? sanitizeSpreadsheetCellValue(budgetData.__businessLineName)
-                : undefined,
-              marketTypeCode: budgetData.__marketTypeCode,
-              marketTypeName: budgetData.__marketTypeName
-                ? sanitizeSpreadsheetCellValue(budgetData.__marketTypeName)
                 : undefined,
               revenueLines: (budgetData.__revenueLines || []).map((line) => ({
                 ...line,
@@ -717,6 +729,7 @@ export class ImportProcessor extends WorkerHost {
       summary: {
         ...(session.summary || {}),
         warningRows: warningRowsCount,
+        requiredFieldErrorRows,
       } as any,
     });
   }

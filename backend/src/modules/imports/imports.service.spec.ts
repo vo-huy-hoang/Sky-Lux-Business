@@ -1459,6 +1459,58 @@ describe('ImportsService', () => {
       expect(sysCreatedCustomers[0].assignedSalesId).toBeUndefined();
     });
 
+    it('repairs a customer name previously saved as its code when confirming a budget import', async () => {
+      sessionRepository.findOne.mockResolvedValue({
+        id: 'session-placeholder',
+        organizationId: 'org-id',
+        uploadedBy: 'sales-id',
+        status: ImportSessionStatus.READY_FOR_REVIEW,
+        errorRows: 0,
+      });
+      rowRepository.find.mockResolvedValue([{
+        id: 'row-placeholder',
+        sessionId: 'session-placeholder',
+        status: 'VALID',
+        rawData: {
+          'Tên khách hàng': 'Võ Huy Hoàng',
+          'Số điện thoại': '0974231560',
+          Email: 'huyhoangdn2005@gmail.com',
+          'Loại hình': 'INBOUND',
+        },
+        normalizedData: {
+          name: 'Tour Codluck',
+          importFormat: CUSTOMER_BUDGET_FORMAT,
+          customerCode: 'HANDE2701',
+          customerName: 'Võ Huy Hoàng',
+          revenueLines: [],
+          costLines: [],
+        },
+      }]);
+      dossierRepository.create.mockImplementation((d: any) => d);
+      const customer = {
+        id: 'customer-placeholder', organizationId: 'org-id',
+        code: 'HANDE2701', displayName: 'HANDE2701',
+      };
+      const manager = {
+        findOne: jest.fn().mockImplementation((entity) => entity === Customer ? customer : { fullName: 'Sales User' }),
+        find: jest.fn().mockResolvedValue([]),
+        query: jest.fn().mockResolvedValue([]),
+        create: jest.fn((_entity, data) => data),
+        save: jest.fn().mockImplementation((_entity, data) => ({ id: 'saved-id', ...data })),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+      };
+      dataSource.transaction.mockImplementationOnce((cb: any) => cb(manager));
+      await service.confirm('org-id', 'session-placeholder');
+      expect(manager.update).toHaveBeenCalledWith(
+        Customer,
+        { id: customer.id, organizationId: 'org-id', displayName: 'HANDE2701' },
+        { displayName: 'Võ Huy Hoàng' },
+      );
+      expect(dossierRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ customerId: customer.id }),
+      );
+    });
+
     it('should preserve original assignedSalesId and contact info when SALES_B reuses SALES_A customer while linking new dossier to SALES_B', async () => {
       const salesB: CurrentUserPayload = {
         id: 'sales-b-uuid',

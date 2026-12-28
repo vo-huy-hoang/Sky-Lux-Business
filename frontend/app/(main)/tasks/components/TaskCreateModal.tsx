@@ -180,9 +180,12 @@ export default function TaskCreateModal({
           />
         </Form.Item>
         {canAssignUsers && (
-          <Form.Item name="assignedTo" label="Người phụ trách">
+          <Form.Item
+            name="assignedTo"
+            label="Người phụ trách"
+            rules={[{ required: true, message: 'Vui lòng chọn người phụ trách' }]}
+          >
             <Select
-              allowClear
               showSearch
               optionFilterProp="label"
               placeholder="Chọn account Sales hoặc Điều hành"

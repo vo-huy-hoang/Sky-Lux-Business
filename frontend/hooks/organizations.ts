@@ -28,6 +28,16 @@ export function useUpdateOrganizationProfile() {
   });
 }
 
+export function useUploadOrganizationLogo() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => organizationsService.uploadLogo(file),
+    onSuccess: (organization) => {
+      queryClient.setQueryData(queryKeys.organizations.profile(), organization);
+    },
+  });
+}
+
 /**
  * Hook lấy danh sách cấu hình/thiết lập tổ chức
  */

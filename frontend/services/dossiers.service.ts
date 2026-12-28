@@ -20,7 +20,30 @@ function serializeDossierQueryParams(params?: QueryDossierParams) {
   return { ...params, statuses: params.statuses.join(',') };
 }
 
+export interface SalesReportRow {
+  id: string;
+  code: string;
+  customerName: string;
+  approvedAt: string;
+  revenue: number;
+  cost: number;
+  profit: number;
+  receivable: number;
+}
+
+export interface SalesReport {
+  logoUrl?: string;
+  directorName?: string;
+  salesName: string;
+  rows: SalesReportRow[];
+}
+
 export const dossiersService = {
+  getMySalesReport: (month?: string): Promise<SalesReport> =>
+    http.get<SalesReport>('/dossiers/my-sales-report', {
+      params: month ? { month } : undefined,
+    }),
+
   /**
    * API-DOSSIER-001: Lấy danh sách hồ sơ phân trang và tìm kiếm
    */
@@ -37,6 +60,12 @@ export const dossiersService = {
   getDossier: (id: string, options?: RequestOptions): Promise<DossierItem> => {
     return http.get<DossierItem>(`/dossiers/${id}`, options);
   },
+
+  getPdfMetadata: (id: string, estimateId: string): Promise<{
+    logoUrl?: string;
+    directorName?: string;
+    preparerName?: string;
+  }> => http.get(`/dossiers/${id}/pdf-metadata`, { params: { estimateId } }),
 
   downloadOriginalFile: (id: string, options?: RequestOptions): Promise<Blob> =>
     http.get<Blob>(`/dossiers/${id}/original-file`, {

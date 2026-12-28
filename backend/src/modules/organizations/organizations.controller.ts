@@ -11,7 +11,12 @@ import {
   Delete,
   ParseUUIDPipe,
   ForbiddenException,
+  BadRequestException,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { validateUploadFile } from '../../shared/storage/file-validation.util';
 import {
   ApiTags,
   ApiOperation,
@@ -106,6 +111,22 @@ export class OrganizationsController {
     @Body() updateDto: UpdateOrganizationDto,
   ) {
     return this.organizationsService.updateProfile(organizationId, updateDto);
+  }
+
+  @Post('logo')
+  @Roles('CEO_ADMIN', 'SUPER_ADMIN')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 2 * 1024 * 1024, files: 1 } }))
+  async uploadLogo(
+    @CurrentUser('organizationId') organizationId: string,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    const validated = validateUploadFile(file, 'document');
+    if (!['image/png', 'image/jpeg'].includes(validated.mimeType)) {
+      throw new BadRequestException('Logo phải là ảnh PNG hoặc JPEG');
+    }
+    return this.organizationsService.updateProfile(organizationId, {
+      logoUrl: `data:${validated.mimeType};base64,${file.buffer.toString('base64')}`,
+    });
   }
 
   @Get('settings')

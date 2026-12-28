@@ -7,9 +7,17 @@ import {
   OperatorSalesSummaryItem,
   OperatorMonthlyTrendItem,
   CeoMonthlyTrendItem,
+  SalesDossierTrendPeriod,
+  SalesDossierTrendPoint,
 } from '@/types/dashboard';
 
 export const dashboardsService = {
+  getSalesDossierTrend: (period: SalesDossierTrendPeriod, options?: RequestOptions) =>
+    http.get<SalesDossierTrendPoint[]>('/dashboard/sales/dossier-trend', {
+      params: { period },
+      signal: options?.signal,
+    }),
+
   /**
    * API-DASHBOARD-001: Lấy thông tin dashboard cho Sales
    */

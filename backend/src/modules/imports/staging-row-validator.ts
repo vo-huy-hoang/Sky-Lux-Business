@@ -9,6 +9,7 @@ import {
   normalizeCalendarDate,
 } from './schedule-date-extractor';
 import { sanitizeSpreadsheetCellValue } from '../../common/utils/spreadsheet-sanitizer.util';
+import { evaluateImportRequirements, readImportMarketType } from './import-required-fields';
 
 export interface StagingMappingKeys {
   codeKey: string;
@@ -260,6 +261,12 @@ export function normalizeAndValidateStagingRowSync(params: {
 
   const emailRaw = readRawField(incomingRawData, keys.emailKey, 'Email', 'email');
   const nextEmail = String(emailRaw ?? currentNormalized.email ?? '').trim();
+  const requirements = evaluateImportRequirements({
+    customerName: nextCustomerName,
+    phone: nextPhone,
+    email: nextEmail,
+    marketType: readImportMarketType(incomingRawData, params.mappingConfig),
+  });
 
   const routeRaw = readRawField(
     incomingRawData,
@@ -275,9 +282,7 @@ export function normalizeAndValidateStagingRowSync(params: {
   if (!nextName) {
     syncErrors.push(`${keys.nameKey} không được để trống`);
   }
-  if (isCustomerBudget && !nextCustomerName) {
-    syncErrors.push(`${keys.customerNameKey} không được để trống`);
-  }
+  syncErrors.push(...requirements.warnings.map((warning) => warning.message));
   if (
     !isCustomerBudget &&
     keys.customerKey in incomingRawData &&
@@ -292,7 +297,7 @@ export function normalizeAndValidateStagingRowSync(params: {
     email: nextEmail,
     phoneLabel: keys.phoneKey,
     emailLabel: keys.emailKey,
-    identityIndex: isCustomerBudget ? params.identityIndex : undefined,
+    identityIndex: isCustomerBudget && !nextCustomerCode ? params.identityIndex : undefined,
   });
   for (const err of contactEvaluation.errors) {
     syncErrors.push(err.message);
@@ -305,9 +310,12 @@ export function normalizeAndValidateStagingRowSync(params: {
         (w: any) =>
           w?.type !== 'MISSING_SCHEDULE_DATE' &&
           w?.type !== 'MISSING_CUSTOMER_CONTACT' &&
+          w?.type !== 'MISSING_REQUIRED_CUSTOMER_FIELDS' &&
+          w?.type !== 'INVALID_MARKET_TYPE' &&
           w?.type !== 'CUSTOMER_IDENTITY_CONFLICT',
       )
     : [];
+  existingWarnings.push(...requirements.warnings);
 
   if (!stagingDates.startDate) {
     existingWarnings.push({
@@ -326,7 +334,8 @@ export function normalizeAndValidateStagingRowSync(params: {
   const budgetIdentityChanged =
     isCustomerBudget &&
     existingNormalized !== null &&
-    (nextCustomerName !== String(currentNormalized.customerName ?? '').trim() ||
+    (nextCustomerCode !== String(currentNormalized.customerCode ?? '').trim() ||
+      nextCustomerName !== String(currentNormalized.customerName ?? '').trim() ||
       resolvedPhone !== String(currentNormalized.phone ?? '').trim() ||
       resolvedEmail !== String(currentNormalized.email ?? '').trim());
 
@@ -375,10 +384,18 @@ export function normalizeAndValidateStagingRowSync(params: {
     ...currentNormalized,
     ...(nextCode ? { code: nextCode } : {}),
     name: nextName,
-    ...(nextCustomerCode ? { customerCode: nextCustomerCode } : {}),
+    customerCode: nextCustomerCode || undefined,
     customerName: nextCustomerName,
     phone: safePhone,
     email: safeEmail,
+    businessLineName: incomingRawData.__businessLineName !== undefined
+      ? sanitizeSpreadsheetCellValue(incomingRawData.__businessLineName) || undefined
+      : currentNormalized.businessLineName,
+    businessLineCode: incomingRawData.__businessLineCode !== undefined
+      ? String(incomingRawData.__businessLineCode || '') || undefined
+      : currentNormalized.businessLineCode,
+    marketTypeName: requirements.marketType,
+    marketTypeCode: requirements.marketTypeCode,
     route: nextRoute,
     startDate: stagingDates.startDate,
     endDate: stagingDates.endDate,

@@ -38,6 +38,12 @@ export const organizationsService = {
     return http.patch<OrganizationItem>('/organization', data);
   },
 
+  uploadLogo: (file: File): Promise<OrganizationItem> => {
+    const body = new FormData();
+    body.append('file', file);
+    return http.post<OrganizationItem>('/organization/logo', body);
+  },
+
   /**
    * API-ORG-003: Lấy danh sách thiết lập/cấu hình của tổ chức
    */

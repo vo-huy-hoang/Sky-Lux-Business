@@ -98,6 +98,42 @@ describe('ImportProcessor', () => {
   });
 
   describe('handleValidateRows with dynamic mappingConfig', () => {
+    it.each([
+      ['HANDE2701', 'VALID'],
+      ['Nguyễn Văn A', 'ERROR'],
+    ])('checks the existing customer name for code HANDE2701 (%s)', async (storedName, status) => {
+      sessionRepository.findOne.mockResolvedValue({ id: 'session-name', organizationId: 'org-id' });
+      rowRepository.find.mockResolvedValue([{
+        id: 'row-name', rowNumber: 1, status: 'PENDING',
+        rawData: {
+          __importFormat: CUSTOMER_BUDGET_FORMAT,
+          'Mã hồ sơ': 'D-001',
+          'Tên hồ sơ': 'Tour Codluck',
+          'Mã khách hàng': 'HANDE2701',
+          'Tên khách hàng': 'Võ Huy Hoàng',
+          'Số điện thoại': '0974231560',
+          Email: 'huyhoangdn2005@gmail.com',
+          'Loại hình': 'INBOUND',
+        },
+      }]);
+      customerRepository.findOne.mockResolvedValue({
+        id: 'customer-1', code: 'HANDE2701', displayName: storedName,
+      });
+      await (processor as any).handleValidateRows('session-name');
+      const row = rowRepository.save.mock.calls[0][0];
+      expect(row.status).toBe(status);
+      expect(row.normalizedData.customerName).toBe('Võ Huy Hoàng');
+      if (status === 'VALID') {
+        expect(row.normalizedData.customerResolution.name).toBe('Võ Huy Hoàng');
+      } else {
+        expect(errorRepository.save).toHaveBeenCalledWith(
+          expect.arrayContaining([expect.objectContaining({
+            errorMessage: expect.stringContaining('khác tên trong Excel'),
+          })]),
+        );
+      }
+    });
+
     it('should validate using default Vietnamese column headers when no template exists', async () => {
       const mockSession = {
         id: 'session-id',
@@ -925,6 +961,7 @@ describe('ImportProcessor', () => {
         };
 
         await (processor as any).handleParseExcel(mockJob);
+        expect(fs.existsSync(mockFilePath)).toBe(true);
 
         // Verify error boundary: Exactly 1 error row saved with BUDGET_FORMAT_ERROR
         expect(errorRepository.save).toHaveBeenCalled();
@@ -1180,15 +1217,11 @@ describe('ImportProcessor', () => {
   });
 
   describe('Cleanup Logging & Lookup Failure Preview Warnings (Ticket 03)', () => {
-    it('logs Logger.warn on temp-file unlinkSync failure during handleParseExcel without leaking internal error to user rows', async () => {
+    it('keeps the uploaded original after parsing for later dossier downloads', async () => {
       const xlsx = require('xlsx');
       const fs = require('fs');
       const path = require('path');
       const os = require('os');
-
-      const warnSpy = jest
-        .spyOn((processor as any).logger, 'warn')
-        .mockImplementation(() => {});
 
       const sheet = xlsx.utils.aoa_to_sheet([
         ['Mã hồ sơ', 'Tên hồ sơ', 'Mã khách hàng'],
@@ -1198,12 +1231,7 @@ describe('ImportProcessor', () => {
       xlsx.utils.book_append_sheet(workbook, sheet, 'Sheet1');
       const tmpPath = path.join(os.tmpdir(), `cleanup-warn-${Date.now()}.xlsx`);
       xlsx.writeFile(workbook, tmpPath);
-
-      const unlinkSpy = jest
-        .spyOn(fs, 'unlinkSync')
-        .mockImplementation(() => {
-          throw new Error('EPERM: operation not permitted');
-        });
+      const original = fs.readFileSync(tmpPath);
 
       try {
         sessionRepository.findOne.mockResolvedValue({
@@ -1220,13 +1248,9 @@ describe('ImportProcessor', () => {
           },
         });
 
-        expect(warnSpy).toHaveBeenCalledWith(
-          expect.stringContaining('EPERM: operation not permitted'),
-        );
+        expect(fs.readFileSync(tmpPath)).toEqual(original);
         expect(errorRepository.save).not.toHaveBeenCalled();
       } finally {
-        unlinkSpy.mockRestore();
-        warnSpy.mockRestore();
         if (fs.existsSync(tmpPath)) {
           fs.unlinkSync(tmpPath);
         }

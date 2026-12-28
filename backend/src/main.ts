@@ -26,7 +26,7 @@ async function bootstrap() {
   // Enable graceful shutdown hooks for clean database and worker teardown
   app.enableShutdownHooks();
 
-  process.on('SIGTERM', () => {
+  process.once('SIGTERM', () => {
     logger.warn(
       '🛑 SIGTERM received: Draining in-flight requests and closing connections...',
     );

@@ -27,6 +27,14 @@ export interface SalesDashboardData {
   tasksBreakdown: { status: string; count: number }[];
 }
 
+export type SalesDossierTrendPeriod = 'DAILY' | 'MONTHLY' | 'YEARLY';
+
+export interface SalesDossierTrendPoint {
+  key: string;
+  label: string;
+  count: number;
+}
+
 export interface OperatorDashboardData {
   activeDossiersCount: number;
   priorityBreakdown: { priority: string; count: number }[];
