@@ -316,7 +316,7 @@ describe('EstimatesService', () => {
       ).rejects.toThrow(NotFoundException);
     });
 
-    it('should attach canonical valued totals for mixed 8% VAT and 0% VAT lines', async () => {
+    it('should attach canonical valued totals for mixed VAT and 0% VAT lines', async () => {
       const mixedEstimate = {
         ...mockEstimate,
         revenueLines: [
@@ -333,10 +333,10 @@ describe('EstimatesService', () => {
           {
             quantity: 1,
             multiplier: 1,
-            unitPrice: 5400000,
-            vatRate: 8,
-            netAmount: 5400000,
-            grossAmount: 5832000,
+            unitPrice: 5500000,
+            vatRate: 10,
+            netAmount: 5500000,
+            grossAmount: 6050000,
           },
           {
             quantity: 1,
@@ -354,11 +354,11 @@ describe('EstimatesService', () => {
       const result = (await service.findOne(mockUserPayload, 'est-uuid')) as any;
 
       // Revenue valued net: 10,800,000 / 1.08 = 10,000,000
-      // Cost valued net: 5,400,000 / 1.08 + 2,000,000 = 7,000,000
+      // Cost valued net: 5,500,000 / 1.10 + 2,000,000 = 7,000,000
       // Profit: 3,000,000 (30% margin)
       expect(result.revenueGross).toBe(10800000);
       expect(result.totalRevenue).toBe(10000000);
-      expect(result.costGross).toBe(7400000);
+      expect(result.costGross).toBe(7500000);
       expect(result.totalCost).toBe(7000000);
       expect(result.totalProfit).toBe(3000000);
       expect(result.profitMargin).toBe(30);

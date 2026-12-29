@@ -1,5 +1,6 @@
 'use client';
 
+import { useFinancialTaxRates } from '@/lib/stores/financial-tax-store';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import {
@@ -54,6 +55,7 @@ export function ExecutiveApprovalModal({
   onClose,
   onSuccess,
 }: ExecutiveApprovalModalProps) {
+  const rates = useFinancialTaxRates();
   const { message: appMessage } = App.useApp();
   const queryClient = useQueryClient();
 
@@ -89,10 +91,11 @@ export function ExecutiveApprovalModal({
       return valuateEstimate(
         fullEstimate?.revenueLines || [],
         fullEstimate?.costLines || [],
+        rates,
       );
     }
     return null;
-  }, [hasLoadedTotals, fullEstimate?.revenueLines, fullEstimate?.costLines]);
+  }, [hasLoadedTotals, fullEstimate?.revenueLines, fullEstimate?.costLines, rates]);
 
   const revenue = Number(
     fullEstimate?.totalRevenue ??

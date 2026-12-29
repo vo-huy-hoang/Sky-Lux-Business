@@ -1,5 +1,6 @@
 "use client";
 
+import { useFinancialTaxRates } from '@/lib/stores/financial-tax-store';
 import React, { useState, useMemo } from "react";
 import { Alert, App, Button, Pagination, Spin } from "antd";
 import {
@@ -72,6 +73,7 @@ export function ImportPreviewTable({
   onUpdateRowStaging,
   onPageChange,
 }: ImportPreviewTableProps) {
+  const rates = useFinancialTaxRates();
   const { message } = App.useApp();
   const fallbackStagingMutation = useImportStagingMutation();
 
@@ -135,8 +137,8 @@ export function ImportPreviewTable({
   const { lookupWarnings, primaryDuplicateWarning } = headerWarnings;
 
   const summary = useMemo(
-    () => calculateImportSummary(allRevenues, costsWithOverrides),
-    [allRevenues, costsWithOverrides],
+    () => calculateImportSummary(allRevenues, costsWithOverrides, rates),
+    [allRevenues, costsWithOverrides, rates],
   );
 
   const totalCost = useMemo(
@@ -153,6 +155,7 @@ export function ImportPreviewTable({
       allRevenues,
       costsWithOverrides,
       sourceSummary,
+      rates,
     );
 
     return {
@@ -173,6 +176,7 @@ export function ImportPreviewTable({
     costsWithOverrides,
     sourceSummary,
     hookReconciliation.warnings,
+    rates,
   ]);
 
   const filteredRevenues = useMemo(() => {

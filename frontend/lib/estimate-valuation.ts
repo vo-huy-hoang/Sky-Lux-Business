@@ -1,17 +1,20 @@
+import { DEFAULT_FINANCIAL_TAX_RATES, type FinancialTaxRates } from './financial-tax-settings';
+
 /**
  * Canonical In-Process Estimate Valuation & Cost-Section Grouping Core (Frontend)
  *
  * 1:1 parity with `backend/src/common/utils/estimate-valuation.util.ts`:
  * - Workbook Gross = quantity * multiplier * unitPrice
- * - Revenue Valued Net = workbookGross / EXCEL_VAT_DIVISOR (1.08)
- * - Cost Valued Net = vatRate > 0 ? workbookGross / 1.08 : workbookGross
+ * - Revenue Valued Net = workbookGross / (1 + configured revenue VAT / 100)
+ * - Taxable costs use the configured cost VAT divisor. Non-taxable costs are unchanged.
  * - Gross Profit = Math.round(revenueNet - costNet)
  * - Margin (%) = revenueNet > 0 ? Number(((profitExact / revenueNet) * 100).toFixed(2)) : 0
  *
  * Pure TypeScript module: zero React, Ant Design, or I/O dependencies.
  */
 
-export const EXCEL_VAT_DIVISOR = 1.08;
+export const EXCEL_VAT_DIVISOR = 1 + DEFAULT_FINANCIAL_TAX_RATES.revenueVatPercent / 100;
+export const EXCEL_COST_VAT_DIVISOR = 1 + DEFAULT_FINANCIAL_TAX_RATES.costVatPercent / 100;
 
 export interface ValuationLineInput {
   quantity?: number | string | null;
@@ -146,7 +149,7 @@ export function parseVatRate(vatRate?: number | string | null): number {
 }
 
 /**
- * Amount represented by the Excel workbook columns before applying the 1.08 summary divisor.
+ * Amount represented by the Excel workbook columns before summary valuation.
  */
 export function calculateWorkbookGrossAmount(line: ValuationLineInput): number {
   const sourceAmount = toFiniteNumber(line.sourceAmount, Number.NaN);
@@ -165,14 +168,15 @@ export function calculateWorkbookGrossAmount(line: ValuationLineInput): number {
 }
 
 /**
- * Applies the Sky-Lux Excel summary divisor (1.08) when the line is taxable.
+ * Applies the configured cost summary divisor when the line is taxable.
  */
 export function calculateValuedNetAmount(
   line: ValuationLineInput,
   isTaxable: boolean,
+  rates: FinancialTaxRates = DEFAULT_FINANCIAL_TAX_RATES,
 ): number {
   const gross = calculateWorkbookGrossAmount(line);
-  return normalizeZero(isTaxable ? gross / EXCEL_VAT_DIVISOR : gross);
+  return normalizeZero(isTaxable ? gross / (1 + rates.costVatPercent / 100) : gross);
 }
 
 /**
@@ -181,6 +185,7 @@ export function calculateValuedNetAmount(
 export function valuateEstimate(
   revenueLines: ValuationLineInput[] = [],
   costLines: ValuationLineInput[] = [],
+  rates: FinancialTaxRates = DEFAULT_FINANCIAL_TAX_RATES,
 ): EstimateValuationSummary {
   const revenueGross = normalizeZero(
     revenueLines.reduce(
@@ -188,7 +193,7 @@ export function valuateEstimate(
       0,
     ),
   );
-  const revenueNet = normalizeZero(revenueGross / EXCEL_VAT_DIVISOR);
+  const revenueNet = normalizeZero(revenueGross / (1 + rates.revenueVatPercent / 100));
 
   let costVatGross = 0;
   let costNoVatGross = 0;
@@ -202,7 +207,7 @@ export function valuateEstimate(
     }
   }
 
-  const costVatNet = normalizeZero(costVatGross / EXCEL_VAT_DIVISOR);
+  const costVatNet = normalizeZero(costVatGross / (1 + rates.costVatPercent / 100));
   const costNoVatNet = normalizeZero(costNoVatGross);
   const costGross = normalizeZero(costVatGross + costNoVatGross);
   const costNet = normalizeZero(costVatNet + costNoVatNet);
@@ -248,8 +253,9 @@ export function reconcileEstimateValuation(
   revenueLines: ValuationLineInput[] = [],
   costLines: ValuationLineInput[] = [],
   sourceSummary: EstimateSourceSummaryInput = {},
+  rates: FinancialTaxRates = DEFAULT_FINANCIAL_TAX_RATES,
 ): EstimateReconciliationResult {
-  const valuation = valuateEstimate(revenueLines, costLines);
+  const valuation = valuateEstimate(revenueLines, costLines, rates);
 
   const netProfit = valuation.profitExact;
   const netMargin = valuation.marginPercent;
@@ -482,20 +488,22 @@ export function groupCostLinesByVatSection<
 
 /**
  * Builds the 3 canonical summary rows matching the Sky-Lux Excel budget sheet:
- * VAT services (divided by 1.08), Non-VAT services (unchanged), and Total.
+ * VAT services use the configured divisor, Non-VAT services remain unchanged.
  */
 export function buildCostSummaryRows(
   costLines: ValuationLineInput[] = [],
   totalRevenueGross = 0,
+  rates: FinancialTaxRates = DEFAULT_FINANCIAL_TAX_RATES,
 ): CostSummaryRow[] {
   const valuation = valuateEstimate(
     [{ quantity: 1, multiplier: 1, unitPrice: totalRevenueGross }],
     costLines,
+    rates,
   );
 
   const serviceVatRow: CostSummaryRow = {
     key: 'service-vat',
-    label: 'Dịch vụ 10%',
+    label: `Dịch vụ ${rates.costVatPercent}%`,
     revenue: valuation.revenueNet,
     cost: valuation.costVatNet,
     grossRevenue: valuation.revenueGross,

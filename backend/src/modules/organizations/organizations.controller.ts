@@ -129,6 +129,13 @@ export class OrganizationsController {
     });
   }
 
+  // Financial calculations are visible to authenticated operational roles.
+  @Get('financial-tax-settings')
+  @RequirePermissions()
+  getFinancialTaxSettings(@CurrentUser('organizationId') organizationId: string) {
+    return this.organizationsService.getFinancialTaxSettings(organizationId);
+  }
+
   @Get('settings')
   @ApiOperation({ summary: 'Lấy danh sách cấu hình tổ chức (API-ORG-003)' })
   @ApiResponse({ status: 200, description: 'Lấy cấu hình thành công' })

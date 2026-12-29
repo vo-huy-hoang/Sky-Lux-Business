@@ -1,7 +1,11 @@
+import { OrganizationSetting } from '../organizations/entities/organization-setting.entity';
+import { readFinancialTaxRates } from './financial-tax-settings.repository';
+import { DEFAULT_FINANCIAL_TAX_RATES, type FinancialTaxRates } from '../../common/utils/financial-tax-settings.util';
 import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -142,7 +146,13 @@ export class FinancialReadModelService {
     private readonly revenueLineRepository: Repository<EstimateRevenueLine>,
     @InjectRepository(EstimateCostLine)
     private readonly costLineRepository: Repository<EstimateCostLine>,
+    @Optional() @InjectRepository(OrganizationSetting)
+    private readonly taxSettingRepository?: Repository<OrganizationSetting>,
   ) {}
+
+  async getFinancialTaxRates(organizationId: string): Promise<FinancialTaxRates> {
+    return readFinancialTaxRates(this.taxSettingRepository, this.resolveTenantOrgId(organizationId));
+  }
 
   private resolveTenantOrgId(explicitOrgId?: string): string {
     const contextOrgId = TenantContext.getOrganizationId();
@@ -846,8 +856,9 @@ export class FinancialReadModelService {
   valuateLoadedEstimate(
     revenueLines: ValuationLineInput[] = [],
     costLines: ValuationLineInput[] = [],
+    rates: FinancialTaxRates = DEFAULT_FINANCIAL_TAX_RATES,
   ): ValuedEstimateTotals {
-    const summary = valuateEstimate(revenueLines, costLines);
+    const summary = valuateEstimate(revenueLines, costLines, rates);
     return {
       revenueGross: Math.round(summary.revenueGross),
       revenueNet: Math.round(summary.revenueNet),

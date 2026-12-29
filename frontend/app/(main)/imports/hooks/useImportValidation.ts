@@ -1,3 +1,5 @@
+import { useFinancialTaxRates } from '@/lib/stores/financial-tax-store';
+import { DEFAULT_FINANCIAL_TAX_RATES, type FinancialTaxRates } from '@/lib/financial-tax-settings';
 import { useMemo } from "react";
 import {
   CustomerContactMissingField,
@@ -277,14 +279,15 @@ function classificationLabel(value: unknown, fallback: string): string {
 }
 
 /**
- * Tổng hợp khớp công thức trong sheet DỰ TOÁN của file Excel mẫu.
- * Nhóm có VAT chia 1.08; nhóm chưa VAT giữ nguyên.
+ * Tổng hợp doanh thu và chi phí theo hệ số của hệ thống.
+ * Chi phí nhóm có VAT dùng tỷ lệ cấu hình của tổ chức.
  */
 export function calculateImportSummary(
   revenues: ValidatedLine[] = [],
   costs: ValidatedLine[] = [],
+  rates: FinancialTaxRates = DEFAULT_FINANCIAL_TAX_RATES,
 ): ImportSummary {
-  const valuation = valuateEstimate(revenues, costs);
+  const valuation = valuateEstimate(revenues, costs, rates);
 
   const service10: ImportSummaryRow = {
     customerRevenue: valuation.revenueGross,
@@ -323,6 +326,7 @@ export function useImportValidation(
   previewData?: PaginatedImportRowsResponse,
   session?: ImportSession,
 ) {
+  const rates = useFinancialTaxRates();
   return useMemo(() => {
     let validCount = 0;
     let errorCount = 0;
@@ -570,7 +574,7 @@ export function useImportValidation(
         });
       });
 
-      const recon = reconcileEstimateValuation(revenues, costs, sourceSummary);
+      const recon = reconcileEstimateValuation(revenues, costs, sourceSummary, rates);
 
       const hookWarnings = [
         ...(normalized.financialReconciliation?.warnings ||
@@ -601,7 +605,7 @@ export function useImportValidation(
       };
     }
 
-    const summary = calculateImportSummary(revenues, costs);
+    const summary = calculateImportSummary(revenues, costs, rates);
     const headerWarnings = analyzeImportHeaderWarnings({
       rows: previewData?.data,
       rawRow,
@@ -632,5 +636,5 @@ export function useImportValidation(
       supplierResolutionMap,
       headerWarnings,
     };
-  }, [previewData, session]);
+  }, [previewData, session, rates]);
 }

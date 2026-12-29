@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { NotFoundException, ConflictException } from '@nestjs/common';
+import { NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
 import { OrganizationsService } from './organizations.service';
 import { Organization } from './entities/organization.entity';
@@ -176,6 +176,25 @@ describe('OrganizationsService', () => {
   });
 
   describe('updateSetting', () => {
+    it('rejects invalid financial tax settings before saving', async () => {
+      await expect(service.updateSetting('org-uuid', 'finance.vat', {
+        revenueVatPercent: 8, costVatPercent: 101,
+      })).rejects.toThrow(BadRequestException);
+      expect(mockSettingRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('reads financial tax settings for the requested organization', async () => {
+      repository.findOne.mockResolvedValue(mockOrganization);
+      mockSettingRepository.findOne.mockResolvedValue({
+        value: { revenueVatPercent: 20, costVatPercent: 5 },
+      } as any);
+      await expect(service.getFinancialTaxSettings('org-uuid'))
+        .resolves.toEqual({ revenueVatPercent: 20, costVatPercent: 5 });
+      expect(mockSettingRepository.findOne).toHaveBeenCalledWith({
+        where: { organizationId: 'org-uuid', key: 'finance.vat' },
+      });
+    });
+
     it('should throw NotFoundException if organization does not exist', async () => {
       repository.findOne.mockResolvedValue(null);
 

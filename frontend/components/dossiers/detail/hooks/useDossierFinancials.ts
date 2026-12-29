@@ -1,5 +1,6 @@
 "use client";
 
+import { useFinancialTaxRates } from '@/lib/stores/financial-tax-store';
 import { useMemo } from "react";
 import { EstimateItem } from "@/types/estimate";
 import {
@@ -12,8 +13,8 @@ import {
 export type { CostSummaryRow };
 
 /**
- * TICKET-55.1: Tổng hợp khớp công thức trong sheet DỰ TOÁN của file Excel mẫu.
- * Nhóm có VAT chia 1.08; nhóm chưa VAT giữ nguyên.
+ * Tổng hợp doanh thu và chi phí theo hệ số của hệ thống.
+ * Chi phí nhóm có VAT dùng tỷ lệ cấu hình của tổ chức.
  */
 export function calculateCostSummaryRows(
   costLines: ValuationLineInput[] = [],
@@ -34,18 +35,20 @@ export interface DossierFinancialSummary {
 /**
  * TICKET-51.2 & TICKET-55.1: Hook tính toán tài chính hồ sơ tour memoized
  * Đóng gói toàn bộ logic tính doanh thu, chi phí, lợi nhuận gộp, margin và các hàng tổng hợp chi phí (costSummaryRows)
- * theo chuẩn công thức kế toán Sky-Lux (thuế VAT 8% Excel divisor và toàn bộ nhóm I).
+ * theo tỷ lệ VAT tổng hợp của tổ chức.
  */
 export function useDossierFinancials(
   estimate?: EstimateItem | null,
 ): DossierFinancialSummary {
+  const rates = useFinancialTaxRates();
   return useMemo(() => {
     const revenueLines = estimate?.revenueLines || [];
     const costLines = estimate?.costLines || [];
-    const valuation = valuateEstimate(revenueLines, costLines);
+    const valuation = valuateEstimate(revenueLines, costLines, rates);
     const costSummaryRows = buildCostSummaryRows(
       costLines,
       valuation.revenueGross,
+      rates,
     );
 
     return {
@@ -59,7 +62,7 @@ export function useDossierFinancials(
           : "0.00",
       costSummaryRows,
     };
-  }, [estimate?.revenueLines, estimate?.costLines]);
+  }, [estimate?.revenueLines, estimate?.costLines, rates]);
 }
 
 export default useDossierFinancials;

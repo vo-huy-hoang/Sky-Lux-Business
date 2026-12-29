@@ -1,5 +1,6 @@
 'use client';
 
+import { useFinancialTaxRates } from '@/lib/stores/financial-tax-store';
 import React, { memo } from 'react';
 import { Input, InputNumber, Select, Button, Tooltip } from 'antd';
 import {
@@ -41,6 +42,7 @@ export const EstimateCostRowItem = memo<EstimateCostRowItemProps>(
     onCellChange,
     onDeleteRow,
   }) => {
+    const { costVatPercent } = useFinancialTaxRates();
     const rowTotal = calculateCostRowAmount(row);
     const isWarning = row.status === 'WARNING';
     const isError = row.status === 'ERROR';
@@ -147,14 +149,12 @@ export const EstimateCostRowItem = memo<EstimateCostRowItemProps>(
             size="small"
             value={row.vatRate}
             onChange={(val) =>
-              onCellChange(row.id, { vatRate: val, sourceAmount: null })
+              onCellChange(row.id, { vatRate: val })
             }
             className="w-14 text-xs"
-            options={[
-              { label: '0', value: 0 },
-              { label: '8', value: 8 },
-              { label: '10', value: 10 },
-            ]}
+            options={Array.from(new Set([0, 8, 10, costVatPercent, row.vatRate]))
+              .sort((a, b) => a - b)
+              .map((value) => ({ label: String(value), value }))}
           />
         </td>
         <td className="py-2.5 px-2.5 text-right font-mono font-semibold text-slate-900 border-r border-slate-200">

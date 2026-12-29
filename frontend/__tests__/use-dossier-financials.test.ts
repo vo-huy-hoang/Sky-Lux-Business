@@ -46,7 +46,7 @@ describe('useDossierFinancials (Phase 51: Memoized Financial Seam)', () => {
           multiplier: 1,
           unitPrice: 10800000,
           grossAmount: 54000000,
-          vatRate: 8, // Net = 54,000,000 / 1.08 = 50,000,000
+          vatRate: 8, // Net = 54,000,000 / 1.10 = 49,090,909.09
           createdAt: '',
           updatedAt: '',
         },
@@ -61,12 +61,12 @@ describe('useDossierFinancials (Phase 51: Memoized Financial Seam)', () => {
     expect(result.current.revenueGross).toBe(108000000);
     // Net Revenue = 108,000,000 / 1.08 = 100,000,000
     expect(result.current.revenue).toBe(100000000);
-    // Cost = 54,000,000 / 1.08 = 50,000,000
-    expect(result.current.cost).toBe(50000000);
-    // Profit = 100,000,000 - 50,000,000 = 50,000,000
-    expect(result.current.profit).toBe(50000000);
-    // Margin = (50,000,000 / 100,000,000) * 100 = 50.00%
-    expect(result.current.margin).toBe('50.00');
+    // Cost = 54,000,000 / 1.10 = 49,090,909.09
+    expect(result.current.cost).toBe(54000000 / 1.10);
+    // Profit = 100,000,000 - 54,000,000 / 1.10
+    expect(result.current.profit).toBe(100000000 - 54000000 / 1.10);
+    // Margin = 50.91%
+    expect(result.current.margin).toBe('50.91');
   });
 
   it('includes every VAT cost line from Section I, including Section 1.4', () => {
@@ -112,9 +112,9 @@ describe('useDossierFinancials (Phase 51: Memoized Financial Seam)', () => {
 
     const { result } = renderHook(() => useDossierFinancials(mockEstimate));
 
-    expect(result.current.cost).toBe(5000000 / 1.08);
-    expect(result.current.profit).toBe(10000000 - 5000000 / 1.08);
-    expect(result.current.margin).toBe('53.70');
+    expect(result.current.cost).toBe(5000000 / 1.10);
+    expect(result.current.profit).toBe(10000000 - 5000000 / 1.10);
+    expect(result.current.margin).toBe('54.55');
   });
 
   it('memoizes calculation results and preserves reference when lines do not change', () => {

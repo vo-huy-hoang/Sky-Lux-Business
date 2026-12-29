@@ -72,10 +72,12 @@ describe('FinancialReadModelService', () => {
       expect(LATEST_APPROVED_ESTIMATE_SUBQUERY).toContain('LIMIT 1');
     });
 
-    it('encodes canonical 1.08 VAT valuation in SQL for revenue and cost lines', () => {
-      expect(VALUED_REVENUE_NET_SQL('line')).toContain('1.08');
+    it('encodes 8% revenue and 10% cost divisors in SQL', () => {
+      expect(VALUED_REVENUE_NET_SQL('line')).toContain("'revenueVatPercent'");
+      expect(VALUED_REVENUE_NET_SQL('line')).toContain('tax_setting.organization_id = :organizationId');
       expect(VALUED_COST_NET_SQL('line')).toContain('vat_rate');
-      expect(VALUED_COST_NET_SQL('line')).toContain('1.08');
+      expect(VALUED_COST_NET_SQL('line')).toContain("'costVatPercent'");
+      expect(VALUED_COST_NET_SQL('line')).toContain("tax_setting.key = 'finance.vat'");
     });
   });
 

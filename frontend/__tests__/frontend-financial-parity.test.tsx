@@ -76,11 +76,11 @@ describe('Ticket 03: Frontend Financial Parity across 4 Surfaces', () => {
   ];
 
   // Cost:
-  // - 10 rooms * 2 nights @ 2,700,000 (VAT 8%) = 54,000,000 -> Valued Net: 50,000,000
-  // - 1 bus * 1 @ 32,400,000 (VAT 10%) = 32,400,000 -> Valued Net: 30,000,000
+  // - 10 rooms * 2 nights @ 2,750,000 (VAT 8%) = 55,000,000 -> Valued Net: 50,000,000
+  // - 1 bus * 1 @ 33,000,000 (VAT 10%) = 33,000,000 -> Valued Net: 30,000,000
   // - 25 entrance tickets @ 800,000 (VAT 0%) = 20,000,000 -> Valued Net: 20,000,000
   // - 1 guide * 4 days @ 2,500,000 (VAT 0%) = 10,000,000 -> Valued Net: 10,000,000
-  // Total Cost Gross = 116,400,000 VND
+  // Total Cost Gross = 118,000,000 VND
   // Total Valued Net Cost = 50M + 30M + 20M + 10M = 110,000,000 VND
   // Canonical Profit = 225,000,000 - 110,000,000 = 115,000,000 VND
   // Canonical Margin = (115,000,000 / 225,000,000) * 100 = 51.1111...% -> 51.11%
@@ -90,10 +90,10 @@ describe('Ticket 03: Frontend Financial Parity across 4 Surfaces', () => {
       description: 'Khách sạn Mường Thanh 4 sao',
       quantity: 10,
       multiplier: 2,
-      unitPrice: 2700000,
+      unitPrice: 2750000,
       vatRate: 8,
-      netAmount: 54000000,
-      grossAmount: 58320000,
+      netAmount: 55000000,
+      grossAmount: 59400000,
       categoryTitle: 'KHÁCH SẠN',
       supplierName: 'KS Mường Thanh',
     },
@@ -102,10 +102,10 @@ describe('Ticket 03: Frontend Financial Parity across 4 Surfaces', () => {
       description: 'Xe 45 chỗ đời mới đón tiễn',
       quantity: 1,
       multiplier: 1,
-      unitPrice: 32400000,
+      unitPrice: 33000000,
       vatRate: 10,
-      netAmount: 32400000,
-      grossAmount: 35640000,
+      netAmount: 33000000,
+      grossAmount: 36300000,
       categoryTitle: 'VẬN CHUYỂN',
       supplierName: 'Nhà xe Minh Đức',
     },
@@ -176,11 +176,11 @@ describe('Ticket 03: Frontend Financial Parity across 4 Surfaces', () => {
 
     expect(valuation.revenueGross).toBe(243000000);
     expect(valuation.revenueNet).toBe(225000000);
-    expect(valuation.costVatGross).toBe(86400000);
-    expect(valuation.costVatNet).toBe(80000000); // 86.4M / 1.08 = 80M
+    expect(valuation.costVatGross).toBe(88000000);
+    expect(valuation.costVatNet).toBe(80000000); // 88M / 1.10 = 80M
     expect(valuation.costNoVatGross).toBe(30000000);
     expect(valuation.costNoVatNet).toBe(30000000);
-    expect(valuation.costGross).toBe(116400000);
+    expect(valuation.costGross).toBe(118000000);
     expect(valuation.costNet).toBe(110000000);
     expect(valuation.profitExact).toBe(115000000);
     expect(valuation.profit).toBe(115000000);
@@ -223,7 +223,7 @@ describe('Ticket 03: Frontend Financial Parity across 4 Surfaces', () => {
 
     expect(summary.total.customerRevenue).toBe(243000000);
     expect(summary.total.netRevenue).toBe(225000000);
-    expect(summary.total.cost).toBe(116400000);
+    expect(summary.total.cost).toBe(118000000);
     expect(summary.total.netCost).toBe(110000000);
     expect(summary.total.grossProfit).toBe(115000000);
     expect(summary.profitMargin).toBe('51.1%');
@@ -234,8 +234,8 @@ describe('Ticket 03: Frontend Financial Parity across 4 Surfaces', () => {
       fixtureCostLines,
       {
         totalRevenue: 243000000,
-        totalCost: 116400000,
-        totalProfit: 126600000, // gross profit in excel
+        totalCost: 118000000,
+        totalProfit: 125000000, // gross profit in excel
       },
     );
 
@@ -269,8 +269,8 @@ describe('Ticket 03: Frontend Financial Parity across 4 Surfaces', () => {
     expect(result.current.totalCostValuedNet).toBe(110000000);
     expect(result.current.totalProfit).toBe(115000000);
     expect(result.current.profitMargin).toBe(51.11);
-    expect(result.current.grandTotalCost).toBe(116400000);
-    expect(result.current.totalCostVat).toBe(86400000);
+    expect(result.current.grandTotalCost).toBe(118000000);
+    expect(result.current.totalCostVat).toBe(88000000);
     expect(result.current.totalCostNoVatSum).toBe(30000000);
   });
 

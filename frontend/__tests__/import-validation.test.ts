@@ -44,11 +44,11 @@ describe('calculateImportSummary', () => {
     );
 
     expect(summary.service10.netRevenue).toBe(135_000_000);
-    expect(summary.service10.netCost).toBe(196_310_006 / 1.08);
+    expect(summary.service10.netCost).toBe(196_310_006 / 1.10);
     expect(summary.service0.netCost).toBe(4_850_000);
-    expect(summary.total.netCost).toBe(196_310_006 / 1.08 + 4_850_000);
-    expect(summary.total.grossProfit).toBe(-51_618_524.07407406);
-    expect(summary.profitMargin).toBe('-38.2%');
+    expect(summary.total.netCost).toBe(196_310_006 / 1.10 + 4_850_000);
+    expect(summary.total.grossProfit).toBe(135_000_000 - (196_310_006 / 1.10 + 4_850_000));
+    expect(summary.profitMargin).toBe('-35.8%');
   });
 });
 
@@ -265,7 +265,7 @@ describe('useImportValidation hook with budget enhancements', () => {
     expect(result.current.financialReconciliation.status).toBe('MISMATCH');
   });
 
-  it('correctly reconciles net profit in useImportValidation using 1.08 VAT divisor', () => {
+  it('reconciles using the 10% cost divisor', () => {
     const mockPreviewData = {
       data: [
         {
@@ -298,7 +298,7 @@ describe('useImportValidation hook with budget enhancements', () => {
             __sourceSummary: {
               totalRevenue: 145_800_000,
               totalCost: 201_160_006,
-              totalProfit: -51_618_524.07407406,
+              totalProfit: 135_000_000 - (196_310_006 / 1.10 + 4_850_000),
             },
           },
         },
