@@ -32,11 +32,11 @@ describe('financial calculations', () => {
     expect(getLineNetAmount({ quantity: 2, multiplier: 3, unitPrice: 50 })).toBe(300);
   });
 
-  it('matches the Excel summary divisor of 1.08', () => {
+  it('uses the fixed 10% divisor for taxable costs', () => {
     const revenue = { quantity: 30, multiplier: 1, unitPrice: 4_500_000 };
     expect(EXCEL_VAT_DIVISOR).toBe(1.08);
     expect(sumWorkbookGrossAmounts([revenue])).toBe(135_000_000);
-    expect(getWorkbookNetAmount({ quantity: 1, multiplier: 1, unitPrice: 145_800_000 }, true)).toBe(135_000_000);
+    expect(getWorkbookNetAmount({ quantity: 1, multiplier: 1, unitPrice: 110_000_000 }, true)).toBeCloseTo(100_000_000, 6);
     expect(getWorkbookNetAmount({ quantity: 1, multiplier: 1, unitPrice: 4_850_000 }, false)).toBe(4_850_000);
   });
 });

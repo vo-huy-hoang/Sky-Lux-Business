@@ -235,9 +235,11 @@ export class EstimatesService {
       });
     }
 
+    const taxRates = await this.financialReadModel.getFinancialTaxRates(organizationId);
     const valuation = this.financialReadModel.valuateLoadedEstimate(
       estimate.revenueLines || [],
       estimate.costLines || [],
+      taxRates,
     );
     (estimate as any).totalRevenue = valuation.revenueNet;
     (estimate as any).totalCost = valuation.costNet;

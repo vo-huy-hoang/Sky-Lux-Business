@@ -1,3 +1,4 @@
+import { OrganizationSetting } from '../organizations/entities/organization-setting.entity';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BullModule } from '@nestjs/bullmq';
@@ -44,6 +45,7 @@ import { DossierOriginalFileController } from './dossier-original-file.controlle
       ServiceCategory,
       Unit,
       Supplier,
+      OrganizationSetting,
     ]),
     BullModule.registerQueue({
       name: 'import-queue',

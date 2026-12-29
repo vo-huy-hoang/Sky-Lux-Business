@@ -1,5 +1,6 @@
 'use client';
 
+import { FinancialTaxSettingsSync } from '@/components/settings/FinancialTaxSettingsSync';
 import React, { useMemo, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
@@ -314,11 +315,15 @@ export default function MainLayout({
     return <ForceChangePasswordGate user={user} />;
   }
 
+  const requiresFinancialTaxRates = isAccessible && /^\/(dossiers|imports|approvals)(?:\/|$)/.test(pathname);
+
   if (isSuperAdmin) {
     return (
       <>
         <SuperAdminWorkspace routeMeta={routeMeta} userCtx={userCtx}>
-          {pageContent}
+          <FinancialTaxSettingsSync required={requiresFinancialTaxRates}>
+            {pageContent}
+          </FinancialTaxSettingsSync>
         </SuperAdminWorkspace>
         <DeferredNotificationDrawer />
         <RealtimeConnectionIndicator />
@@ -339,14 +344,16 @@ export default function MainLayout({
         <MainHeader routeMeta={routeMeta} userCtx={userCtx} />
         <Content className="skylux-content-shell overflow-y-auto bg-[var(--color-bg)]">
           <div className="mx-auto">
-            {showFinancialHubNav ? (
-              <FinancialReportingHubProvider>
-                <FinancialReportingHubNav />
-                {pageContent}
-              </FinancialReportingHubProvider>
-            ) : (
-              pageContent
-            )}
+            <FinancialTaxSettingsSync required={requiresFinancialTaxRates}>
+              {showFinancialHubNav ? (
+                <FinancialReportingHubProvider>
+                  <FinancialReportingHubNav />
+                  {pageContent}
+                </FinancialReportingHubProvider>
+              ) : (
+                pageContent
+              )}
+            </FinancialTaxSettingsSync>
           </div>
         </Content>
       </Layout>

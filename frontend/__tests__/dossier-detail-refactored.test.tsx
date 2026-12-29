@@ -381,13 +381,13 @@ describe('DossierDetailView Refactored Integration Test Suite (Phase 52 - TICKET
     });
 
     // Doanh thu gộp: 108,000,000 -> Doanh thu thuần (chia 1.08): 100,000,000 đ
-    // Chi phí: (54,000,000 + 5,000,000) / 1.08 = 54,629,629.63 đ
-    // Lợi nhuận gộp = 100,000,000 - 54,629,629.63 = 45,370,370.37 đ
-    // Tỷ suất lợi nhuận (margin) = 45.37%
+    // Chi phí: (54,000,000 + 5,000,000) / 1.10 = 53,636,363.64 đ
+    // Lợi nhuận gộp = 100,000,000 - 54,629,629.63 = 46,363,636.36 đ
+    // Tỷ suất lợi nhuận (margin) = 46.36%
     await waitFor(() => {
       expect(screen.getAllByText(/100\.000\.000/).length).toBeGreaterThan(0);
-      expect(screen.getAllByText(/54\.629\.630/).length).toBeGreaterThan(0);
-      expect(screen.getAllByText(/45\.37%/).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/53\.636\.364/).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/46\.36%/).length).toBeGreaterThan(0);
     });
   });
 

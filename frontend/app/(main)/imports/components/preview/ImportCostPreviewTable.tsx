@@ -13,6 +13,7 @@ import {
   WarningOutlined,
 } from "@ant-design/icons";
 import { parseVatRate } from "@/lib/estimate-valuation";
+import { useFinancialTaxRates } from "@/lib/stores/financial-tax-store";
 import type { ValidatedLine } from "../../hooks/useImportValidation";
 import { formatVND } from "./formatters";
 
@@ -43,6 +44,7 @@ export const ImportCostPreviewTable: React.FC<ImportCostPreviewTableProps> = ({
   onSaveDescription,
   onDeleteCostLine,
 }) => {
+  const { costVatPercent } = useFinancialTaxRates();
   const [editingLineId, setEditingLineId] = useState<string | null>(null);
   const [editingDescription, setEditingDescription] = useState<string>("");
 
@@ -87,18 +89,20 @@ export const ImportCostPreviewTable: React.FC<ImportCostPreviewTableProps> = ({
             size="small"
             type="dashed"
             className="text-xs font-bold border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100"
-            onClick={() => onBulkApplyVat(8)}
+            onClick={() => onBulkApplyVat(costVatPercent)}
           >
-            Áp dụng VAT 8% cho Mục I
+            Áp dụng VAT {costVatPercent}% theo cấu hình
           </Button>
-          <Button
-            size="small"
-            type="dashed"
-            className="text-xs font-medium text-slate-700 border-slate-300 hover:bg-slate-100"
-            onClick={() => onBulkApplyVat(10)}
-          >
-            Áp dụng VAT 10%
-          </Button>
+          {costVatPercent !== 10 && (
+            <Button
+              size="small"
+              type="dashed"
+              className="text-xs font-medium text-slate-700 border-slate-300 hover:bg-slate-100"
+              onClick={() => onBulkApplyVat(10)}
+            >
+              Áp dụng VAT 10%
+            </Button>
+          )}
           <Button
             size="small"
             type="dashed"
@@ -309,12 +313,9 @@ export const ImportCostPreviewTable: React.FC<ImportCostPreviewTableProps> = ({
                               ? "border border-amber-400 rounded"
                               : ""
                           }`}
-                          options={[
-                            { value: 0, label: "0%" },
-                            { value: 5, label: "5%" },
-                            { value: 8, label: "8%" },
-                            { value: 10, label: "10%" },
-                          ]}
+                          options={Array.from(new Set([0, 5, 8, 10, costVatPercent, parseVatRate(row.vatRate)]))
+                            .sort((a, b) => a - b)
+                            .map((value) => ({ value, label: `${value}%` }))}
                         />
                       </td>
 

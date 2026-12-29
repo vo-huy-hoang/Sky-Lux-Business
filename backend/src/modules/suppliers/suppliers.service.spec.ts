@@ -543,7 +543,7 @@ describe('SuppliersService', () => {
         .join('\n');
       expect(historyAndWheres).toContain('latest.version_no DESC');
       expect(mockCostLineQB.addSelect).toHaveBeenCalledWith(
-        expect.stringContaining('1.08'),
+        expect.stringContaining("'costVatPercent'"),
         'totalCost',
       );
       expect(result.data).toHaveLength(2);

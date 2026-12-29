@@ -45,7 +45,7 @@ export function getWorkbookGrossAmount(line: FinancialLine): number {
   return calculateWorkbookGrossAmount(line);
 }
 
-/** Matches the DỰ TOÁN!D55/F55 formulas: taxable values are divided by 1.08. */
+/** Cost summary uses the configured VAT divisor for taxable services. */
 export function getWorkbookNetAmount(
   line: FinancialLine,
   isVatService: boolean,

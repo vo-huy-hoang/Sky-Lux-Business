@@ -1,6 +1,6 @@
 import { ObjectLiteral, SelectQueryBuilder } from 'typeorm';
 import { DossierStatus } from '../../common/enums';
-import { EXCEL_VAT_DIVISOR } from '../../common/utils/estimate-valuation.util';
+import { DEFAULT_FINANCIAL_TAX_RATES, FINANCIAL_TAX_SETTING_KEY } from '../../common/utils/financial-tax-settings.util';
 
 /**
  * Canonical SQL fragments shared across FinancialReadModelService,
@@ -9,7 +9,7 @@ import { EXCEL_VAT_DIVISOR } from '../../common/utils/estimate-valuation.util';
  * Single source of truth for:
  * 1. Latest non-deleted APPROVED estimate per dossier (zero multi-revision double-counting)
  * 2. Post-approval dossier statuses eligible for realized revenue/cost/KPI counts
- * 3. Canonical Excel 1.08 VAT valuation in PostgreSQL matching EstimateValuation 1:1
+ * 3. Revenue and cost VAT divisors in PostgreSQL matching EstimateValuation
  */
 
 export const COUNTABLE_POST_APPROVAL_DOSSIER_STATUSES = [
@@ -78,18 +78,32 @@ export function WORKBOOK_GROSS_SQL(alias = 'line'): string {
 }
 
 /**
- * Canonical valued net revenue SQL matching `EstimateValuation.revenueNet` (workbook gross / 1.08).
+ * Resolve the current organization's configured percentage. JSON values are
+ * checked before casting so legacy or manually edited settings cannot break reports.
+ * All callers bind :organizationId. The uncorrelated subquery is evaluated once per query.
  */
-export function VALUED_REVENUE_NET_SQL(alias = 'line'): string {
-  return `(COALESCE(${alias}.net_amount, 0) / ${EXCEL_VAT_DIVISOR})`;
+function taxDivisorSql(field: 'revenueVatPercent' | 'costVatPercent', fallback: number): string {
+  return `(1 + COALESCE((
+    SELECT CASE WHEN jsonb_typeof(tax_setting.value -> 'revenueVatPercent') = 'number'
+      AND jsonb_typeof(tax_setting.value -> 'costVatPercent') = 'number'
+      THEN CASE WHEN (tax_setting.value ->> 'revenueVatPercent')::numeric BETWEEN 0 AND 100
+        AND (tax_setting.value ->> 'costVatPercent')::numeric BETWEEN 0 AND 100
+        THEN (tax_setting.value ->> '${field}')::numeric ELSE ${fallback} END
+      ELSE ${fallback} END
+    FROM organization_settings tax_setting
+    WHERE tax_setting.organization_id = :organizationId
+      AND tax_setting.key = '${FINANCIAL_TAX_SETTING_KEY}'
+      AND tax_setting.deleted_at IS NULL
+    LIMIT 1
+  ), ${fallback}) / 100.0)`;
 }
 
-/**
- * Canonical valued net cost SQL matching `EstimateValuation.costNet`:
- * VAT lines (`vat_rate > 0`) divide by 1.08; 0% lines keep their full amount.
- */
+export function VALUED_REVENUE_NET_SQL(alias = 'line'): string {
+  return `(COALESCE(${alias}.net_amount, 0) / ${taxDivisorSql('revenueVatPercent', DEFAULT_FINANCIAL_TAX_RATES.revenueVatPercent)})`;
+}
+
 export function VALUED_COST_NET_SQL(alias = 'line'): string {
-  return `(CASE WHEN COALESCE(${alias}.vat_rate, 0) > 0 THEN COALESCE(${alias}.net_amount, 0) / ${EXCEL_VAT_DIVISOR} ELSE COALESCE(${alias}.net_amount, 0) END)`;
+  return `(CASE WHEN COALESCE(${alias}.vat_rate, 0) > 0 THEN COALESCE(${alias}.net_amount, 0) / ${taxDivisorSql('costVatPercent', DEFAULT_FINANCIAL_TAX_RATES.costVatPercent)} ELSE COALESCE(${alias}.net_amount, 0) END)`;
 }
 
 /**

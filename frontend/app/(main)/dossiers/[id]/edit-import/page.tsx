@@ -89,6 +89,9 @@ export default function EditImportDossierPage() {
   const {
     revenueRows,
     costRows,
+    configuredCostVatCount,
+    useConfiguredCostVat,
+    setUseConfiguredCostVat,
     issuesList,
     errorCount,
     warningCount,
@@ -226,6 +229,9 @@ export default function EditImportDossierPage() {
 
         <EstimateCostEditorTable
           costRows={costRows}
+          configuredCostVatCount={configuredCostVatCount}
+          useConfiguredCostVat={useConfiguredCostVat}
+          onUseConfiguredCostVatChange={setUseConfiguredCostVat}
           costVatSections={costVatSections}
           costNoVatItems={costNoVatItems}
           totalCostVat={totalCostVat}

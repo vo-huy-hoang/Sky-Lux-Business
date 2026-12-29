@@ -323,7 +323,7 @@ describe("Phase 36, 37 & 38: Dossier Cost, Revenue, Workflow & Rapid Actions Int
   });
 
   describe("calculateCostSummaryRows", () => {
-    it("khớp cách tính Excel: nhóm VAT chia 1.08, nhóm 0% giữ nguyên", () => {
+    it("nhóm chi phí VAT chia 1.10, nhóm 0% giữ nguyên", () => {
       const mockCostLines: EstimateCostLine[] = [
         // Dịch vụ 10% (vatRate > 0)
         {
@@ -355,8 +355,8 @@ describe("Phase 36, 37 & 38: Dossier Cost, Revenue, Workflow & Rapid Actions Int
 
       const rowVat = rows.find((row) => row.key === "service-vat")!;
       expect(rowVat.revenue).toBe(20000000 / 1.08);
-      expect(rowVat.cost).toBe(10000000);
-      expect(rowVat.grossProfit).toBe(20000000 / 1.08 - 10000000);
+      expect(rowVat.cost).toBe(10800000 / 1.10);
+      expect(rowVat.grossProfit).toBe(20000000 / 1.08 - 10800000 / 1.10);
 
       const rowNoVat = rows.find((row) => row.key === "service-no-vat")!;
       expect(rowNoVat.revenue).toBe(0);
@@ -365,8 +365,8 @@ describe("Phase 36, 37 & 38: Dossier Cost, Revenue, Workflow & Rapid Actions Int
 
       const rowTotal = rows.find((r) => r.key === "total")!;
       expect(rowTotal.revenue).toBe(20000000 / 1.08);
-      expect(rowTotal.cost).toBe(11000000);
-      expect(rowTotal.grossProfit).toBe(20000000 / 1.08 - 11000000);
+      expect(rowTotal.cost).toBe(10800000 / 1.10 + 1000000);
+      expect(rowTotal.grossProfit).toBe(20000000 / 1.08 - (10800000 / 1.10 + 1000000));
     });
 
     it('xử lý chính xác định dạng vatRate chuỗi "10%", "8%", số thập phân 0.1 và null', () => {
@@ -418,10 +418,10 @@ describe("Phase 36, 37 & 38: Dossier Cost, Revenue, Workflow & Rapid Actions Int
       const rowNoVat = rows.find((r) => r.key === "service-no-vat")!;
       const rowTotal = rows.find((r) => r.key === "total")!;
 
-      expect(rowVat.cost).toBeCloseTo(15000000, 6);
+      expect(rowVat.cost).toBeCloseTo(16200000 / 1.10, 6);
       expect(rowNoVat.cost).toBe(1500000);
-      expect(rowTotal.cost).toBeCloseTo(16500000, 6);
-      expect(rowTotal.grossProfit).toBeCloseTo(3500000, 6);
+      expect(rowTotal.cost).toBeCloseTo(16200000 / 1.10 + 1500000, 6);
+      expect(rowTotal.grossProfit).toBeCloseTo(21600000 / 1.08 - (16200000 / 1.10 + 1500000), 6);
     });
 
     it("bao gồm mọi dòng chi phí, kể cả nhóm OTHER, theo số tiền chưa VAT", () => {
@@ -466,10 +466,10 @@ describe("Phase 36, 37 & 38: Dossier Cost, Revenue, Workflow & Rapid Actions Int
       const rowNoVat = rows.find((r) => r.key === "service-no-vat")!;
       const rowTotal = rows.find((r) => r.key === "total")!;
 
-      expect(rowVat.cost).toBe(196310006 / 1.08);
+      expect(rowVat.cost).toBe(196310006 / 1.10);
       expect(rowNoVat.cost).toBe(4850000);
-      expect(rowTotal.cost).toBe(196310006 / 1.08 + 4850000);
-      expect(rowTotal.grossProfit).toBe(-51618524.07407406);
+      expect(rowTotal.cost).toBe(196310006 / 1.10 + 4850000);
+      expect(rowTotal.grossProfit).toBe(145800000 / 1.08 - (196310006 / 1.10 + 4850000));
     });
   });
 

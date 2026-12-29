@@ -1,3 +1,4 @@
+import type { FinancialTaxRates } from '@/lib/financial-tax-settings';
 import { http, RequestOptions } from '@/lib/http-transport';
 import {
   OrganizationItem,
@@ -42,6 +43,12 @@ export const organizationsService = {
     const body = new FormData();
     body.append('file', file);
     return http.post<OrganizationItem>('/organization/logo', body);
+  },
+
+  getFinancialTaxSettings: (options?: RequestOptions): Promise<FinancialTaxRates> => {
+    return http.get<FinancialTaxRates>('/organization/financial-tax-settings', {
+      signal: options?.signal,
+    });
   },
 
   /**

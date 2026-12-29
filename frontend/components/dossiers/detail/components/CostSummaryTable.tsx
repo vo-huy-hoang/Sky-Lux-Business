@@ -47,7 +47,7 @@ export function CostSummaryTable({
       <div className="w-full overflow-x-auto">
         <table className="w-full table-fixed text-xs border-collapse">
           <caption className="pb-2 text-left text-[11px] text-slate-500">
-            Công thức khớp file Excel: nhóm có VAT chia 1,08; nhóm chưa VAT giữ
+            Chi phí nhóm có VAT chia 1,10; nhóm chưa VAT giữ
             nguyên.
           </caption>
           <thead>
