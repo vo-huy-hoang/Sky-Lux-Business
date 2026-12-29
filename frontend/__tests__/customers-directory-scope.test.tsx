@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom';
 import React from 'react';
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 jest.mock('@rc-component/util/lib/getScrollBarSize', () => ({
@@ -25,12 +25,19 @@ jest.mock('@/services/customers.service', () => ({
   },
 }));
 
+jest.mock('@/services/suppliers.service', () => ({
+  suppliersService: {
+    getSuppliers: jest.fn().mockResolvedValue({ data: [], meta: { total: 0 } }),
+  },
+}));
+
 jest.mock('@/app/(main)/suppliers/components/SupplierManagementContent', () => ({
   SupplierManagementContent: () => <div data-testid="suppliers-tab" />,
 }));
 
 import CustomersPage from '@/app/(main)/customers/page';
 import { useAuthStore } from '@/lib/stores/auth-store';
+import { queryKeys } from '@/lib/query-keys';
 import type { UserProfile } from '@/types/auth';
 
 const salesUser: UserProfile = {
@@ -187,6 +194,20 @@ describe('Ticket 01: Customers Directory Scoped UI Hints & Controls', () => {
     });
 
     expect(screen.queryByText('Tổng khách hàng')).not.toBeInTheDocument();
+    expect(mockGetCustomers).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not refetch customers while the supplier directory is open', async () => {
+    act(() => useAuthStore.getState().setUser(ceoUser));
+    mockGetCustomers.mockResolvedValue({
+      data: [], meta: { page: 1, pageSize: 10, total: 0, totalPages: 0 },
+    });
+    const qc = makeClient();
+    render(<QueryClientProvider client={qc}><CustomersPage /></QueryClientProvider>);
+    await waitFor(() => expect(mockGetCustomers).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByText('Nhà cung cấp'));
+    await screen.findByTestId('suppliers-tab');
+    await act(async () => { await qc.invalidateQueries({ queryKey: queryKeys.customers.all }); });
     expect(mockGetCustomers).toHaveBeenCalledTimes(1);
   });
 });

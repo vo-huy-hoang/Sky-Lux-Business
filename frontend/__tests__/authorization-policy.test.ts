@@ -615,7 +615,7 @@ describe('AuthorizationPolicy Module', () => {
 
       expect(getRouteMetaPolicy('/tasks', salesWithTasks).title).toBe('Công việc của tôi');
       expect(getRouteMetaPolicy('/kpi', salesWithTasks).title).toBe('KPI cá nhân');
-      expect(getRouteMetaPolicy('/tasks', opWithTasks).title).toBe('Công việc điều hành');
+      expect(getRouteMetaPolicy('/tasks', opWithTasks).title).toBe('Lịch trình điều hành');
       expect(getRouteMetaPolicy('/tasks', ceoCtx).title).toBe('Lịch trình điều hành');
       expect(getRouteMetaPolicy('/kpi', { roles: ['OPERATOR'], isOperator: true }).title).toBe(
         'KPI Sales',

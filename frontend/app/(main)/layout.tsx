@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
 import { Layout, Button, Result, Spin } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
@@ -15,9 +16,9 @@ import {
 } from '@/lib/session-manager';
 import {
   useNotificationsRealtime,
-  useNotificationsQuery,
   useUnreadNotificationsCountQuery,
 } from '@/hooks/useNotificationsRealtime';
+import { useUIStore } from '@/lib/stores/ui-store';
 import {
   getRouteMeta,
   isPathAccessible,
@@ -31,9 +32,7 @@ import {
 } from '@/lib/authorization-policy';
 import { MainSidebar } from '@/components/layout/MainSidebar';
 import { MainHeader } from '@/components/layout/MainHeader';
-import { NotificationDrawer } from '@/components/layout/NotificationDrawer';
 import { RealtimeConnectionIndicator } from '@/components/common/RealtimeConnectionIndicator';
-import { SuperAdminWorkspace } from '@/components/super-admin/SuperAdminWorkspace';
 import { ForceChangePasswordGate } from '@/components/auth/ForceChangePasswordGate';
 import { FinancialReportingHubNav } from '@/components/reports/FinancialReportingHubNav';
 import {
@@ -42,6 +41,29 @@ import {
 } from '@/components/reports/FinancialReportingShell';
 
 const { Content } = Layout;
+// Keep the server and hydration snapshot role-neutral until the client is ready.
+const subscribeToMount = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
+
+const SuperAdminWorkspace = dynamic(
+  () => import('@/components/super-admin/SuperAdminWorkspace').then((module) => module.SuperAdminWorkspace),
+  { ssr: false, loading: () => <div className="flex min-h-screen items-center justify-center"><Spin /></div> },
+);
+
+const NotificationDrawer = dynamic(
+  () => import('@/components/layout/NotificationDrawer').then((module) => module.NotificationDrawer),
+  { ssr: false },
+);
+
+function DeferredNotificationDrawer() {
+  const open = useUIStore((state) => state.notificationsDrawerOpen);
+  const [hasOpened, setHasOpened] = useState(false);
+
+  // Keep the drawer mounted after its first opening for its close animation.
+  if (open && !hasOpened) setHasOpened(true);
+  return open || hasOpened ? <NotificationDrawer /> : null;
+}
 
 export default function MainLayout({
   children,
@@ -53,7 +75,7 @@ export default function MainLayout({
   const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
   const hasHydrated = useAuthStore((state) => state.hasHydrated);
-  const [hasMounted, setHasMounted] = useState(false);
+  const hasMounted = React.useSyncExternalStore(subscribeToMount, getClientSnapshot, getServerSnapshot);
   const [authRestoreTimedOut, setAuthRestoreTimedOut] = useState(false);
   const [authRestoreError, setAuthRestoreError] = useState(false);
   const [authRestoreRetryKey, setAuthRestoreRetryKey] = useState(0);
@@ -62,13 +84,6 @@ export default function MainLayout({
   useEffect(() => {
     registerQueryClient(queryClient);
   }, [queryClient]);
-
-  // Zustand restores the role from localStorage, which is unavailable during
-  // server rendering. Keep the server and first client render role-neutral,
-  // then choose a shell only after the browser has mounted and auth is ready.
-  useEffect(() => {
-    setHasMounted(true);
-  }, []);
 
   const authReady = hasMounted && hasHydrated && Boolean(user);
   const mustChangePassword = Boolean(user?.mustChangePassword);
@@ -181,11 +196,7 @@ export default function MainLayout({
   // Kích hoạt lắng nghe luồng SSE thông báo thời gian thực
   useNotificationsRealtime({ enabled: authReady && !mustChangePassword });
 
-  // Truy vấn danh sách thông báo và số lượng chưa đọc từ API
-  useNotificationsQuery(
-    { limit: 50 },
-    { enabled: authReady && !mustChangePassword },
-  );
+  // The unread badge stays live. Fetch the list only when the drawer opens.
   useUnreadNotificationsCountQuery({
     enabled: authReady && !mustChangePassword,
   });
@@ -309,7 +320,7 @@ export default function MainLayout({
         <SuperAdminWorkspace routeMeta={routeMeta} userCtx={userCtx}>
           {pageContent}
         </SuperAdminWorkspace>
-        <NotificationDrawer />
+        <DeferredNotificationDrawer />
         <RealtimeConnectionIndicator />
       </>
     );
@@ -339,7 +350,7 @@ export default function MainLayout({
           </div>
         </Content>
       </Layout>
-      <NotificationDrawer />
+      <DeferredNotificationDrawer />
       <RealtimeConnectionIndicator />
     </Layout>
   );

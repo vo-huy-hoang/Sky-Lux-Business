@@ -1,10 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
-import { render, screen, act } from '@testing-library/react';
+import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ClientCookieConsent } from '@/components/client/ClientCookieConsent';
 import TasksPage from '@/app/main/tasks/page';
+import { dossiersService } from '@/services/dossiers.service';
+
+let mockIsOperator = false;
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn() }),
@@ -52,14 +55,15 @@ jest.mock('@/lib/stores/auth-store', () => ({
   useAuthStore: (selector: (s: any) => any) =>
     selector({
       user: { id: 'ceo-1', fullName: 'CEO' },
-      isOperator: () => false,
-      isExecutiveAdmin: () => true,
+      isOperator: () => mockIsOperator,
+      isExecutiveAdmin: () => !mockIsOperator,
     }),
 }));
 
 describe('ClientCookieConsent responsive centering & TasksPage summary removal', () => {
   afterEach(() => {
     jest.useRealTimers();
+    mockIsOperator = false;
     localStorage.clear();
   });
 
@@ -112,5 +116,38 @@ describe('ClientCookieConsent responsive centering & TasksPage summary removal',
     expect(screen.queryByText('Quá hạn')).not.toBeInTheDocument();
     expect(screen.queryByText('Chờ xử lý')).not.toBeInTheDocument();
     expect(screen.queryByText('Hoàn thành tuần này')).not.toBeInTheDocument();
+  });
+
+  it('lets operators open the schedule and switch to the task board', () => {
+    mockIsOperator = true;
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><TasksPage /></QueryClientProvider>);
+
+    expect(screen.getByRole('button', { name: 'Lịch điều hành' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Month' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Bảng Kanban' }));
+    expect(screen.queryByRole('button', { name: 'Month' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Lịch điều hành' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Lịch điều hành' }));
+    expect(screen.getByRole('button', { name: 'Month' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Bảng Kanban' })).toBeInTheDocument();
+  });
+
+  it('loads dossier choices only when the create task form is opened', async () => {
+    mockIsOperator = true;
+    const getDossiers = jest.mocked(dossiersService.getDossiers);
+    getDossiers.mockClear();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><TasksPage /></QueryClientProvider>);
+
+    const choicesParams = { page: 1, limit: 100 };
+    expect(getDossiers.mock.calls.some(([params]) =>
+      JSON.stringify(params) === JSON.stringify(choicesParams),
+    )).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Bảng Kanban' }));
+    fireEvent.click(screen.getAllByText('Thêm công việc')[0]);
+    await waitFor(() => expect(getDossiers).toHaveBeenCalledWith(
+      choicesParams, expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    ));
   });
 });

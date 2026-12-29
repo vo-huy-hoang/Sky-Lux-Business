@@ -32,6 +32,7 @@ export interface TaskCreateModalProps {
   open: boolean;
   createStatus: TaskStatus;
   onClose: () => void;
+  isLoadingDossiers?: boolean;
   dossiers: Array<{
     id: string;
     code?: string;
@@ -45,6 +46,7 @@ export default function TaskCreateModal({
   createStatus,
   onClose,
   dossiers,
+  isLoadingDossiers = false,
 }: TaskCreateModalProps) {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
@@ -171,6 +173,7 @@ export default function TaskCreateModal({
             showSearch
             optionFilterProp="label"
             placeholder="Chọn hồ sơ"
+            loading={isLoadingDossiers}
             options={dossiers.map((dossier) => ({
               value: dossier.id,
               label: `${getDisplayCode(dossier) || 'Hồ sơ'} - ${

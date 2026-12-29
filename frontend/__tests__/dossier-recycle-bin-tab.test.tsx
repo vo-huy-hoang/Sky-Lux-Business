@@ -385,7 +385,19 @@ describe('Ticket 05: Server-backed Dossiers KPIs & Archived Counts', () => {
 
     await waitFor(() => {
       expect(dossiersService.getArchivedDossiers).toHaveBeenCalledTimes(1);
+      expect(dossiersService.getArchivedDossiers).toHaveBeenCalledWith(
+        expect.objectContaining({ page: 1, limit: 1 }),
+        expect.anything(),
+      );
       expect(screen.getByText('7')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText('Thùng rác / Đã lưu trữ'));
+    await waitFor(() => {
+      expect(dossiersService.getArchivedDossiers).toHaveBeenCalledWith(
+        expect.objectContaining({ page: 1, limit: 10 }),
+        expect.anything(),
+      );
     });
   });
 });

@@ -5,8 +5,6 @@ import { App, Button, Checkbox, DatePicker, Modal, Space } from 'antd';
 import { DownloadOutlined, FilePdfOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { dossiersService } from '@/services/dossiers.service';
-import { loadDossierPdfLogo } from '@/lib/dossier-pdf';
-import { buildSalesReportPdf } from '@/lib/sales-report-pdf';
 import { downloadNamedReport, salesReportFilename, showPdfPreview } from '@/lib/report-download';
 
 export function SalesReportButton() {
@@ -37,10 +35,11 @@ export function SalesReportButton() {
         message.info('Không có hồ sơ import đã duyệt và khóa trong kỳ đã chọn');
         return;
       }
-      const [{ default: pdfMake }, { default: vfs }, logo] = await Promise.all([
+      const [{ default: pdfMake }, { default: vfs }, logo, { buildSalesReportPdf }] = await Promise.all([
         import('pdfmake/build/pdfmake'),
         import('pdfmake/build/vfs_fonts'),
-        loadDossierPdfLogo(report.logoUrl),
+        import('@/lib/dossier-pdf').then(({ loadDossierPdfLogo }) => loadDossierPdfLogo(report.logoUrl)),
+        import('@/lib/sales-report-pdf'),
       ]);
       pdfMake.addVirtualFileSystem(vfs);
       const blob = await pdfMake.createPdf(buildSalesReportPdf(report, logo, reportMonth)).getBlob();

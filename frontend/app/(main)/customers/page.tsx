@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   App,
   Avatar,
@@ -43,7 +44,6 @@ import { queryKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { useRouter } from 'next/navigation';
 import { useDebounce } from '@/hooks/use-debounce';
-import { SupplierManagementContent } from '../suppliers/components/SupplierManagementContent';
 import { PartnerDirectorySwitcher } from '@/components/common/PartnerDirectorySwitcher';
 import { TrashEntityArchiveSwitcher } from '@/components/trash/TrashEntityArchiveSwitcher';
 import {
@@ -52,6 +52,11 @@ import {
 } from './directory-state';
 
 const { Text } = Typography;
+
+const SupplierManagementContent = dynamic(
+  () => import('../suppliers/components/SupplierManagementContent').then((module) => module.SupplierManagementContent),
+  { ssr: false, loading: () => <Skeleton active paragraph={{ rows: 6 }} /> },
+);
 
 function initials(name?: string) {
   if (!name) return 'KH';
@@ -71,7 +76,6 @@ export default function CustomersPage() {
   const router = useRouter();
   const isCeoAdmin = useAuthStore((state) => state.isExecutiveAdmin());
   const isOperator = useAuthStore((state) => state.isOperator());
-  const isSales = useAuthStore((state) => state.isSales());
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const canViewAllCustomers =
     isCeoAdmin ||
@@ -100,6 +104,7 @@ export default function CustomersPage() {
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: queryKeys.customers.list(listParams),
     queryFn: ({ signal }) => customersService.getCustomers(listParams, { signal }),
+    enabled: activeDirectoryTab === 'customers' && customerListMode === 'active',
   });
 
   const serverSummary = data?.meta?.summary;
