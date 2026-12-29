@@ -158,13 +158,19 @@ export class DossiersService {
       .skip((page - 1) * limit)
       .take(limit);
 
-    const [items, total] = await queryBuilder.getManyAndCount();
-    const totalPages = Math.ceil(total / limit);
-
-    const [, summary] = await Promise.all([
-      this.hydrateListMetadata(organizationId, items),
+    // The summary is independent of the page query. Start both immediately,
+    // and enrich the page as soon as it is available.
+    const pagePromise = queryBuilder
+      .getManyAndCount()
+      .then(async ([items, total]) => {
+        await this.hydrateListMetadata(organizationId, items);
+        return [items, total] as const;
+      });
+    const [[items, total], summary] = await Promise.all([
+      pagePromise,
       this.getScopedSummary(user, queryDto),
     ]);
+    const totalPages = Math.ceil(total / limit);
 
     return {
       data: items,
@@ -528,9 +534,27 @@ export class DossiersService {
     return dossier;
   }
 
-  private async findReportDirector(organizationId: string) {
+  private async findReportDirector(
+    organizationId: string,
+    requester?: CurrentUserPayload,
+  ) {
+    // When a CEO exports a dossier, use that CEO's current profile.
+    if (
+      requester?.organizationId === organizationId &&
+      requester.roles.includes('CEO_ADMIN')
+    ) {
+      const requesterDirector = await this.userRepository.findOne({
+        where: { id: requester.id, organizationId, status: UserStatus.ACTIVE },
+        select: { id: true, fullName: true },
+      });
+      if (requesterDirector) return requesterDirector;
+    }
     const options = {
-      where: { organizationId, status: UserStatus.ACTIVE, roles: { code: 'CEO_ADMIN', organizationId } },
+      where: {
+        organizationId,
+        status: UserStatus.ACTIVE,
+        roles: { code: 'CEO_ADMIN', organizationId },
+      },
       select: { id: true, fullName: true, createdAt: true } as const,
       order: { createdAt: 'ASC', id: 'ASC' } as const,
     };
@@ -563,7 +587,7 @@ export class DossiersService {
         where: { id: organizationId },
         select: { id: true, logoUrl: true },
       }),
-      this.findReportDirector(organizationId),
+      this.findReportDirector(organizationId, user),
       (estimate.createdBy || dossier.createdBy)
         ? this.userRepository.findOne({
             where: { id: estimate.createdBy || dossier.createdBy, organizationId },

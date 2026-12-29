@@ -406,22 +406,18 @@ export const ROUTE_POLICY_DEFINITIONS: RoutePolicyDefinition[] = [
     key: '/tasks',
     path: '/tasks',
     label: (ctx) =>
-      isExecutiveAdmin(ctx)
+      (isExecutiveAdmin(ctx) || isOperator(ctx))
         ? 'Lịch trình điều hành'
-        : isOperator(ctx)
-        ? 'Công việc điều hành'
         : 'Công việc của tôi',
     title: (ctx) =>
-      isExecutiveAdmin(ctx)
+      (isExecutiveAdmin(ctx) || isOperator(ctx))
         ? 'Lịch trình điều hành'
-        : isOperator(ctx)
-        ? 'Công việc điều hành'
         : 'Công việc của tôi',
     subtitle: (ctx) =>
       isExecutiveAdmin(ctx)
         ? 'Theo dõi lịch trình các đoàn tour và dịch vụ toàn công ty'
         : isOperator(ctx)
-        ? 'Theo dõi và quản lý công việc xử lý hồ sơ'
+        ? 'Theo dõi lịch trình các đoàn tour và công việc điều hành'
         : 'Quản lý danh sách đầu việc cần thực hiện',
     requiredPermissions: ['task.manage'],
     order: 30,

@@ -101,8 +101,9 @@ export function useDossiersListController() {
     refetch: refetchArchived,
   } = useArchivedDossiersList(
     {
-      page: archivedPage,
-      limit: archivedPageSize,
+      // The inactive tab only needs the total for its badge.
+      page: activeTab === 'archived' ? archivedPage : 1,
+      limit: activeTab === 'archived' ? archivedPageSize : 1,
       search: debouncedSearch || undefined,
       departureDateFrom: departureDates?.[0],
       departureDateTo: departureDates?.[1],

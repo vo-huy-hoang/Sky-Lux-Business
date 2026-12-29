@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Alert, Button } from 'antd';
+import dynamic from 'next/dynamic';
+import { Alert, Button, Spin } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { dossiersService } from '@/services/dossiers.service';
 import { getDisplayCode } from '@/lib/display-code';
@@ -19,20 +20,33 @@ import {
 import TaskFilterBar from './components/TaskFilterBar';
 import TaskBoard from './components/TaskBoard';
 import TaskSidePanel from './components/TaskSidePanel';
-import TaskDetailDrawer from './components/TaskDetailDrawer';
-import TaskCreateModal from './components/TaskCreateModal';
 import CeoCalendarView from './components/CeoCalendarView';
 import {
   CalendarOutlined,
   AppstoreOutlined,
 } from '@ant-design/icons';
 
+const TaskOverlayLoading = () => (
+  <div role="status" className="fixed inset-0 z-50 flex items-center justify-center bg-black/10">
+    <Spin description="Đang mở công việc..." />
+  </div>
+);
+const TaskDetailDrawer = dynamic(() => import('./components/TaskDetailDrawer'), {
+  ssr: false,
+  loading: TaskOverlayLoading,
+});
+const TaskCreateModal = dynamic(() => import('./components/TaskCreateModal'), {
+  ssr: false,
+  loading: TaskOverlayLoading,
+});
+
 export default function TasksPage() {
   const currentUserId = useAuthStore((state) => state.user?.id);
   const isOperator = useAuthStore((state) => state.isOperator());
   const isCeoAdmin = useAuthStore((state) => state.isExecutiveAdmin());
   const isPersonalTasks = !isOperator && !isCeoAdmin;
-  const [ceoView, setCeoView] = useState<'CALENDAR' | 'BOARD'>('CALENDAR');
+  const canViewSchedule = isCeoAdmin || isOperator;
+  const [scheduleView, setScheduleView] = useState<'CALENDAR' | 'BOARD'>('CALENDAR');
 
   const [timeRange, setTimeRange] = useState<TimeRange>('ALL');
   const [search, setSearch] = useState('');
@@ -40,6 +54,7 @@ export default function TasksPage() {
   const [priority, setPriority] = useState<TaskPriority | undefined>();
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [hasOpenedCreate, setHasOpenedCreate] = useState(false);
   const [createStatus, setCreateStatus] = useState<TaskStatus>('TODO');
 
   const taskQuery = useMemo(
@@ -62,10 +77,11 @@ export default function TasksPage() {
   } = useTasksList(taskQuery);
 
   // Fetch dossiers for association in create modal
-  const { data: dossiersData } = useQuery({
+  const { data: dossiersData, isLoading: isLoadingDossiers } = useQuery({
     queryKey: queryKeys.dossiers.list({ page: 1, limit: 100 }),
     queryFn: ({ signal }) =>
       dossiersService.getDossiers({ page: 1, limit: 100 }, { signal }),
+    enabled: createOpen,
   });
 
   // Filter tasks based on debounced search, priority and time range
@@ -110,6 +126,7 @@ export default function TasksPage() {
 
   const openCreate = (status: TaskStatus) => {
     setCreateStatus(status);
+    setHasOpenedCreate(true);
     setCreateOpen(true);
   };
 
@@ -131,36 +148,36 @@ export default function TasksPage() {
         isOperator ? 'op-page' : ''
       }`}
     >
-      {isCeoAdmin && (
+      {canViewSchedule && (
         <div className="flex justify-end">
           <div className="inline-flex rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-1 shadow-2xs">
             <button
               type="button"
-              onClick={() => setCeoView('CALENDAR')}
+              onClick={() => setScheduleView('CALENDAR')}
               className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                ceoView === 'CALENDAR'
+                scheduleView === 'CALENDAR'
                   ? 'bg-[var(--color-primary-700)] text-white shadow-xs'
                   : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
               }`}
             >
-              <CalendarOutlined /> Lịch điều hành
+              <CalendarOutlined aria-hidden /> Lịch điều hành
             </button>
             <button
               type="button"
-              onClick={() => setCeoView('BOARD')}
+              onClick={() => setScheduleView('BOARD')}
               className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                ceoView === 'BOARD'
+                scheduleView === 'BOARD'
                   ? 'bg-[var(--color-primary-700)] text-white shadow-xs'
                   : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
               }`}
             >
-              <AppstoreOutlined /> Bảng Kanban
+              <AppstoreOutlined aria-hidden /> Bảng Kanban
             </button>
           </div>
         </div>
       )}
 
-      {isCeoAdmin && ceoView === 'CALENDAR' ? (
+      {canViewSchedule && scheduleView === 'CALENDAR' ? (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0">
             <CeoCalendarView />
@@ -206,17 +223,18 @@ export default function TasksPage() {
         </div>
       )}
 
-      <TaskDetailDrawer
-        taskId={selectedTaskId}
-        onClose={() => setSelectedTaskId(null)}
-      />
-
-      <TaskCreateModal
-        open={createOpen}
-        createStatus={createStatus}
-        onClose={() => setCreateOpen(false)}
-        dossiers={dossiersData?.data || []}
-      />
+      {selectedTaskId && (
+        <TaskDetailDrawer taskId={selectedTaskId} onClose={() => setSelectedTaskId(null)} />
+      )}
+      {hasOpenedCreate && (
+        <TaskCreateModal
+          open={createOpen}
+          createStatus={createStatus}
+          onClose={() => setCreateOpen(false)}
+          dossiers={dossiersData?.data || []}
+          isLoadingDossiers={isLoadingDossiers}
+        />
+      )}
     </div>
   );
 }
