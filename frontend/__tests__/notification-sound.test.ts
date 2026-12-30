@@ -193,23 +193,28 @@ describe('notification-sound deep module (Ticket 01)', () => {
     expect(oscillators).toHaveLength(0);
   });
 
-  it('skips stale notifications older than 60 seconds', async () => {
+  it('still plays chime when client clock is skewed far ahead of or behind server createdAt', async () => {
     const { ctx, oscillators } = createFakeAudioContext('running');
-    const nowMs = Date.parse('2026-12-26T02:02:00.000Z');
+    const skewedClientNowMs = Date.parse('2026-12-30T08:00:00.000Z');
     const engine = createNotificationSoundEngine({
       audioContextFactory: () => ctx,
       storage: createMemoryStorage(),
-      now: () => nowMs,
+      now: () => skewedClientNowMs,
       isDocumentVisible: () => true,
     });
 
-    const played = await engine.playForNotification(
-      { id: 'notif-stale', createdAt: '2026-12-26T02:00:59.000Z' },
+    const playedBehind = await engine.playForNotification(
+      { id: 'notif-skew-ahead', createdAt: '2026-04-20T08:00:00.000Z' },
+      { enabled: true },
+    );
+    const playedFuture = await engine.playForNotification(
+      { id: 'notif-skew-behind', createdAt: '2027-01-15T08:00:00.000Z' },
       { enabled: true },
     );
 
-    expect(played).toBe(false);
-    expect(oscillators).toHaveLength(0);
+    expect(playedBehind).toBe(true);
+    expect(playedFuture).toBe(true);
+    expect(oscillators).toHaveLength(4);
   });
 
   it('deduplicates repeated notification IDs in the same tab', async () => {

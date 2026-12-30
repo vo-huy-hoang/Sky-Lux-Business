@@ -1,4 +1,4 @@
-import { bindUIStoreCrossTabSync, useUIStore } from '../lib/stores/ui-store';
+import { useUIStore } from '../lib/stores/ui-store';
 
 describe('useUIStore (Zustand Global UI Store)', () => {
   beforeEach(() => {
@@ -9,7 +9,6 @@ describe('useUIStore (Zustand Global UI Store)', () => {
       notificationsDrawerOpen: false,
       themeMode: 'light',
       activeModalId: null,
-      notificationSoundEnabled: true,
     });
   });
 
@@ -19,7 +18,6 @@ describe('useUIStore (Zustand Global UI Store)', () => {
     expect(state.notificationsDrawerOpen).toBe(false);
     expect(state.themeMode).toBe('light');
     expect(state.activeModalId).toBeNull();
-    expect(state.notificationSoundEnabled).toBe(true);
   });
 
   it('should toggle sidebar collapsed state', () => {
@@ -80,40 +78,15 @@ describe('useUIStore (Zustand Global UI Store)', () => {
     expect(useUIStore.getState().reconnectAttempt).toBe(0);
   });
 
-  it('should toggle, set, persist, and cross-tab sync notificationSoundEnabled', async () => {
-    expect(useUIStore.getState().notificationSoundEnabled).toBe(true);
-
-    useUIStore.getState().toggleNotificationSound();
-    expect(useUIStore.getState().notificationSoundEnabled).toBe(false);
+  it('does not persist obsolete notificationSoundEnabled key in skylux-ui-storage', () => {
+    useUIStore.getState().setSidebarCollapsed(true);
 
     const persisted = JSON.parse(localStorage.getItem('skylux-ui-storage') || '{}');
-    expect(persisted.state?.notificationSoundEnabled).toBe(false);
-
-    useUIStore.getState().setNotificationSoundEnabled(true);
-    expect(useUIStore.getState().notificationSoundEnabled).toBe(true);
-
-    // Simulate another tab muting sound via localStorage storage event
-    const target = new EventTarget();
-    const cleanup = bindUIStoreCrossTabSync(target);
-    const updatedPayload = JSON.stringify({
-      state: {
-        sidebarCollapsed: false,
-        themeMode: 'light',
-        notificationSoundEnabled: false,
-      },
-      version: 0,
+    expect(persisted.state).toEqual({
+      sidebarCollapsed: true,
+      themeMode: 'light',
     });
-    localStorage.setItem('skylux-ui-storage', updatedPayload);
-
-    const storageEvent = new Event('storage') as StorageEvent;
-    Object.defineProperty(storageEvent, 'key', { value: 'skylux-ui-storage' });
-    Object.defineProperty(storageEvent, 'newValue', { value: updatedPayload });
-    target.dispatchEvent(storageEvent);
-
-    await Promise.resolve();
-    expect(useUIStore.getState().notificationSoundEnabled).toBe(false);
-
-    cleanup();
+    expect(persisted.state?.notificationSoundEnabled).toBeUndefined();
   });
 });
 

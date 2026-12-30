@@ -54,10 +54,24 @@ describe('OrganizationsService & Hooks (HttpTransport Seam Integration)', () => 
         id: 'org-1',
       }))
       .on('GET', '/organization/settings', () => settings)
+      .on('GET', '/organization/branding', () => ({
+        name: mockOrg.name,
+        logoUrl: null,
+      }))
       .on('PUT', '/organization/settings/import.encoding', ({ data }) => ({
         key: 'import.encoding',
         ...(data as Record<string, unknown>),
       }));
+
+    expect(
+      await organizationsService.getBranding({ signal: controller.signal }),
+    ).toEqual({
+      name: mockOrg.name,
+      logoUrl: null,
+    });
+    expect(transport.get).toHaveBeenCalledWith('/organization/branding', {
+      signal: controller.signal,
+    });
 
     expect(
       await organizationsService.listOrganizations({ signal: controller.signal }),

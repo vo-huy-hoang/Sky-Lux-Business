@@ -123,4 +123,30 @@ describe('Ticket 03: Dossier Detail Customer Contact Card', () => {
     expect(card).toHaveTextContent('SĐT: Chưa có');
     expect(card).toHaveTextContent('Email: Chưa có');
   });
+
+  it('displays only assigned Sales info inside Sale phụ trách card without status tag or estimate version', () => {
+    renderSummaryCards({
+      ...baseFields,
+      id: 'dos-4',
+      code: 'DOS-SALE-01',
+      name: 'SATGURU',
+      customerId: 'cust-4',
+      customerName: 'Anh Min',
+      status: 'IN_REVIEW',
+      salesUser: {
+        id: 'sale-1',
+        fullName: 'Nguyễn Văn Minh',
+        email: 'ceo@skylux.vn',
+        employeeCode: 'NV001',
+      },
+    } as DossierItem);
+
+    const salesCard = screen.getByTestId('dossier-sales-summary-card');
+    expect(salesCard).toHaveTextContent('Sale phụ trách');
+    expect(salesCard).toHaveTextContent('Nguyễn Văn Minh');
+    expect(salesCard).toHaveTextContent('Mã NV: NV001');
+    expect(salesCard).toHaveTextContent('ceo@skylux.vn');
+    expect(salesCard).not.toHaveTextContent('Đã duyệt');
+    expect(salesCard).not.toHaveTextContent('Chưa có DT');
+  });
 });

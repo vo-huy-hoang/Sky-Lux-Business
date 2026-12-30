@@ -5,10 +5,8 @@ import Link from 'next/link';
 import {
   Button,
   Card,
-  Col,
   Empty,
   Input,
-  Row,
   Select,
   Skeleton,
   Space,
@@ -19,11 +17,8 @@ import {
 import {
   ArrowRightOutlined,
   CheckCircleOutlined,
-  ClockCircleOutlined,
   EyeOutlined,
-  FileDoneOutlined,
   SearchOutlined,
-  WarningOutlined,
 } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { estimatesService } from '@/services/estimates.service';
@@ -112,20 +107,19 @@ export default function ApprovalsPage() {
 
   const columns = [
     {
-      title: 'Mã hồ sơ', width: 135,
+      title: 'Mã hồ sơ', width: 140,
       render: (_: unknown, item: EstimateItem) => (
         <Link href={`/dossiers/${item.dossierId}`} className="font-semibold text-[var(--color-primary-700)]">
           {getDisplayCode(item.dossier) || item.dossierId.slice(0, 8)}
         </Link>
       ),
     },
-    { title: 'Hồ sơ / Chương trình', render: (_: unknown, item: EstimateItem) => (
+    { title: 'Hồ sơ / Chương trình', width: 240, render: (_: unknown, item: EstimateItem) => (
       <div><div className="font-semibold">{item.dossier?.name || 'Hồ sơ chưa có tên'}</div><div className="mt-0.5 text-xs text-[var(--color-text-muted)]">{item.dossier?.route || '-'}</div></div>
     ) },
-    { title: 'Phiên bản', dataIndex: 'versionNo', width: 88, align: 'center' as const, render: (value: number) => `V${value}` },
     { title: 'Ngày gửi duyệt', dataIndex: 'submittedAt', width: 158, render: (value?: string, item?: EstimateItem) => dateTime(value || item?.createdAt) },
     { title: 'Doanh thu dự toán', width: 158, align: 'right' as const, render: (_: unknown, item: EstimateItem) => money(getFinancial(item).revenue) },
-    { title: 'Lợi nhuận', width: 150, align: 'right' as const, render: (_: unknown, item: EstimateItem) => {
+    { title: 'Lợi nhuận', width: 148, align: 'right' as const, render: (_: unknown, item: EstimateItem) => {
       const value = getFinancial(item).profit;
       return <Text strong style={{ color: value >= 0 ? themeTokens.semantic.success.main : themeTokens.semantic.danger.main }}>{money(value)}</Text>;
     } },
@@ -134,7 +128,7 @@ export default function ApprovalsPage() {
         {value === EstimateStatus.IN_REVIEW ? 'Đang xem xét' : 'Chờ duyệt'}
       </Tag>
     ) },
-    { title: 'Thao tác', width: 190, fixed: 'right' as const, render: (_: unknown, item: EstimateItem) => (
+    { title: 'Thao tác', width: 224, fixed: 'right' as const, render: (_: unknown, item: EstimateItem) => (
       <Space size="small">
         <Button
           size="small"
@@ -155,8 +149,6 @@ export default function ApprovalsPage() {
   ];
 
   const isLoading = submittedQuery.isLoading || reviewingQuery.isLoading;
-  const submittedCount = submittedQuery.data?.meta?.total || 0;
-  const reviewingCount = reviewingQuery.data?.meta?.total || 0;
 
   return (
     <div className="ceo-approvals-page space-y-4">
@@ -170,16 +162,9 @@ export default function ApprovalsPage() {
         <Button onClick={() => { submittedQuery.refetch(); reviewingQuery.refetch(); }}>Làm mới dữ liệu</Button>
       </div>
 
-      <Row gutter={[12, 12]}>
-        <Col xs={24} sm={12} xl={6}><Card className="ceo-card ceo-metric-card"><div className="flex items-center gap-4"><span className="ceo-metric-icon bg-[var(--color-gold-soft)] text-[var(--color-gold-strong)]"><ClockCircleOutlined /></span><div><Text type="secondary">Chờ duyệt</Text><div className="text-2xl font-bold">{isLoading ? <Skeleton.Input active size="small" /> : submittedCount}</div><Text className="text-xs text-[var(--color-text-muted)]">Hồ sơ cần thẩm định</Text></div></div></Card></Col>
-        <Col xs={24} sm={12} xl={6}><Card className="ceo-card ceo-metric-card"><div className="flex items-center gap-4"><span className="ceo-metric-icon bg-[var(--color-info-soft)] text-[var(--color-info)]"><FileDoneOutlined /></span><div><Text type="secondary">Đang xem xét</Text><div className="text-2xl font-bold">{isLoading ? <Skeleton.Input active size="small" /> : reviewingCount}</div><Text className="text-xs text-[var(--color-text-muted)]">Đã được tiếp nhận</Text></div></div></Card></Col>
-        <Col xs={24} sm={12} xl={6}><Card className="ceo-card ceo-metric-card"><div className="flex items-center gap-4"><span className="ceo-metric-icon bg-[var(--color-primary-soft)] text-[var(--color-primary-600)]"><FileDoneOutlined /></span><div><Text type="secondary">Tổng hàng hiển thị</Text><div className="text-2xl font-bold">{isLoading ? <Skeleton.Input active size="small" /> : estimates.length}</div><Text className="text-xs text-[var(--color-text-muted)]">Theo bộ lọc hiện tại</Text></div></div></Card></Col>
-        <Col xs={24} sm={12} xl={6}><Card className="ceo-card ceo-metric-card"><div className="flex items-center gap-4"><span className="ceo-metric-icon bg-[var(--color-purple-soft)] text-[var(--color-purple)]"><WarningOutlined /></span><div><Text type="secondary">Quá hạn SLA</Text><div className="text-2xl font-bold text-[var(--color-text-soft)]">-</div><Text className="text-xs text-[var(--color-text-muted)]">Chưa thiết lập cảnh báo SLA</Text></div></div></Card></Col>
-      </Row>
-
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
         <Card className="ceo-card" title="Danh sách hồ sơ chờ duyệt">
-          <Table rowKey="id" dataSource={estimates} columns={columns} loading={isLoading} className="ceo-table" scroll={{ x: 1160 }} pagination={{ pageSize: 10, showSizeChanger: true }} locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Tuyệt vời! Hiện không có hồ sơ nào đang chờ duyệt" /> }} />
+          <Table rowKey="id" dataSource={estimates} columns={columns} loading={isLoading} className="ceo-table" scroll={{ x: 1196 }} pagination={{ pageSize: 10, showSizeChanger: true, responsive: true }} locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Tuyệt vời! Hiện không có hồ sơ nào đang chờ duyệt" /> }} />
         </Card>
         <Card className="ceo-card" title="Xử lý ưu tiên">
           {isLoading ? <Skeleton active /> : estimates.length ? (

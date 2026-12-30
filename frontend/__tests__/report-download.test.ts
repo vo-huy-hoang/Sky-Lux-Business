@@ -1,4 +1,9 @@
-import { reportFilename, salesReportFilename, showPdfPreview } from '@/lib/report-download';
+import {
+  reportFilename,
+  revenueOverviewFilename,
+  salesReportFilename,
+  showPdfPreview,
+} from '@/lib/report-download';
 
 describe('report filenames', () => {
   it('includes the sales name and selected period', () => {
@@ -6,6 +11,13 @@ describe('report filenames', () => {
       .toBe('Bao-cao-ket-qua-kinh-doanh_Nguyen-Thu-Ha_Thang-2026-12.pdf');
     expect(salesReportFilename('Đào Thị Sự'))
       .toBe('Bao-cao-ket-qua-kinh-doanh_Dao-Thi-Su_Tat-ca-thoi-gian.pdf');
+  });
+
+  it('names revenue overview analytical exports by month and format', () => {
+    expect(revenueOverviewFilename('2026-12', 'PDF'))
+      .toBe('Phan-tich-doanh-thu-chi-phi_Thang-2026-12.pdf');
+    expect(revenueOverviewFilename('2026-12', 'XLSX'))
+      .toBe('Phan-tich-doanh-thu-chi-phi_Thang-2026-12.xlsx');
   });
 
   it('names revenue exports by report and date range', () => {

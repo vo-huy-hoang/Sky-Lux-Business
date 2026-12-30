@@ -1,6 +1,7 @@
 import type { FinancialTaxRates } from '@/lib/financial-tax-settings';
 import { http, RequestOptions } from '@/lib/http-transport';
 import {
+  OrganizationBranding,
   OrganizationItem,
   OrganizationSettingItem,
   OrganizationSettings,
@@ -28,6 +29,15 @@ export const organizationsService = {
    */
   getProfile: (options?: RequestOptions): Promise<OrganizationItem> => {
     return http.get<OrganizationItem>('/organization', {
+      signal: options?.signal,
+    });
+  },
+
+  /**
+   * Lấy tên và logo tùy chỉnh của tổ chức cho các tài liệu xuất PDF (mọi vai trò trong tổ chức)
+   */
+  getBranding: (options?: RequestOptions): Promise<OrganizationBranding> => {
+    return http.get<OrganizationBranding>('/organization/branding', {
       signal: options?.signal,
     });
   },
@@ -72,6 +82,8 @@ export const organizationsService = {
     );
   },
 };
+
+export type { OrganizationBranding };
 
 export interface CreateOrganizationInput {
   name: string;

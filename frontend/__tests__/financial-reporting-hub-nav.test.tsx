@@ -6,7 +6,6 @@ import {
   FinancialReportingShell,
   isFinancialReportingHubPath,
 } from '@/components/reports/FinancialReportingShell';
-import { useAuthStore } from '@/lib/stores/auth-store';
 
 const mockPush = jest.fn();
 let currentPathname = '/reports';
@@ -22,41 +21,14 @@ describe('FinancialReportingHubNav Component', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     currentPathname = '/reports';
-    useAuthStore.setState({
-      user: {
-        id: 'ceo-user-id',
-        email: 'ceo@skylux.vn',
-        fullName: 'CEO Admin',
-        roles: ['CEO_ADMIN'],
-        permissions: ['*'],
-      } as any,
-    });
   });
 
-  it('renders all 3 reporting and finance tabs with correct labels for CEO', () => {
+  it('renders only Báo cáo quản trị and Doanh thu & Chi phí tabs (KPI Sales is now a standalone sidebar tab)', () => {
     render(<FinancialReportingHubNav />);
 
     expect(screen.getByTestId('financial-reporting-hub-nav')).toBeInTheDocument();
     expect(screen.getByTestId('tab-reports')).toHaveTextContent('Báo cáo quản trị');
     expect(screen.getByTestId('tab-revenue')).toHaveTextContent('Doanh thu & Chi phí');
-    expect(screen.getByTestId('tab-kpi')).toHaveTextContent('Chỉ số KPI Sales');
-  });
-
-  it('hides KPI Sales tab for OPERATOR role to prevent 403 authorization leaks', () => {
-    useAuthStore.setState({
-      user: {
-        id: 'operator-user-id',
-        email: 'operator@skylux.vn',
-        fullName: 'Operator Staff',
-        roles: ['OPERATOR'],
-        permissions: ['dashboard.operator', 'report.view'],
-      } as any,
-    });
-
-    render(<FinancialReportingHubNav />);
-
-    expect(screen.getByTestId('tab-reports')).toBeInTheDocument();
-    expect(screen.getByTestId('tab-revenue')).toBeInTheDocument();
     expect(screen.queryByTestId('tab-kpi')).toBeNull();
   });
 
@@ -84,24 +56,12 @@ describe('FinancialReportingHubNav Component', () => {
     expect(reportsTab).not.toHaveAttribute('aria-current');
   });
 
-  it('highlights the kpi tab when on /kpi', () => {
-    currentPathname = '/kpi';
-    render(<FinancialReportingHubNav />);
-
-    const kpiTab = screen.getByTestId('tab-kpi');
-    expect(kpiTab).toHaveAttribute('aria-current', 'page');
-    expect(kpiTab.className).toContain('bg-[var(--color-primary-950)]');
-  });
-
   it('calls router.push when clicking a different tab', () => {
     currentPathname = '/reports';
     render(<FinancialReportingHubNav />);
 
     fireEvent.click(screen.getByTestId('tab-revenue'));
     expect(mockPush).toHaveBeenCalledWith('/revenue');
-
-    fireEvent.click(screen.getByTestId('tab-kpi'));
-    expect(mockPush).toHaveBeenCalledWith('/kpi');
   });
 
   it('does not call router.push when clicking the currently active tab', () => {
@@ -112,11 +72,11 @@ describe('FinancialReportingHubNav Component', () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it('matches financial reporting hub paths consistently', () => {
+  it('matches financial reporting hub paths consistently and excludes /kpi', () => {
     expect(isFinancialReportingHubPath('/reports')).toBe(true);
     expect(isFinancialReportingHubPath('/revenue')).toBe(true);
-    expect(isFinancialReportingHubPath('/kpi')).toBe(true);
-    expect(isFinancialReportingHubPath('/kpi/detail')).toBe(true);
+    expect(isFinancialReportingHubPath('/kpi')).toBe(false);
+    expect(isFinancialReportingHubPath('/kpi/detail')).toBe(false);
     expect(isFinancialReportingHubPath('/dossiers')).toBe(false);
     expect(isFinancialReportingHubPath(null)).toBe(false);
   });

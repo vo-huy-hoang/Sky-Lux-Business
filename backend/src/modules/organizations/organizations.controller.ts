@@ -129,6 +129,15 @@ export class OrganizationsController {
     });
   }
 
+  // Organization branding (name and custom logo) is readable by authenticated tenant members for PDF exports.
+  @Get('branding')
+  @RequirePermissions()
+  @ApiOperation({ summary: 'Lấy tên và logo tùy chỉnh của tổ chức cho xuất báo cáo' })
+  @ApiResponse({ status: 200, description: 'Lấy thông tin nhận diện thành công' })
+  getBranding(@CurrentUser('organizationId') organizationId: string) {
+    return this.organizationsService.getBranding(organizationId);
+  }
+
   // Financial calculations are visible to authenticated operational roles.
   @Get('financial-tax-settings')
   @RequirePermissions()

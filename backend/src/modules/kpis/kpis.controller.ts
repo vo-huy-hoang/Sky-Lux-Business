@@ -111,8 +111,8 @@ export class KpisController {
   }
 
   @Get('assignees')
-  @RequirePermissions('kpi.manage')
-  @ApiOperation({ summary: 'Lấy danh sách Sales có thể giao KPI' })
+  @RequirePermissions('kpi.view')
+  @ApiOperation({ summary: 'Lấy danh sách nhân viên Sales để giao/lọc KPI' })
   findAssignableUsers(@CurrentUser() currentUser: CurrentUserPayload) {
     return this.kpisService.findAssignableUsers(
       currentUser.organizationId,

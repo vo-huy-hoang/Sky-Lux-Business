@@ -175,7 +175,20 @@ html:root body {
 
   .dossier-list-table .ant-table-thead > tr > th,
   .dossier-list-table .ant-table-tbody > tr > td {
-    padding-inline: 8px;
+    padding-inline: 10px;
+  }
+
+  .dossier-list-table .ant-table-thead > tr > th.ant-table-cell-fix {
+    background: var(--color-surface-muted);
+  }
+
+  .dossier-list-table .ant-table-tbody > tr > td.ant-table-cell-fix {
+    background: var(--color-surface);
+  }
+
+  .dossier-list-table .ant-table-tbody > tr:hover > td.ant-table-cell-fix,
+  .dossier-list-table .ant-table-tbody > tr > td.ant-table-cell-fix.ant-table-cell-row-hover {
+    background: var(--color-surface-hover);
   }
 
   .skylux-table .ant-table-thead > tr > th {
@@ -850,7 +863,11 @@ html:root body {
 
   @media (max-width: 768px) {
     .skylux-content-shell {
-      padding: 18px 16px 28px;
+      padding: 16px 12px 24px;
+    }
+
+    .dossier-directory-page .skylux-card > .ant-card-body {
+      padding: 14px;
     }
 
     .skylux-page-title {
@@ -907,11 +924,11 @@ html:root body {
   }
 
   .op-dossier-table .ant-card-body {
-    padding: 0 12px 12px;
+    padding: 14px 12px 12px;
   }
 
   .op-dossier-table .ant-table-wrapper {
-    overflow: hidden;
+    max-width: 100%;
     border-radius: 8px;
   }
 
@@ -975,7 +992,9 @@ html:root body {
     border-bottom-color: var(--color-divider);
   }
 
-  .op-table .ant-table-tbody > tr:hover > td {
+  .op-table .ant-table-tbody > tr:hover > td,
+  .op-table.dossier-list-table .ant-table-tbody > tr:hover > td.ant-table-cell-fix,
+  .op-table.dossier-list-table .ant-table-tbody > tr > td.ant-table-cell-fix.ant-table-cell-row-hover {
     background: var(--color-surface-muted);
   }
 

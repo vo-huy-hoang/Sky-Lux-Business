@@ -495,8 +495,6 @@ export const ROUTE_POLICY_DEFINITIONS: RoutePolicyDefinition[] = [
         ? 'Theo dõi hiệu suất đội ngũ kinh doanh toàn công ty'
         : 'Theo dõi chỉ tiêu KPI được giao và mục tiêu cá nhân',
     requiredPermissions: ['kpi.view'],
-    hideFromNavigationRoles: ['CEO_ADMIN'],
-    hubKey: '/reports',
     order: 60,
   },
   {

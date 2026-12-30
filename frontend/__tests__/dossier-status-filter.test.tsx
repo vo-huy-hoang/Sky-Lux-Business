@@ -32,14 +32,14 @@ describe('Dossier status filter', () => {
         onSearchChange={jest.fn()}
         onDepartureDateChange={jest.fn()}
         onStatusChange={onStatusChange}
-        onPriorityChange={jest.fn()}
         onReset={jest.fn()}
         onClearSalesFilter={jest.fn()}
       />,
     );
 
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
     expect(screen.getByRole('option', { name: 'Cần bổ sung' })).toBeInTheDocument();
-    fireEvent.change(screen.getAllByRole('combobox')[0], {
+    fireEvent.change(screen.getByRole('combobox'), {
       target: { value: 'NEED_CHANGES' },
     });
     expect(onStatusChange).toHaveBeenCalledWith('NEED_CHANGES');

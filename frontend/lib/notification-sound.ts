@@ -74,7 +74,7 @@ export interface NotificationSoundDeps {
   isDocumentVisible?: () => boolean;
   scheduleTimer?: (callback: () => void, delayMs: number) => void;
   hiddenTabDelayMs?: number;
-  freshnessWindowMs?: number;
+  claimTtlMs?: number;
   maxRememberedIds?: number;
   resumeTimeoutMs?: number;
   random?: () => number;
@@ -82,7 +82,7 @@ export interface NotificationSoundDeps {
 
 const CLAIM_STORAGE_KEY = 'skylux:notification-sound-claims';
 const BROADCAST_CHANNEL_NAME = 'skylux-notification-sound';
-const DEFAULT_FRESHNESS_WINDOW_MS = 60_000;
+const DEFAULT_CLAIM_TTL_MS = 60_000;
 const DEFAULT_HIDDEN_TAB_DELAY_MS = 120;
 const DEFAULT_HIDDEN_TAB_JITTER_MS = 40;
 const DEFAULT_RESUME_TIMEOUT_MS = 50;
@@ -165,7 +165,7 @@ export function createNotificationSoundEngine(
   const isDocumentVisible = deps.isDocumentVisible ?? defaultIsDocumentVisible;
   const scheduleTimer = deps.scheduleTimer ?? defaultScheduleTimer;
   const hiddenTabDelayMs = deps.hiddenTabDelayMs ?? DEFAULT_HIDDEN_TAB_DELAY_MS;
-  const freshnessWindowMs = deps.freshnessWindowMs ?? DEFAULT_FRESHNESS_WINDOW_MS;
+  const claimTtlMs = deps.claimTtlMs ?? DEFAULT_CLAIM_TTL_MS;
   const maxRememberedIds = deps.maxRememberedIds ?? DEFAULT_MAX_REMEMBERED_IDS;
   const resumeTimeoutMs = deps.resumeTimeoutMs ?? DEFAULT_RESUME_TIMEOUT_MS;
   const random = deps.random ?? Math.random;
@@ -223,7 +223,7 @@ export function createNotificationSoundEngine(
 
       const active: Record<string, number> = {};
       for (const [id, ts] of Object.entries(parsed)) {
-        if (typeof ts === 'number' && currentTimeMs - ts <= freshnessWindowMs) {
+        if (typeof ts === 'number' && Math.abs(currentTimeMs - ts) <= claimTtlMs) {
           active[id] = ts;
         }
       }
@@ -266,16 +266,6 @@ export function createNotificationSoundEngine(
     }
 
     return true;
-  };
-
-  const isFreshNotification = (
-    createdAt: string | undefined,
-    currentTimeMs: number,
-  ): boolean => {
-    if (!createdAt) return true;
-    const parsedMs = Date.parse(createdAt);
-    if (Number.isNaN(parsedMs)) return true;
-    return currentTimeMs - parsedMs <= freshnessWindowMs;
   };
 
   const synthesizeChime = (ctx: AudioContextLike): boolean => {
@@ -385,10 +375,6 @@ export function createNotificationSoundEngine(
 
     if (!isEnabled()) return false;
 
-    if (!isFreshNotification(event.createdAt, now())) {
-      return false;
-    }
-
     ensureChannel();
 
     if (event.id && rememberedIds.has(event.id)) {
@@ -409,11 +395,6 @@ export function createNotificationSoundEngine(
     // hanging on Chromium's perpetually pending pre-gesture resume().
     const ready = await tryUnlockNonBlocking();
     if (!ready || !isEnabled()) return false;
-
-    // Re-check freshness after any async waits
-    if (!isFreshNotification(event.createdAt, now())) {
-      return false;
-    }
 
     const ctx = ensureAudioContext();
     if (!ctx || ctx.state !== 'running') return false;

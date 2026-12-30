@@ -1,4 +1,5 @@
 import {
+  KpiAssignee,
   KpiCalculationMode,
   KpiCrmFormula,
   KpiCustomerSegment,
@@ -7,6 +8,7 @@ import {
   KpiMetricDefinition,
   KpiMetricMetaSummary,
   KpiPeriodType,
+  KpiResultData,
   KpiScopeFilters,
   KpiTargetSource,
   KpiValueFormat,
@@ -298,6 +300,50 @@ export function getKpiProgressStrokeColor(achievementRate: number): string {
   if (rate >= 100) return 'var(--color-success)';
   if (rate < 50) return 'var(--color-warning)';
   return 'var(--color-primary-700)';
+}
+
+export interface KpiEmployeeOption {
+  value: string;
+  label: string;
+}
+
+export function buildKpiEmployeeFilterOptions(
+  assignees: KpiAssignee[],
+  kpis: KpiResultData[],
+  preservedSelectedOption?: KpiEmployeeOption | null,
+): KpiEmployeeOption[] {
+  const byId = new Map<string, { label: string; sortKey: string }>();
+
+  for (const assignee of assignees) {
+    if (!assignee?.id) continue;
+    const fullName = assignee.fullName || assignee.email || assignee.id;
+    const label = assignee.employeeCode
+      ? `${fullName} (${assignee.employeeCode})`
+      : fullName;
+    byId.set(assignee.id, { label, sortKey: fullName });
+  }
+
+  for (const item of kpis) {
+    const userId = item?.target?.userId;
+    if (!userId || byId.has(userId)) continue;
+    const fullName =
+      item.target.user?.fullName || item.target.user?.email || userId;
+    byId.set(userId, { label: fullName, sortKey: fullName });
+  }
+
+  if (preservedSelectedOption?.value && !byId.has(preservedSelectedOption.value)) {
+    byId.set(preservedSelectedOption.value, {
+      label: preservedSelectedOption.label,
+      sortKey: preservedSelectedOption.label,
+    });
+  }
+
+  return Array.from(byId.entries())
+    .sort(([, a], [, b]) => a.sortKey.localeCompare(b.sortKey, 'vi'))
+    .map(([value, info]) => ({
+      value,
+      label: info.label,
+    }));
 }
 
 export function getKpiTargetCalculationMode(

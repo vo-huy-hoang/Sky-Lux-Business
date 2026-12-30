@@ -9,6 +9,11 @@ export function salesReportFilename(salesName?: string | null, month?: string): 
   return 'Bao-cao-ket-qua-kinh-doanh_' + (filePart(salesName || '') || 'Sales') + '_' + period + '.pdf';
 }
 
+export function revenueOverviewFilename(month: string, format: 'PDF' | 'XLSX'): string {
+  const period = filePart(month) || 'Ky-hien-tai';
+  return 'Phan-tich-doanh-thu-chi-phi_Thang-' + period + '.' + format.toLowerCase();
+}
+
 export function reportFilename(type: ReportType, start: string, end: string, format: 'PDF' | 'XLSX' | 'CSV'): string {
   const labels: Record<ReportType, string> = {
     revenue: 'Bao-cao-doanh-thu',

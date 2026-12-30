@@ -4,14 +4,12 @@
 import React, { useState, useRef } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import { App, DatePicker, Skeleton } from 'antd';
+import { DatePicker, Skeleton } from 'antd';
 import {
   BarChartOutlined,
   CalendarOutlined,
   DollarOutlined,
   DownOutlined,
-  FileExcelOutlined,
-  FilePdfOutlined,
   FileTextOutlined,
   GlobalOutlined,
   LineChartOutlined,
@@ -28,7 +26,8 @@ import dayjs from 'dayjs';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { useFilterStore } from '@/lib/stores/filter-store';
 import { useCeoDashboard, useCeoMonthlyTrend, useOperatorSalesSummary } from '@/hooks/dashboards';
-import { useReportExport } from '@/hooks/use-reports';
+import { revenueOverviewFilename } from '@/lib/report-download';
+import { useExecutiveExportAction } from '@/hooks/use-executive-export';
 const OperatorRevenue = dynamic(
   () => import('@/components/operator/OperatorRevenue'),
   {
@@ -44,6 +43,7 @@ import { getRevenueDonutSlices, RevenueDonutChart } from '@/components/ceo/Reven
 import { themeTokens } from '@/lib/theme/tokens.config';
 import SaasBillingOverview from '@/components/super-admin/SaasBillingOverview';
 import { FinancialReportingShell } from '@/components/reports/FinancialReportingShell';
+import { ReportExportActionGroup } from '@/components/reports/ReportExportActionGroup';
 
 // Chart.js plugin to draw value labels above bars for Card 2
 const barTopLabelsPlugin = {
@@ -69,62 +69,52 @@ const barTopLabelsPlugin = {
 };
 
 function CeoRevenuePage() {
-  const { message } = App.useApp();
   const datePickerRef = useRef<any>(null);
   const [breakdownMode, setBreakdownMode] = useState<RevenueBreakdownMode>('MARKET_TYPE');
-  const [exportingFormat, setExportingFormat] = useState<'PDF' | 'XLSX' | null>(null);
 
   const dateString = useFilterStore((state) => state.dateString);
   const setDateString = useFilterStore((state) => state.setDateString);
   const anchorDate = dayjs(dateString);
   const year = anchorDate.year();
+  const periodMonth = anchorDate.format('YYYY-MM');
   const reportPeriod = `Tháng ${anchorDate.format('MM/YYYY')}`;
 
   // API Hooks
-  const { data: monthData } = useCeoDashboard({ periodType: 'MONTHLY', date: anchorDate.format('YYYY-MM-DD') });
-  const { data: quarterData } = useCeoDashboard({ periodType: 'QUARTERLY', date: anchorDate.format('YYYY-MM-DD') });
-  const { data: monthlyTrend = [] } = useCeoMonthlyTrend(year);
-  const { data: salesSummary = [] } = useOperatorSalesSummary();
-  const exportMutation = useReportExport();
-
-  const handleExport = async (format: 'PDF' | 'XLSX') => {
-    if (exportingFormat) return;
-    const messageKey = format === 'PDF' ? 'export-pdf' : 'export-excel';
-    const label = format === 'PDF' ? 'PDF' : 'Excel';
-    setExportingFormat(format);
-    message.loading({ content: `Đang chuẩn bị xuất file ${label}...`, key: messageKey });
-    try {
-      await exportMutation.mutateAsync({
-        payload: {
-          reportType: 'revenue',
-          format,
-          filters: {
-            periodStart: anchorDate.startOf('month').format('YYYY-MM-DD'),
-            periodEnd: anchorDate.endOf('month').format('YYYY-MM-DD'),
-          },
-        },
-        filename: `skylux-revenue-${anchorDate.format('YYYYMM')}.${format.toLowerCase()}`,
-      });
-      message.success({
-        content:
-          format === 'PDF'
-            ? 'Đã xuất báo cáo PDF thành công!'
-            : 'Đã xuất file Excel Báo cáo Doanh thu & Thống kê!',
-        key: messageKey,
-      });
-    } catch (error: any) {
-      const errorMessage =
-        error?.response?.data?.message ||
-        (error instanceof Error ? error.message : null) ||
-        `Không thể xuất báo cáo ${label}`;
-      message.error({ content: errorMessage, key: messageKey });
-    } finally {
-      setExportingFormat(null);
-    }
-  };
-
-  const handleExportPDF = () => handleExport('PDF');
-  const handleExportExcel = () => handleExport('XLSX');
+  const {
+    data: monthData,
+    isLoading: isLoadingMonth,
+    isFetching: isFetchingMonth,
+    isError: isMonthError,
+  } = useCeoDashboard({ periodType: 'MONTHLY', date: anchorDate.format('YYYY-MM-DD') });
+  const {
+    data: quarterData,
+    isLoading: isLoadingQuarter,
+    isFetching: isFetchingQuarter,
+    isError: isQuarterError,
+  } = useCeoDashboard({ periodType: 'QUARTERLY', date: anchorDate.format('YYYY-MM-DD') });
+  const {
+    data: monthlyTrend = [],
+    isLoading: isLoadingTrend,
+    isFetching: isFetchingTrend,
+    isError: isTrendError,
+  } = useCeoMonthlyTrend(year);
+  const {
+    data: salesSummary = [],
+    isLoading: isLoadingSales,
+    isFetching: isFetchingSales,
+    isError: isSalesError,
+  } = useOperatorSalesSummary();
+  const isLoadingExportData =
+    isLoadingMonth ||
+    isLoadingQuarter ||
+    isLoadingTrend ||
+    isLoadingSales ||
+    isFetchingMonth ||
+    isFetchingQuarter ||
+    isFetchingTrend ||
+    isFetchingSales;
+  const hasExportDataError =
+    isMonthError || isQuarterError || isTrendError || isSalesError;
 
   const formatMoney = (val: number) => formatCurrency(val, { showSymbol: false });
 
@@ -135,6 +125,60 @@ function CeoRevenuePage() {
   const currentMonthMargin = currentMonthRev > 0 ? (currentMonthProfit / currentMonthRev) * 100 : 0;
   const currentQuarterRev = quarterData?.totalRevenue || 0;
   const avgDays = monthData?.avgDossierClosingDays || 0;
+
+  const {
+    exportingFormat,
+    isDisabled: isExportDisabled,
+    disabledReason: exportDisabledReason,
+    activeLastPdf,
+    handleExportPdf: handleExportPDF,
+    handleExportExcel,
+    handleDownloadLastPdf,
+  } = useExecutiveExportAction({
+    periodKey: periodMonth,
+    isLoadingData: isLoadingExportData,
+    hasDataError: hasExportDataError,
+    loadingTooltip: 'Đang tải dữ liệu báo cáo...',
+    errorToastMessage:
+      'Không thể xuất vì dữ liệu doanh thu chưa tải đầy đủ. Vui lòng tải lại trang.',
+    messageKeyPrefix: 'export',
+    pdfSuccessMessage: 'Đã mở bản xem trước báo cáo PDF!',
+    excelSuccessMessage: 'Đã xuất file Excel Phân tích Doanh thu & Chi phí!',
+    getFilename: (format) => revenueOverviewFilename(periodMonth, format),
+    generateBlob: async (format) => {
+      const { generateRevenueOverviewBlob } = await import(
+        '@/lib/revenue-overview-export'
+      );
+      return generateRevenueOverviewBlob(format, {
+        periodMonth,
+        year,
+        kpis: {
+          monthRevenue: currentMonthRev,
+          quarterRevenue: currentQuarterRev,
+          monthCost: currentMonthCost,
+          monthProfit: currentMonthProfit,
+          profitMarginPercent: currentMonthMargin,
+          avgDossierClosingDays: avgDays,
+        },
+        monthlyTrend,
+        salesSummary,
+        revenueByMarketType: (monthData?.revenueBreakdown || []).map((item) => ({
+          name: item.marketTypeName,
+          amount: Number(item.amount || 0),
+        })),
+        revenueByBusinessLine: (monthData?.businessLineBreakdown || []).map((item) => ({
+          name: item.businessLineName,
+          amount: Number(item.amount || 0),
+        })),
+        vipCustomers: monthData?.vipCustomers || [],
+        supplierBreakdown: monthData?.supplierBreakdown || [],
+        supplierSpendSummary: monthData?.supplierSpendSummary,
+        totalSupplierSpend: monthData?.totalSupplierSpend,
+        otherSuppliersSpend: monthData?.otherSuppliersSpend,
+        otherSuppliersCount: monthData?.otherSuppliersCount,
+      });
+    },
+  });
 
   // 2. Line Chart Data
   const monthlyLabels = monthlyTrend.map(t => t.label);
@@ -300,28 +344,18 @@ function CeoRevenuePage() {
               <DownOutlined className="text-[9px] text-slate-400 shrink-0 ml-1.5" />
             </div>
           </div>
-          <div className="flex items-center gap-2.5 shrink-0 justify-end">
-            <button
-              type="button"
-              onClick={handleExportPDF}
-              disabled={Boolean(exportingFormat)}
-              aria-busy={exportingFormat === 'PDF'}
-              className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg border border-[var(--color-primary-600)] bg-white text-[var(--color-primary-600)] text-xs font-semibold hover:bg-[var(--color-primary-soft)] transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              <FilePdfOutlined className="text-sm" />
-              <span>{exportingFormat === 'PDF' ? 'Đang xuất PDF...' : 'Xuất PDF'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              disabled={Boolean(exportingFormat)}
-              aria-busy={exportingFormat === 'XLSX'}
-              className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-[var(--color-primary-900)] hover:bg-[var(--color-primary-950)] text-white text-xs font-semibold transition-colors cursor-pointer shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              <FileExcelOutlined className="text-sm" />
-              <span>{exportingFormat === 'XLSX' ? 'Đang xuất Excel...' : 'Xuất Excel'}</span>
-            </button>
-          </div>
+          <ReportExportActionGroup
+            onExportPdf={handleExportPDF}
+            onExportExcel={handleExportExcel}
+            pdfLoading={exportingFormat === 'PDF'}
+            excelLoading={exportingFormat === 'XLSX'}
+            pdfDisabled={isExportDisabled}
+            excelDisabled={isExportDisabled}
+            pdfTitle={exportDisabledReason}
+            excelTitle={exportDisabledReason}
+            lastPdf={activeLastPdf}
+            onDownloadLastPdf={handleDownloadLastPdf}
+          />
         </div>
       </div>
 

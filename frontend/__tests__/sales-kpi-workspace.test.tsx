@@ -1,7 +1,8 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { KpiMetric, KpiPeriodType, KpiResultData, KpiTargetSource } from '@/types/kpi';
+import { buildKpiEmployeeFilterOptions } from '@/lib/kpi-display';
 
 import { hasPermission } from '@/lib/authorization-policy';
 
@@ -13,14 +14,13 @@ jest.mock('next/navigation', () => ({
 
 const mockUseKpiMe = jest.fn();
 const mockUseAllKpis = jest.fn();
-const mockUseSalesKpis = jest.fn();
+const mockUseAssignableUsers = jest.fn();
 const mockUseOperatorSalesSummary = jest.fn();
 
 jest.mock('@/hooks/use-kpis', () => ({
   useKpiMe: (...args: any[]) => mockUseKpiMe(...args),
   useAllKpis: (...args: any[]) => mockUseAllKpis(...args),
-  useSalesKpis: (...args: any[]) => mockUseSalesKpis(...args),
-  useAssignableUsers: () => ({ data: { data: [] }, isLoading: false }),
+  useAssignableUsers: (...args: any[]) => mockUseAssignableUsers(...args),
   useCreateKpiTarget: () => ({ mutateAsync: jest.fn(), isPending: false }),
   useUpdateKpiTarget: () => ({ mutateAsync: jest.fn(), isPending: false }),
   useKpiMetrics: () => ({ data: undefined, isLoading: false }),
@@ -193,10 +193,14 @@ describe('Sales /kpi capability gating & pure /tasks separation', () => {
       isLoading: false,
       refetch: jest.fn(),
     });
-    mockUseSalesKpis.mockReturnValue({
-      data: { data: [] },
+    mockUseAssignableUsers.mockReturnValue({
+      data: {
+        data: [
+          { id: 'sales-1', fullName: 'Đào Thị Sự', email: 'su@skylux.vn', employeeCode: 'SL01' },
+          { id: 'sales-2', fullName: 'Phan Thị Thu', email: 'thu@skylux.vn', employeeCode: 'SL02' },
+        ],
+      },
       isLoading: false,
-      refetch: jest.fn(),
     });
     mockUseOperatorSalesSummary.mockReturnValue({
       data: [],
@@ -217,7 +221,7 @@ describe('Sales /kpi capability gating & pure /tasks separation', () => {
     expect(screen.queryByRole('button', { name: /giao kpi mới/i })).toBeNull();
     expect(mockUseOperatorSalesSummary).not.toHaveBeenCalled();
     expect(mockUseAllKpis).toHaveBeenCalledWith(expect.anything(), false);
-    expect(mockUseSalesKpis).toHaveBeenCalledWith(expect.anything(), false);
+    expect(mockUseAssignableUsers).toHaveBeenCalledWith(false);
 
     expect(screen.getByText('Doanh thu')).toBeInTheDocument();
     expect(screen.getByText('Lợi nhuận')).toBeInTheDocument();
@@ -227,27 +231,137 @@ describe('Sales /kpi capability gating & pure /tasks separation', () => {
     expect(screen.getByText('Tự lập')).toBeInTheDocument();
   });
 
-  it('on /kpi, Operator sees team KPI tabs and ranking without FinancialReportingHubNav or Giao KPI mới', () => {
+  it('on /kpi, Operator sees Quản lý KPI Nhân viên (without duplicate KPI Sales tab) and ranking without FinancialReportingHubNav or Giao KPI mới', () => {
     currentAuthState = createOperatorAuth();
 
     renderWithQuery(<KpiPage />);
 
     expect(screen.queryByTestId('financial-reporting-hub-nav')).toBeNull();
     expect(screen.getByText('Quản lý KPI Nhân viên')).toBeInTheDocument();
-    expect(screen.getByText('KPI Sales')).toBeInTheDocument();
+    expect(screen.queryByText('KPI Sales')).toBeNull();
     expect(screen.getByText('Xếp hạng hiệu suất Sales')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /giao kpi mới/i })).toBeNull();
   });
 
-  it('on /kpi, CEO Admin continues seeing financial hub nav, team KPI tabs, and Operator ranking tab', () => {
+  it('on /kpi, CEO Admin sees Quản lý KPI Nhân viên with employee filter, resets page 2 -> 1, clears filter, and hides duplicate KPI Sales tab', async () => {
     currentAuthState = createCeoAuth();
+    mockUseAllKpis.mockReturnValue({
+      data: {
+        data: [sampleMyKpis[0]],
+        meta: { page: 1, pageSize: 20, total: 25, totalPages: 2 },
+      },
+      isLoading: false,
+      refetch: jest.fn(),
+    });
 
-    renderWithQuery(<KpiPage />);
+    const { container } = renderWithQuery(<KpiPage />);
 
-    expect(screen.getByTestId('financial-reporting-hub-nav')).toBeInTheDocument();
+    expect(screen.queryByTestId('financial-reporting-hub-nav')).toBeNull();
     expect(screen.getByText('Quản lý KPI Nhân viên')).toBeInTheDocument();
-    expect(screen.getByText('KPI Sales')).toBeInTheDocument();
+    expect(screen.queryByText('KPI Sales')).toBeNull();
     expect(screen.getByText('Xếp hạng hiệu suất Sales')).toBeInTheDocument();
+
+    // Employee filter is hidden on personal tab
+    expect(screen.queryByLabelText('Lọc theo nhân viên')).toBeNull();
+
+    // Switching to "Quản lý KPI Nhân viên" reveals employee filter and loads assignable employees
+    fireEvent.click(screen.getByText('Quản lý KPI Nhân viên'));
+
+    const employeeSelect = await screen.findByLabelText('Lọc theo nhân viên');
+    expect(employeeSelect).toBeInTheDocument();
+    expect(mockUseAssignableUsers).toHaveBeenLastCalledWith(true);
+
+    // Move to page 2 first to prove employee filter resets pagination to page 1
+    fireEvent.click(screen.getByTitle('2'));
+    await waitFor(() => {
+      expect(mockUseAllKpis).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2, userId: undefined }),
+        true,
+      );
+    });
+
+    // Selecting an employee passes userId to useAllKpis and resets page back to 1
+    fireEvent.mouseDown(employeeSelect);
+    fireEvent.click(await screen.findByText('Phan Thị Thu (SL02)'));
+
+    await waitFor(() => {
+      expect(mockUseAllKpis).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          userId: 'sales-2',
+          page: 1,
+        }),
+        true,
+      );
+    });
+
+    // Clearing the filter restores userId: undefined (all employees)
+    const clearButton = container.querySelector('.ant-select-clear');
+    expect(clearButton).not.toBeNull();
+    fireEvent.mouseDown(clearButton!);
+    fireEvent.click(clearButton!);
+
+    await waitFor(() => {
+      expect(mockUseAllKpis).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          userId: undefined,
+          page: 1,
+        }),
+        true,
+      );
+    });
+  });
+
+  it('buildKpiEmployeeFilterOptions merges assignees and KPI rows, preserves selected label across empty periods, and sorts Vietnamese names', () => {
+    const options = buildKpiEmployeeFilterOptions(
+      [
+        { id: 'u-2', fullName: 'Phan Thị Thu', email: 'thu@skylux.vn', employeeCode: 'SL02' },
+        { id: 'u-1', fullName: 'Đào Thị Sự', email: 'su@skylux.vn', employeeCode: 'SL01' },
+      ],
+      [
+        {
+          target: {
+            id: 't-old',
+            organizationId: 'org-1',
+            userId: 'u-3',
+            metricCode: KpiMetric.REVENUE,
+            periodType: KpiPeriodType.MONTHLY,
+            periodStart: '2026-12-01',
+            periodEnd: '2026-12-31',
+            targetValue: 50_000_000,
+            createdAt: '2026-12-01T00:00:00Z',
+            updatedAt: '2026-12-01T00:00:00Z',
+            user: { id: 'u-3', fullName: 'An Văn Cũ', email: 'cu@skylux.vn' },
+          },
+          actualValue: 10_000_000,
+          achievementRate: 20,
+        },
+        {
+          target: {
+            id: 't-dup',
+            organizationId: 'org-1',
+            userId: 'u-1',
+            metricCode: KpiMetric.PROFIT,
+            periodType: KpiPeriodType.MONTHLY,
+            periodStart: '2026-12-01',
+            periodEnd: '2026-12-31',
+            targetValue: 10_000_000,
+            createdAt: '2026-12-01T00:00:00Z',
+            updatedAt: '2026-12-01T00:00:00Z',
+            user: { id: 'u-1', fullName: 'Đào Thị Sự', email: 'su@skylux.vn' },
+          },
+          actualValue: 5_000_000,
+          achievementRate: 50,
+        },
+      ],
+      { value: 'u-4', label: 'Bùi Thị Cựu' },
+    );
+
+    expect(options).toEqual([
+      { value: 'u-3', label: 'An Văn Cũ' },
+      { value: 'u-4', label: 'Bùi Thị Cựu' },
+      { value: 'u-1', label: 'Đào Thị Sự (SL01)' },
+      { value: 'u-2', label: 'Phan Thị Thu (SL02)' },
+    ]);
   });
 
   it('on /tasks, Sales sees pure task workspace without KPI widgets or useKpiMe requests', () => {

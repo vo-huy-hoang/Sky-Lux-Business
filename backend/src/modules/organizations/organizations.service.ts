@@ -185,6 +185,25 @@ export class OrganizationsService {
     return org;
   }
 
+  async getBranding(organizationId: string): Promise<{
+    name: string;
+    logoUrl: string | null;
+  }> {
+    const org = await this.orgRepository.findOne({
+      where: { id: organizationId },
+      select: { id: true, name: true, logoUrl: true },
+    });
+    if (!org) {
+      throw new NotFoundException(
+        `Không tìm thấy tổ chức với ID "${organizationId}"`,
+      );
+    }
+    return {
+      name: org.name,
+      logoUrl: org.logoUrl ?? null,
+    };
+  }
+
   async updateProfile(
     organizationId: string,
     updateDto: UpdateOrganizationDto,
