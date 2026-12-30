@@ -80,7 +80,7 @@ export function SalesReportButton() {
         confirmLoading={exporting}
         cancelButtonProps={{ disabled: exporting }}
         closable={!exporting}
-        mask={{ closable: !exporting }}
+        keyboard={!exporting}
         okButtonProps={{ disabled: !allTime && !month }}
       >
         <Space orientation="vertical" size={12} className="w-full">

@@ -340,10 +340,10 @@ export default function MainLayout({
       className={`min-h-[100dvh] bg-[var(--color-bg)] ${isCeoAdmin ? 'ceo-shell' : ''} ${isOperator ? 'operator-shell' : ''}`}
     >
       <MainSidebar userCtx={userCtx} />
-      <Layout>
+      <Layout className="min-w-0">
         <MainHeader routeMeta={routeMeta} userCtx={userCtx} />
-        <Content className="skylux-content-shell overflow-y-auto bg-[var(--color-bg)]">
-          <div className="mx-auto">
+        <Content className="skylux-content-shell min-w-0 overflow-y-auto bg-[var(--color-bg)]">
+          <div className="mx-auto min-w-0">
             <FinancialTaxSettingsSync required={requiresFinancialTaxRates}>
               {showFinancialHubNav ? (
                 <FinancialReportingHubProvider>

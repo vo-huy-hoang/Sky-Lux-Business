@@ -2,14 +2,14 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { App, Button, Card, Col, InputNumber, Row, Tag, Typography } from 'antd';
+import { App, Button, Card, Col, InputNumber, Row, Typography } from 'antd';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarOutlined,
   DollarOutlined,
   FolderOpenOutlined,
   TeamOutlined,
-  WarningOutlined,
+  UserOutlined,
 } from '@ant-design/icons';
 import { date, money } from '../types';
 import { DossierScheduleInlineEditor } from './DossierScheduleInlineEditor';
@@ -190,21 +190,19 @@ function PaymentEntry({
 export interface DossierSummaryCardsProps {
   dossier: any;
   estimate: any;
-  currentEstimate: any;
+  currentEstimate?: any;
   revenue: number;
   cost?: number;
   profit?: number;
   margin?: string;
-  meta: { label: string; className: string; step: number };
+  meta?: { label: string; className: string; step: number };
   isDrawer?: boolean;
 }
 
 export function DossierSummaryCards({
   dossier,
   estimate,
-  currentEstimate,
   revenue,
-  meta,
   isDrawer = false,
 }: DossierSummaryCardsProps) {
   const financeSummaryQuery = useDossierFinanceSummary(dossier?.id);
@@ -332,23 +330,22 @@ export function DossierSummaryCards({
 
         <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
           <SummaryCard
-            label="Trạng thái & Sale phụ trách"
-            value={
-              <span className="inline-flex items-center gap-2">
-                <Tag className={`${meta.className} m-0`}>{meta.label}</Tag>
-                <span className="text-xs font-medium text-[var(--color-text-muted)]">
-                  {currentEstimate ? `v${currentEstimate.versionNo}` : 'Chưa có DT'}
-                </span>
-              </span>
+            testId="dossier-sales-summary-card"
+            label="Sale phụ trách"
+            value={dossier?.salesUser?.fullName || 'Chưa phân công'}
+            sub={
+              dossier?.salesUser?.employeeCode
+                ? `Mã NV: ${dossier.salesUser.employeeCode}`
+                : undefined
             }
-            sub={`Sale: ${dossier?.salesUser?.fullName || '-'}`}
             details={
               dossier?.salesUser?.email ? (
-                <div className="truncate">{dossier.salesUser.email}</div>
+                <div className="truncate" title={dossier.salesUser.email}>
+                  {dossier.salesUser.email}
+                </div>
               ) : undefined
             }
-            icon={<WarningOutlined />}
-            tone="gold"
+            icon={<UserOutlined />}
           />
         </Col>
       </Row>

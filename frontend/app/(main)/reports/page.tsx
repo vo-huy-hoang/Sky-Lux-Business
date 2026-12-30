@@ -21,10 +21,6 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import {
   DeleteOutlined,
-  DownloadOutlined,
-  EyeOutlined,
-  FileExcelOutlined,
-  FilePdfOutlined,
   FolderOpenOutlined,
   InfoCircleOutlined,
   SaveOutlined,
@@ -37,19 +33,20 @@ import {
   useReportMutations,
   useSavedReports,
 } from '@/hooks/use-reports';
+import { useExecutiveExportAction } from '@/hooks/use-executive-export';
 import { useUsersList } from '@/hooks/use-users';
 import { formatCurrency } from '@/lib/financial-calculations';
-import { downloadNamedReport, reportFilename, showPdfPreview } from '@/lib/report-download';
+import { reportFilename } from '@/lib/report-download';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { useReportStore } from '@/lib/stores/report-store';
 import { reportTypeLabel, SavedReport } from '@/services/reports.service';
 import { FinancialReportingShell } from '@/components/reports/FinancialReportingShell';
+import { ReportExportActionGroup } from '@/components/reports/ReportExportActionGroup';
 import {
   getCustomerTypeLabel,
   getCustomerTypeTagClassName,
 } from '@/lib/customer-classification';
 import type {
-  ReportFormat,
   ReportQueryParams,
   ReportRow,
   ReportType,
@@ -95,7 +92,6 @@ function rowKey(row: ReportRecord) {
 export default function ReportsPage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [isSavedDrawerOpen, setIsSavedDrawerOpen] = useState(false);
-  const [lastPdf, setLastPdf] = useState<{ blob: Blob; filename: string } | null>(null);
 
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const isExecutiveAdmin = useAuthStore((state) => state.isExecutiveAdmin);
@@ -118,7 +114,6 @@ export default function ReportsPage() {
 
   const debouncedSearch = useDebounce(searchInput, 350);
   const canViewReports = hasPermission('report.view');
-  const canExportReports = hasPermission('report.export');
   const canFilterSales =
     hasPermission('report.view.all') ||
     isExecutiveAdmin() ||
@@ -373,29 +368,49 @@ export default function ReportsPage() {
     }
   };
 
-  const handleExport = async (requestedFormat: ReportFormat) => {
-    if (!canExportReports) {
-      messageApi.warning('Bạn không có quyền xuất báo cáo');
-      return;
-    }
-    let preview: Window | null = null;
-    if (requestedFormat === 'PDF') {
-      preview = window.open('', '_blank');
-      if (!preview) {
-        messageApi.warning('Vui lòng cho phép mở cửa sổ mới để xem PDF');
-        return;
-      }
-      preview.document.write(
-        '<!doctype html><html lang="vi"><meta charset="utf-8"><title>Báo cáo PDF</title><body style="font:16px Arial;padding:32px">Đang tạo báo cáo PDF…</body></html>',
+  const exportFilterKey = JSON.stringify([
+    reportType,
+    periodStart,
+    periodEnd,
+    salesUserId || '',
+    debouncedSearch.trim(),
+  ]);
+
+  const {
+    exportingFormat,
+    isDisabled: isExportDisabled,
+    disabledReason: exportDisabledReason,
+    activeLastPdf,
+    handleExportPdf,
+    handleExportExcel,
+    handleDownloadLastPdf,
+  } = useExecutiveExportAction({
+    periodKey: exportFilterKey,
+    isLoadingData: false,
+    hasDataError: false,
+    loadingTooltip: 'Đang tải dữ liệu báo cáo...',
+    errorToastMessage: 'Không thể xuất báo cáo',
+    messageKeyPrefix: 'report-hub-export',
+    pdfSuccessMessage: 'Đã mở bản xem trước PDF',
+    excelSuccessMessage: 'Đã xuất báo cáo XLSX',
+    getFilename: (format) =>
+      reportFilename(
+        reportType,
+        dates[0].format('YYYYMMDD'),
+        dates[1].format('YYYYMMDD'),
+        format,
+      ),
+    generateBlob: async (format) => {
+      const filename = reportFilename(
+        reportType,
+        dates[0].format('YYYYMMDD'),
+        dates[1].format('YYYYMMDD'),
+        format,
       );
-      preview.document.close();
-    }
-    try {
-      const filename = reportFilename(reportType, dates[0].format('YYYYMMDD'), dates[1].format('YYYYMMDD'), requestedFormat);
-      const blob = await exportMutation.mutateAsync({
+      return exportMutation.mutateAsync({
         payload: {
           reportType,
-          format: requestedFormat,
+          format,
           filters: {
             periodStart: queryParams.periodStart,
             periodEnd: queryParams.periodEnd,
@@ -404,22 +419,10 @@ export default function ReportsPage() {
           },
         },
         filename,
+        autoDownload: false,
       });
-      if (requestedFormat === 'PDF') {
-        if (!preview || preview.closed) return;
-        showPdfPreview(preview, blob);
-        setLastPdf({ blob, filename });
-        messageApi.success('Đã mở bản xem trước PDF');
-      } else {
-        messageApi.success(`Đã xuất báo cáo ${requestedFormat}`);
-      }
-    } catch (error) {
-      if (preview && !preview.closed) preview.close();
-      messageApi.error(
-        error instanceof Error ? error.message : 'Không thể xuất báo cáo',
-      );
-    }
-  };
+    },
+  });
 
   const handleApplySavedReport = (saved: SavedReport) => {
     if (saved.reportType) {
@@ -492,7 +495,7 @@ export default function ReportsPage() {
                 />
               </label>
 
-              <label className="space-y-2 md:col-span-2 xl:col-span-2">
+              <label className="space-y-2 md:col-span-2 xl:col-span-3">
                 <span className="block text-xs font-semibold">Tìm kiếm từ khóa</span>
                 <Input
                   value={searchInput}
@@ -501,65 +504,39 @@ export default function ReportsPage() {
                   allowClear
                 />
               </label>
-
-              <div className="space-y-2">
-                <span className="block text-xs font-semibold">Phạm vi bảo mật</span>
-                <Tag color="green" className="mt-1 py-1">
-                  {canFilterSales
-                    ? 'Toàn quyền công ty (CEO / Admin)'
-                    : 'Backend tự giới hạn theo RBAC cá nhân'}
-                </Tag>
-              </div>
             </div>
 
-            {/* Thanh Nút Thao Tác Sạch Đẹp & Sang Trọng */}
-            <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[var(--color-divider)] pt-4">
-              <Button
-                icon={<EyeOutlined />}
-                className="skylux-primary-button"
-                onClick={() => reportQuery.refetch()}
-                loading={reportQuery.isFetching}
-              >
-                Xem trước
-              </Button>
-              <Button
-                icon={<SaveOutlined />}
-                onClick={handleSaveReport}
-                loading={isCreatingSaved}
-              >
-                Lưu bộ lọc
-              </Button>
-              <Button
-                icon={<FolderOpenOutlined />}
-                onClick={() => setIsSavedDrawerOpen(true)}
-              >
-                Báo cáo đã lưu ({savedCount})
-              </Button>
-              <Button
-                icon={<FileExcelOutlined />}
-                onClick={() => handleExport('XLSX')}
-                loading={exportMutation.isPending && exportMutation.variables?.payload.format === 'XLSX'}
-                disabled={!canExportReports}
-              >
-                Xuất Excel (.xlsx)
-              </Button>
-              <Button
-                icon={<FilePdfOutlined />}
-                onClick={() => handleExport('PDF')}
-                loading={exportMutation.isPending && exportMutation.variables?.payload.format === 'PDF'}
-                disabled={!canExportReports}
-              >
-                Xuất PDF (.pdf)
-              </Button>
-              {lastPdf && canExportReports && (
+            {/* Thanh Nút Thao Tác Sạch Đẹp & Đồng Bộ */}
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-divider)] pt-4">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <Button
-                  icon={<DownloadOutlined />}
-                  title={lastPdf.filename}
-                  onClick={() => downloadNamedReport(lastPdf.blob, lastPdf.filename)}
+                  icon={<SaveOutlined />}
+                  className="!h-9 !rounded-lg !px-3.5 !font-medium"
+                  onClick={handleSaveReport}
+                  loading={isCreatingSaved}
                 >
-                  Tải PDF đã xuất
+                  Lưu bộ lọc
                 </Button>
-              )}
+                <Button
+                  icon={<FolderOpenOutlined />}
+                  className="!h-9 !rounded-lg !px-3.5 !font-medium"
+                  onClick={() => setIsSavedDrawerOpen(true)}
+                >
+                  Báo cáo đã lưu ({savedCount})
+                </Button>
+              </div>
+              <ReportExportActionGroup
+                onExportPdf={handleExportPdf}
+                onExportExcel={handleExportExcel}
+                pdfLoading={exportingFormat === 'PDF'}
+                excelLoading={exportingFormat === 'XLSX'}
+                pdfDisabled={isExportDisabled}
+                excelDisabled={isExportDisabled}
+                pdfTitle={exportDisabledReason}
+                excelTitle={exportDisabledReason}
+                lastPdf={activeLastPdf}
+                onDownloadLastPdf={handleDownloadLastPdf}
+              />
             </div>
           </Card>
 

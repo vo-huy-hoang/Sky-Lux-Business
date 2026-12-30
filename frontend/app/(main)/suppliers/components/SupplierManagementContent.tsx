@@ -551,7 +551,8 @@ export function SupplierManagementContent() {
         confirmLoading={isImporting}
         okButtonProps={{ disabled: !importPreview?.rows.length || isImporting }}
         cancelButtonProps={{ disabled: isImporting }}
-        mask={{ closable: !isImporting }}
+        closable={!isImporting}
+        keyboard={!isImporting}
         okText={isImporting ? 'Đang import...' : 'Tiến hành import'}
         cancelText="Đóng"
         width={860}

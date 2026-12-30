@@ -29,6 +29,7 @@ describe('OrganizationsController', () => {
     updateOrganization: jest.fn(),
     removeOrganization: jest.fn(),
     getProfile: jest.fn(),
+    getBranding: jest.fn(),
     updateProfile: jest.fn(),
     getSettings: jest.fn(),
     updateSetting: jest.fn(),
@@ -296,6 +297,33 @@ describe('OrganizationsController', () => {
           .put('/organization/settings/vat_rate')
           .send({ value: '8' })
           .expect(200);
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('allows authenticated non-admin role (e.g. ACCOUNTANT without organization.manage) to read GET /organization/branding', async () => {
+      mockOrganizationsService.getBranding.mockResolvedValue({
+        name: 'Sky-Lux Travel Corporation',
+        logoUrl: null,
+      });
+
+      const app = await createTestAppWithUser({
+        id: 'acc-1',
+        organizationId: 'org-uuid',
+        roles: ['ACCOUNTANT'],
+        permissions: ['report.view', 'report.export'],
+      });
+
+      try {
+        const res = await request(app.getHttpServer())
+          .get('/organization/branding')
+          .expect(200);
+        expect(res.body).toEqual({
+          name: 'Sky-Lux Travel Corporation',
+          logoUrl: null,
+        });
+        expect(mockOrganizationsService.getBranding).toHaveBeenCalledWith('org-uuid');
       } finally {
         await app.close();
       }

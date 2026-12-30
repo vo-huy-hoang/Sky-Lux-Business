@@ -260,7 +260,7 @@ describe('useNotifications hooks', () => {
     }
   });
 
-  it('triggers notification sound strictly on live notification.created and respects mute state', () => {
+  it('triggers notification sound strictly on live notification.created and ignores stale localStorage mute flags', async () => {
     const fakeSse = installFakeEventSource();
 
     const cleanupUnlock = jest.fn();
@@ -272,7 +272,19 @@ describe('useNotifications hooks', () => {
       .mockResolvedValue(true);
 
     try {
-      useUIStore.setState({ notificationSoundEnabled: true });
+      // Simulate legacy localStorage flag left behind from removed sound toggle
+      localStorage.setItem(
+        'skylux-ui-storage',
+        JSON.stringify({
+          state: {
+            sidebarCollapsed: false,
+            themeMode: 'light',
+            notificationSoundEnabled: false,
+          },
+          version: 0,
+        }),
+      );
+      await useUIStore.persist.rehydrate();
       const { Wrapper } = createWrapper();
       const { unmount } = renderHook(
         () => useNotificationsRealtime({ enabled: true }),
@@ -312,7 +324,7 @@ describe('useNotifications hooks', () => {
 
       expect(playSpy).not.toHaveBeenCalled();
 
-      // Live notification.created plays sound when enabled
+      // Live notification.created always plays sound with enabled: true
       act(() => {
         fakeSse.instances[0].onmessage?.({
           data: JSON.stringify({
@@ -331,39 +343,13 @@ describe('useNotifications hooks', () => {
       expect(playSpy).toHaveBeenCalledTimes(1);
       expect(playSpy).toHaveBeenCalledWith(
         { id: 'live-notif-1', createdAt: '2026-12-26T02:00:00.000Z' },
-        { enabled: expect.any(Function) },
+        { enabled: true },
       );
-      const firstEnabled = playSpy.mock.calls[0][1].enabled;
-      expect(typeof firstEnabled === 'function' ? firstEnabled() : firstEnabled).toBe(true);
-
-      // Muted state is read dynamically by the enabled getter
-      useUIStore.setState({ notificationSoundEnabled: false });
-      act(() => {
-        fakeSse.instances[0].onmessage?.({
-          data: JSON.stringify({
-            type: 'notification.created',
-            payload: {
-              id: 'live-notif-2',
-              title: 'Hồ sơ mới 2',
-              content: 'Cần thẩm định',
-              type: 'DOSSIER',
-              createdAt: '2026-12-26T02:00:05.000Z',
-            },
-          }),
-        } as MessageEvent);
-      });
-
-      expect(playSpy).toHaveBeenCalledTimes(2);
-      expect(playSpy).toHaveBeenLastCalledWith(
-        { id: 'live-notif-2', createdAt: '2026-12-26T02:00:05.000Z' },
-        { enabled: expect.any(Function) },
-      );
-      const secondEnabled = playSpy.mock.calls[1][1].enabled;
-      expect(typeof secondEnabled === 'function' ? secondEnabled() : secondEnabled).toBe(false);
 
       unmount();
       expect(cleanupUnlock).toHaveBeenCalledTimes(1);
     } finally {
+      localStorage.removeItem('skylux-ui-storage');
       armSpy.mockRestore();
       playSpy.mockRestore();
       fakeSse.restore();

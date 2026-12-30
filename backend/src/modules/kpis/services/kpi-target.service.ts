@@ -29,6 +29,7 @@ import {
   findAndLockKpiTarget,
   formatKpiMetricLabel,
   formatKpiTargetValue,
+  getKpiReadScope,
   getKpiWriteScope,
   hasRepoMethod,
   isPgUniqueViolation,
@@ -69,15 +70,21 @@ export class KpiTargetService {
     this.userRepository = createTenantScopedRepository(rawUserRepository);
   }
 
+  /**
+   * Read-scoped list of active Sales staff for both KPI assignment (CEO/Managers)
+   * and team KPI employee filtering (CEO/Managers/Operator). Enforces KPI read
+   * scope (kpi.view.team / kpi.view.all), NOT kpi.manage — write operations must
+   * continue enforcing getKpiWriteScope() separately.
+   */
   async findAssignableUsers(
     organizationId: string,
     access?: KpiAccessContext,
   ) {
     assertValidKpiActor(access);
-    const { isGlobalManager, isManager } = getKpiWriteScope(access!);
-    if (!isManager) {
+    const { canViewAll, canViewTeam } = getKpiReadScope(access!);
+    if (!canViewTeam) {
       throw new ForbiddenException(
-        'Chỉ quản lý mới có quyền xem danh sách nhân sự giao KPI',
+        'Bạn không có quyền xem danh sách nhân sự KPI',
       );
     }
 
@@ -91,7 +98,7 @@ export class KpiTargetService {
       .select(['user.id', 'user.fullName', 'user.email', 'user.employeeCode'])
       .orderBy('user.fullName', 'ASC');
 
-    if (!isGlobalManager) {
+    if (!canViewAll) {
       if (access?.departmentId) {
         query.andWhere('user.departmentId = :departmentId', {
           departmentId: access.departmentId,

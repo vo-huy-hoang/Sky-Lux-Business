@@ -428,11 +428,12 @@ describe('AuthorizationPolicy Module', () => {
       expect(ceoMeta.title).toBe('Lịch trình điều hành');
     });
 
-    it('getActiveMenuKeyPolicy: collapses sub-routes to parent hub key', () => {
+    it('getActiveMenuKeyPolicy: collapses sub-routes to parent hub key while keeping /kpi standalone', () => {
       expect(getActiveMenuKeyPolicy('/reports')).toBe('/reports');
       expect(getActiveMenuKeyPolicy('/revenue')).toBe('/reports');
-      expect(getActiveMenuKeyPolicy('/kpi')).toBe('/reports');
+      expect(getActiveMenuKeyPolicy('/kpi')).toBe('/kpi');
       expect(getActiveMenuKeyPolicy('/main/revenue')).toBe('/reports');
+      expect(getActiveMenuKeyPolicy('/main/kpi')).toBe('/kpi');
       expect(getActiveMenuKeyPolicy('/dossiers/xyz-123')).toBe('/dossiers');
       expect(getActiveMenuKeyPolicy('/dashboard')).toBe('/dashboard');
       expect(getActiveMenuKeyPolicy(null)).toBe('/dashboard');
@@ -634,7 +635,7 @@ describe('AuthorizationPolicy Module', () => {
       ).toBe('Công việc của tôi');
     });
 
-    it('highlights /kpi directly for Sales and Operator when /reports is not visible in sidebar, while collapsing to /reports for CEO', () => {
+    it('highlights /kpi directly as a standalone sidebar tab for Sales, Operator, and CEO between /reports and /customers', () => {
       const salesCtx: UserContext = {
         roles: ['SALES'],
         permissions: ['kpi.view', 'task.manage'],
@@ -653,7 +654,19 @@ describe('AuthorizationPolicy Module', () => {
 
       expect(getActiveMenuKeyPolicy('/kpi', ROUTE_POLICY_DEFINITIONS, salesCtx)).toBe('/kpi');
       expect(getActiveMenuKeyPolicy('/kpi', ROUTE_POLICY_DEFINITIONS, operatorCtx)).toBe('/kpi');
-      expect(getActiveMenuKeyPolicy('/kpi', ROUTE_POLICY_DEFINITIONS, ceoCtx)).toBe('/reports');
+      expect(getActiveMenuKeyPolicy('/kpi', ROUTE_POLICY_DEFINITIONS, ceoCtx)).toBe('/kpi');
+
+      const ceoVisibleSidebarPaths = getAccessibleRoutesPolicy(ceoCtx)
+        .filter((route) => isRouteVisibleInNavigation(route, ceoCtx))
+        .map((route) => route.path);
+      const reportsIdx = ceoVisibleSidebarPaths.indexOf('/reports');
+      const kpiIdx = ceoVisibleSidebarPaths.indexOf('/kpi');
+      const customersIdx = ceoVisibleSidebarPaths.indexOf('/customers');
+
+      expect(reportsIdx).toBeGreaterThan(-1);
+      expect(kpiIdx).toBe(reportsIdx + 1);
+      expect(customersIdx).toBe(kpiIdx + 1);
+      expect(getRouteMetaPolicy('/kpi', ceoCtx).title).toBe('KPI Sales');
     });
   });
 

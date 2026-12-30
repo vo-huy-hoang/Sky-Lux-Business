@@ -8,7 +8,7 @@ import { notificationSound } from '@/lib/notification-sound';
 import { safeRedirectPath } from '@/lib/session-manager';
 import { notificationsService } from '@/services/notifications.service';
 import { useAuthStore } from '@/lib/stores/auth-store';
-import { bindUIStoreCrossTabSync, useUIStore } from '@/lib/stores/ui-store';
+import { useUIStore } from '@/lib/stores/ui-store';
 import { NotificationItem, NotificationQuery } from '@/types/notification';
 import { useSseLifecycle } from '@/hooks/useSseLifecycle';
 
@@ -27,12 +27,7 @@ export function useNotificationsRealtime(options?: { enabled?: boolean }) {
 
   useEffect(() => {
     if (!enabled) return;
-    const disarmSound = notificationSound.armUnlockOnFirstGesture();
-    const unbindCrossTabSync = bindUIStoreCrossTabSync();
-    return () => {
-      disarmSound();
-      unbindCrossTabSync();
-    };
+    return notificationSound.armUnlockOnFirstGesture();
   }, [enabled]);
 
   const handleOpen = useCallback(() => {
@@ -112,7 +107,7 @@ export function useNotificationsRealtime(options?: { enabled?: boolean }) {
 
           void notificationSound.playForNotification(
             { id: newNotif.id, createdAt: newNotif.createdAt },
-            { enabled: () => useUIStore.getState().notificationSoundEnabled },
+            { enabled: true },
           );
         } else if (type === 'notification.read') {
           queryClient.invalidateQueries({

@@ -121,6 +121,44 @@ describe('OrganizationsService', () => {
     });
   });
 
+  describe('getBranding', () => {
+    it('returns only name and logoUrl scoped to organizationId', async () => {
+      repository.findOne.mockResolvedValue({
+        id: 'org-uuid',
+        name: 'Sky-Lux Travel Corporation',
+        logoUrl: 'data:image/png;base64,abc',
+      } as Organization);
+
+      const result = await service.getBranding('org-uuid');
+
+      expect(repository.findOne).toHaveBeenCalledWith({
+        where: { id: 'org-uuid' },
+        select: { id: true, name: true, logoUrl: true },
+      });
+      expect(result).toEqual({
+        name: 'Sky-Lux Travel Corporation',
+        logoUrl: 'data:image/png;base64,abc',
+      });
+    });
+
+    it('normalizes missing logoUrl to null and throws NotFoundException when absent', async () => {
+      repository.findOne.mockResolvedValueOnce({
+        id: 'org-uuid',
+        name: 'Acme Travel',
+        logoUrl: undefined,
+      } as unknown as Organization);
+      expect(await service.getBranding('org-uuid')).toEqual({
+        name: 'Acme Travel',
+        logoUrl: null,
+      });
+
+      repository.findOne.mockResolvedValueOnce(null);
+      await expect(service.getBranding('missing-org')).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+  });
+
   describe('updateProfile', () => {
     it('should update and save organization fields', async () => {
       const updateDto: UpdateOrganizationDto = {
