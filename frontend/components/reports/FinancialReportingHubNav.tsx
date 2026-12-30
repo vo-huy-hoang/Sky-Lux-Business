@@ -5,10 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   FileTextOutlined,
   BarChartOutlined,
-  RiseOutlined,
 } from '@ant-design/icons';
-import { useAuthStore } from '@/lib/stores/auth-store';
-import { isExecutiveAdmin } from '@/lib/authorization-policy';
 
 export interface ReportingTab {
   key: string;
@@ -16,7 +13,6 @@ export interface ReportingTab {
   label: string;
   description: string;
   icon: React.ReactNode;
-  executiveOnly?: boolean;
 }
 
 export const REPORTING_TABS: ReportingTab[] = [
@@ -34,14 +30,6 @@ export const REPORTING_TABS: ReportingTab[] = [
     description: 'Phân tích dòng tiền, doanh số & nhà cung cấp',
     icon: <BarChartOutlined />,
   },
-  {
-    key: 'kpi',
-    path: '/kpi',
-    label: 'Chỉ số KPI Sales',
-    description: 'Hiệu suất nhân viên & mục tiêu kinh doanh',
-    icon: <RiseOutlined />,
-    executiveOnly: true,
-  },
 ];
 
 interface FinancialReportingHubNavProps {
@@ -51,18 +39,10 @@ interface FinancialReportingHubNavProps {
 export function FinancialReportingHubNav({ className = '' }: FinancialReportingHubNavProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const user = useAuthStore((state) => state.user);
-
-  const visibleTabs = React.useMemo(() => {
-    return REPORTING_TABS.filter(
-      (tab) => !tab.executiveOnly || isExecutiveAdmin(user),
-    );
-  }, [user]);
 
   const activeTabKey = React.useMemo(() => {
     if (!pathname) return 'reports';
     if (pathname === '/revenue' || pathname.startsWith('/revenue/')) return 'revenue';
-    if (pathname === '/kpi' || pathname.startsWith('/kpi/')) return 'kpi';
     return 'reports';
   }, [pathname]);
 
@@ -83,7 +63,7 @@ export function FinancialReportingHubNav({ className = '' }: FinancialReportingH
           className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 overflow-x-auto"
           aria-label="Điều hướng Báo cáo & Tài chính"
         >
-          {visibleTabs.map((tab) => {
+          {REPORTING_TABS.map((tab) => {
             const isActive = tab.key === activeTabKey;
             return (
               <button
@@ -98,7 +78,7 @@ export function FinancialReportingHubNav({ className = '' }: FinancialReportingH
                 }`}
                 aria-current={isActive ? 'page' : undefined}
               >
-                <span className="text-base">{tab.icon}</span>
+                <span className="text-base" aria-hidden="true">{tab.icon}</span>
                 <span className="whitespace-nowrap">{tab.label}</span>
               </button>
             );

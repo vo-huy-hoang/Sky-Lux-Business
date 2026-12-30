@@ -102,7 +102,11 @@ export default function CeoDashboard() {
     queryFn: ({ signal }) => dossiersService.getDossiers({ page: 1, limit: 6 }, { signal }),
   });
 
-  const { data: monthlyTrend = [], isLoading: isLoadingTrend } = useCeoMonthlyTrend(selectedYear, undefined, allTime);
+  const { data: monthlyTrend = [], isLoading: isLoadingTrend } = useCeoMonthlyTrend(
+    selectedYear,
+    undefined,
+    allTime,
+  );
   const { data: notificationsResponse, isLoading: isLoadingNotifications } = useNotificationsQuery({ page: 1, limit: 3 });
   const submittedApprovalsQuery = useQuery({
     queryKey: queryKeys.approvals.submitted({ status: EstimateStatus.SUBMITTED }),
@@ -226,10 +230,6 @@ export default function CeoDashboard() {
         onToggleAllTime={setAllTime}
         anchorDate={anchorDate}
         onDateChange={setDateString}
-        overview={overview}
-        totalDossiers={totalDossiers}
-        pendingCount={pendingCount}
-        sortedChartBreakdown={sortedChartBreakdown}
       />
 
       <CeoMetricsGrid

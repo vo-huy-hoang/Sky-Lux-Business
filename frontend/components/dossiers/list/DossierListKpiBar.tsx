@@ -61,14 +61,27 @@ export const DossierListKpiBar: React.FC<DossierListKpiBarProps> = ({
       {kpis.map((item) => (
         <Col key={item.key} xs={24} sm={12} xl={6}>
           <Card className={cardClass}>
-            <div className="flex items-center gap-5">
+            <div className="flex items-center gap-4 sm:gap-5 min-w-0">
               <span className={`skylux-icon-bubble ${item.bubbleClass}`}>
                 {item.icon}
               </span>
-              <div>
-                <Text className="text-sm text-slate-500">{item.label}</Text>
-                <div className="mt-1 text-[30px] font-bold text-(--color-primary-900)">
-                  {isLoading ? <Skeleton.Input active size="small" /> : item.value}
+              <div className="min-w-0 overflow-hidden">
+                <Text
+                  title={item.label}
+                  className="block truncate text-sm text-slate-500"
+                >
+                  {item.label}
+                </Text>
+                <div className="mt-1 text-2xl sm:text-[30px] font-bold tabular-nums text-(--color-primary-900)">
+                  {isLoading ? (
+                    <Skeleton.Input
+                      active
+                      size="small"
+                      style={{ width: 72, minWidth: 0 }}
+                    />
+                  ) : (
+                    item.value
+                  )}
                 </div>
               </div>
             </div>

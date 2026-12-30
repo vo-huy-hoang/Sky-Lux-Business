@@ -23,7 +23,6 @@ import { useUnreadNotificationsCountQuery } from '@/hooks/useNotificationsRealti
 import { teardownSession } from '@/lib/session-manager';
 import type { UserContext } from '@/lib/routes.config';
 import { themeTokens } from '@/lib/theme/tokens.config';
-import { NotificationSoundToggle } from '@/components/layout/NotificationSoundToggle';
 
 const { Header } = Layout;
 
@@ -167,19 +166,16 @@ export function MainHeader({ routeMeta, userCtx }: MainHeaderProps) {
               }).format(new Date())}
             </Button>
           )}
-          <div className="inline-flex items-center gap-0.5">
-            <Badge count={unreadCount} size="small" offset={[-2, 5]} color="var(--color-gold)">
-              <Button
-                type="text"
-                shape="circle"
-                icon={<BellOutlined className="text-lg text-slate-600" />}
-                aria-label="Thông báo"
-                onClick={() => setNotificationsDrawerOpen(true)}
-                className="flex items-center justify-center min-w-[44px] min-h-[44px]"
-              />
-            </Badge>
-            <NotificationSoundToggle />
-          </div>
+          <Badge count={unreadCount} size="small" offset={[-2, 5]} color="var(--color-gold)">
+            <Button
+              type="text"
+              shape="circle"
+              icon={<BellOutlined className="text-lg text-slate-600" />}
+              aria-label="Thông báo"
+              onClick={() => setNotificationsDrawerOpen(true)}
+              className="flex items-center justify-center min-w-[44px] min-h-[44px]"
+            />
+          </Badge>
 
           <Dropdown
             menu={{ items: userDropdownItems }}

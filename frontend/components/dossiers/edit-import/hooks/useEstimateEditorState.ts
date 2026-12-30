@@ -1,5 +1,7 @@
 'use client';
 
+import { useFinancialTaxRates } from '@/lib/stores/financial-tax-store';
+import { applyConfiguredCostVat } from '../utils/configured-cost-vat';
 import { useState, useMemo, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { App } from 'antd';
@@ -44,6 +46,7 @@ export function useEstimateEditorState({
   latestEstimateItem,
   canOperate,
 }: UseEstimateEditorStateProps) {
+  const rates = useFinancialTaxRates();
   const { message } = App.useApp();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -56,6 +59,7 @@ export function useEstimateEditorState({
   const [editedCost, setEditedCost] = useState<
     Record<string, Partial<EditableCostRow>>
   >({});
+  const [useConfiguredCostVat, setUseConfiguredCostVat] = useState(true);
   const [addedRevenueRows, setAddedRevenueRows] = useState<
     EditableRevenueRow[]
   >([]);
@@ -129,7 +133,7 @@ export function useEstimateEditorState({
             ? (line as any).unit
             : line.unit?.name || 'PAX',
         unitPrice: Number(line.unitPrice) || 0,
-        vatRate: Number(line.vatRate) || 0,
+        vatRate: parseVatRate(line.vatRate),
         sourceAmount:
           line.sourceAmount !== null && line.sourceAmount !== undefined
             ? Number(line.sourceAmount)
@@ -152,14 +156,24 @@ export function useEstimateEditorState({
   }, [defaultRevenueRows, addedRevenueRows, deletedRevenueIds, editedRevenue]);
 
   const unvalidatedCostRows: EditableCostRow[] = useMemo(() => {
-    const all = [...defaultCostRows, ...addedCostRows].filter(
+    const initialRows = useConfiguredCostVat
+      ? defaultCostRows.map((row) => applyConfiguredCostVat(row, rates.costVatPercent))
+      : defaultCostRows;
+    const all = [...initialRows, ...addedCostRows].filter(
       (c) => !deletedCostIds.includes(c.id),
     );
     return all.map((c) => ({
       ...c,
       ...(editedCost[c.id] || {}),
     }));
-  }, [defaultCostRows, addedCostRows, deletedCostIds, editedCost]);
+  }, [defaultCostRows, addedCostRows, deletedCostIds, editedCost, useConfiguredCostVat, rates.costVatPercent]);
+
+  const configuredCostVatCount = useMemo(
+    () => defaultCostRows.filter((row) =>
+      !deletedCostIds.includes(row.id) && row.vatRate > 0 && row.vatRate !== rates.costVatPercent,
+    ).length,
+    [defaultCostRows, deletedCostIds, rates.costVatPercent],
+  );
 
   // 4. Run Pure Validation Engine
   const validationResult: ValidationResult = useMemo(() => {
@@ -174,8 +188,8 @@ export function useEstimateEditorState({
 
   // 5. Total Calculations & Canonical Valuation
   const valuation = useMemo(() => {
-    return valuateEstimate(revenueRows, costRows);
-  }, [revenueRows, costRows]);
+    return valuateEstimate(revenueRows, costRows, rates);
+  }, [revenueRows, costRows, rates]);
 
   const totalRevenueNoVat = useMemo(() => {
     return revenueRows.reduce(
@@ -204,8 +218,8 @@ export function useEstimateEditorState({
   }, [costRows]);
 
   const costSummaryRows = useMemo(() => {
-    return buildCostSummaryRows(costRows, totalRevenueNoVat);
-  }, [costRows, totalRevenueNoVat]);
+    return buildCostSummaryRows(costRows, totalRevenueNoVat, rates);
+  }, [costRows, totalRevenueNoVat, rates]);
 
   // 6. Action Handlers
   const handleRevenueCellChange = useCallback(
@@ -276,7 +290,7 @@ export function useEstimateEditorState({
         multiplier: 1,
         unit: 'PAX',
         unitPrice: 0,
-        vatRate: type === 'vat' ? 8 : 0,
+        vatRate: type === 'vat' ? rates.costVatPercent : 0,
         note: '-',
         categoryTitle,
         serviceCategory: { name: categoryTitle },
@@ -285,7 +299,7 @@ export function useEstimateEditorState({
       setAddedCostRows((prev) => [...prev, newRow]);
       message.success(`Đã thêm dòng mới vào mục ${categoryTitle}`);
     },
-    [message],
+    [message, rates.costVatPercent],
   );
 
   const handleDeleteCostRow = useCallback(
@@ -428,6 +442,9 @@ export function useEstimateEditorState({
   return {
     revenueRows,
     costRows,
+    configuredCostVatCount,
+    useConfiguredCostVat,
+    setUseConfiguredCostVat,
     issuesList,
     errorCount,
     warningCount,

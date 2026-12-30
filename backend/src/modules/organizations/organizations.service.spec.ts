@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { NotFoundException, ConflictException } from '@nestjs/common';
+import { NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
 import { OrganizationsService } from './organizations.service';
 import { Organization } from './entities/organization.entity';
@@ -121,6 +121,44 @@ describe('OrganizationsService', () => {
     });
   });
 
+  describe('getBranding', () => {
+    it('returns only name and logoUrl scoped to organizationId', async () => {
+      repository.findOne.mockResolvedValue({
+        id: 'org-uuid',
+        name: 'Sky-Lux Travel Corporation',
+        logoUrl: 'data:image/png;base64,abc',
+      } as Organization);
+
+      const result = await service.getBranding('org-uuid');
+
+      expect(repository.findOne).toHaveBeenCalledWith({
+        where: { id: 'org-uuid' },
+        select: { id: true, name: true, logoUrl: true },
+      });
+      expect(result).toEqual({
+        name: 'Sky-Lux Travel Corporation',
+        logoUrl: 'data:image/png;base64,abc',
+      });
+    });
+
+    it('normalizes missing logoUrl to null and throws NotFoundException when absent', async () => {
+      repository.findOne.mockResolvedValueOnce({
+        id: 'org-uuid',
+        name: 'Acme Travel',
+        logoUrl: undefined,
+      } as unknown as Organization);
+      expect(await service.getBranding('org-uuid')).toEqual({
+        name: 'Acme Travel',
+        logoUrl: null,
+      });
+
+      repository.findOne.mockResolvedValueOnce(null);
+      await expect(service.getBranding('missing-org')).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+  });
+
   describe('updateProfile', () => {
     it('should update and save organization fields', async () => {
       const updateDto: UpdateOrganizationDto = {
@@ -176,6 +214,25 @@ describe('OrganizationsService', () => {
   });
 
   describe('updateSetting', () => {
+    it('rejects invalid financial tax settings before saving', async () => {
+      await expect(service.updateSetting('org-uuid', 'finance.vat', {
+        revenueVatPercent: 8, costVatPercent: 101,
+      })).rejects.toThrow(BadRequestException);
+      expect(mockSettingRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('reads financial tax settings for the requested organization', async () => {
+      repository.findOne.mockResolvedValue(mockOrganization);
+      mockSettingRepository.findOne.mockResolvedValue({
+        value: { revenueVatPercent: 20, costVatPercent: 5 },
+      } as any);
+      await expect(service.getFinancialTaxSettings('org-uuid'))
+        .resolves.toEqual({ revenueVatPercent: 20, costVatPercent: 5 });
+      expect(mockSettingRepository.findOne).toHaveBeenCalledWith({
+        where: { organizationId: 'org-uuid', key: 'finance.vat' },
+      });
+    });
+
     it('should throw NotFoundException if organization does not exist', async () => {
       repository.findOne.mockResolvedValue(null);
 

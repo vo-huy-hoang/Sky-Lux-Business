@@ -4,6 +4,7 @@ import '@testing-library/jest-dom';
 import dayjs from 'dayjs';
 
 import CeoExportActions from '@/components/ceo/widgets/CeoExportActions';
+import { useAuthStore } from '@/lib/stores/auth-store';
 import CeoMetricsGrid from '@/components/ceo/widgets/CeoMetricsGrid';
 import CeoRevenueTrendWidget from '@/components/ceo/widgets/CeoRevenueTrendWidget';
 import CeoPerformanceTable, {
@@ -50,26 +51,51 @@ beforeAll(() => {
 
 describe('Ticket 04: Decomposed Dashboard Sub-Widgets', () => {
   describe('CeoExportActions', () => {
-    it('renders report period selection and export buttons', () => {
+    it('renders report period selection and Report Center link instead of duplicate export buttons', () => {
+      useAuthStore.setState({
+        user: {
+          id: 'ceo-1',
+          roles: ['CEO_ADMIN'],
+          permissions: ['*'],
+        } as any,
+        isAuthenticated: true,
+        hasHydrated: true,
+      });
+
       const onToggleAllTime = jest.fn();
       const onDateChange = jest.fn();
 
-      render(
+      const { rerender } = render(
         <CeoExportActions
           allTime={false}
           onToggleAllTime={onToggleAllTime}
           anchorDate={dayjs('2026-10-01')}
           onDateChange={onDateChange}
-          overview={{ totalRevenue: 500000000, totalProfit: 100000000 }}
-          totalDossiers={12}
-          pendingCount={3}
-          sortedChartBreakdown={[{ name: 'Inbound', amount: 500000000 }]}
         />,
       );
 
       expect(screen.getByText('Kỳ báo cáo')).toBeInTheDocument();
-      expect(screen.getByText('Xuất PDF')).toBeInTheDocument();
-      expect(screen.getByText('Xuất Excel')).toBeInTheDocument();
+      const reportHubLink = screen.getByRole('link', { name: /Trung tâm báo cáo/i });
+      expect(reportHubLink).toHaveAttribute('href', '/reports');
+      expect(screen.queryByRole('button', { name: /Xuất PDF/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Xuất Excel/i })).not.toBeInTheDocument();
+
+      useAuthStore.setState({
+        user: {
+          id: 'limited-1',
+          roles: ['SALES'],
+          permissions: ['dossier.view'],
+        } as any,
+      });
+      rerender(
+        <CeoExportActions
+          allTime={false}
+          onToggleAllTime={onToggleAllTime}
+          anchorDate={dayjs('2026-10-01')}
+          onDateChange={onDateChange}
+        />,
+      );
+      expect(screen.queryByRole('link', { name: /Trung tâm báo cáo/i })).not.toBeInTheDocument();
     });
   });
 

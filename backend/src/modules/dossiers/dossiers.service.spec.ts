@@ -226,6 +226,27 @@ describe('DossiersService', () => {
   });
 
   describe('PDF director signature', () => {
+    it('uses the signed-in CEO profile for a dossier PDF', async () => {
+      mockUserRepository.findOne.mockResolvedValueOnce({
+        fullName: 'Nguyễn Viết Trãi',
+      });
+
+      const director = await service['findReportDirector']('org-uuid', {
+        ...mockUserPayload,
+        roles: ['CEO_ADMIN'],
+      });
+
+      expect(director?.fullName).toBe('Nguyễn Viết Trãi');
+      expect(mockUserRepository.findOne).toHaveBeenCalledWith({
+        where: {
+          id: 'user-uuid',
+          organizationId: 'org-uuid',
+          status: 'ACTIVE',
+        },
+        select: { id: true, fullName: true },
+      });
+    });
+
     it('uses the active company CEO profile for the organization', async () => {
       mockUserRepository.findOne.mockResolvedValueOnce({ fullName: 'Trần Minh Anh' });
 
@@ -363,6 +384,32 @@ describe('DossiersService', () => {
         expect.stringContaining('dossier.startDate <= :scheduleTo'),
         expect.anything(),
       );
+    });
+
+    it('starts the summary while the page query is still running', async () => {
+      let resolvePage!: (value: [Dossier[], number]) => void;
+      const listQb = createMockSelectQueryBuilder({
+        getManyAndCount: jest.fn(
+          () =>
+            new Promise<[Dossier[], number]>((resolve) => {
+              resolvePage = resolve;
+            }),
+        ),
+      });
+      const summaryQb = createMockSelectQueryBuilder({
+        getRawOne: jest.fn().mockResolvedValue({ total: '0' }),
+      });
+      (repository.createQueryBuilder as jest.Mock)
+        .mockReturnValueOnce(listQb)
+        .mockReturnValueOnce(summaryQb);
+
+      const result = service.findAll(mockUserPayload, { page: 1, limit: 10 });
+      expect(summaryQb.getRawOne).toHaveBeenCalled();
+      resolvePage([[], 0]);
+      await expect(result).resolves.toMatchObject({
+        data: [],
+        meta: { total: 0 },
+      });
     });
 
     it('should return scoped meta.summary respecting visibility scope, filters, and non-deleted dossiers', async () => {

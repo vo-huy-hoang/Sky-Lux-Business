@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { Avatar, Empty, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Avatar, Empty, Grid, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import { FileExcelOutlined } from '@ant-design/icons';
 import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
 import { UserContextForDelete } from '@/lib/dossier-delete-policy';
@@ -45,29 +45,33 @@ export const DossierArchivedTable: React.FC<DossierArchivedTableProps> = ({
   onRestore,
   onOpenPurgeModal,
 }) => {
+  const screens = Grid.useBreakpoint();
+  const pinActionsRight = screens.md !== false;
+
   const columns = useMemo(
     () => [
       {
         title: 'Mã hồ sơ',
         dataIndex: 'displayCode',
         key: 'code',
-        width: 200,
+        width: 205,
         render: (_: unknown, record: DossierItem) => (
-          <Space className="max-w-full flex-wrap whitespace-normal font-mono font-bold text-slate-700">
-            <FileExcelOutlined className="text-slate-400" />
-            <span className="min-w-0 break-all">{getDisplayCode(record)}</span>
+          <Space size={6} className="max-w-full whitespace-normal font-mono font-bold text-slate-700">
+            <FileExcelOutlined className="shrink-0 text-slate-400" />
+            <span className="min-w-0 break-words [overflow-wrap:anywhere]">{getDisplayCode(record)}</span>
           </Space>
         ),
       },
       {
         title: 'Tên tour / Tuyến đường',
         key: 'nameRoute',
+        width: 230,
         render: (_: unknown, record: DossierItem) => (
-          <div className="flex flex-col">
-            <Text strong className="text-slate-900">
+          <div className="flex min-w-0 flex-col">
+            <Text strong className="max-w-full whitespace-normal break-words text-slate-900">
               {record.name}
             </Text>
-            <Text type="secondary" className="text-xs">
+            <Text type="secondary" className="max-w-full whitespace-normal break-words text-xs">
               {record.route || 'Chưa cập nhật tuyến'}
             </Text>
           </div>
@@ -78,11 +82,11 @@ export const DossierArchivedTable: React.FC<DossierArchivedTableProps> = ({
         key: 'customer',
         width: 200,
         render: (_: unknown, record: DossierItem) => (
-          <div className="flex flex-col">
-            <Text strong>
+          <div className="flex min-w-0 flex-col">
+            <Text strong className="max-w-full whitespace-normal break-words">
               {record.customer?.displayName || 'Chưa liên kết khách hàng'}
             </Text>
-            <Text type="secondary" className="text-xs">
+            <Text type="secondary" className="max-w-full break-words text-xs">
               {getDisplayCode(record.customer) || '-'}
             </Text>
           </div>
@@ -92,27 +96,27 @@ export const DossierArchivedTable: React.FC<DossierArchivedTableProps> = ({
         title: 'Trạng thái trước xóa',
         dataIndex: 'status',
         key: 'status',
-        width: 140,
+        width: 148,
         render: (value: string) => {
           const config = getDossierStatusMeta(value);
-          return <Tag className={config.className}>{config.label}</Tag>;
+          return <Tag className={`${config.className} whitespace-nowrap`}>{config.label}</Tag>;
         },
       },
       {
         title: 'Người thực hiện xóa',
         key: 'deleter',
-        width: 180,
+        width: 190,
         render: (_: unknown, record: DossierItem) => (
-          <Space size={8}>
-            <Avatar size={26} className="bg-slate-200 text-slate-700">
+          <div className="flex min-w-0 items-center gap-2">
+            <Avatar size={26} className="shrink-0 bg-slate-200 text-slate-700">
               {(
                 record.deletedByUser?.fullName ||
                 record.salesUser?.fullName ||
                 '?'
               ).charAt(0)}
             </Avatar>
-            <div className="flex flex-col">
-              <Text className="text-xs font-medium">
+            <div className="flex min-w-0 flex-col">
+              <Text className="max-w-full truncate text-xs font-medium">
                 {record.deletedByUser?.fullName ||
                   record.salesUser?.fullName ||
                   'Hệ thống'}
@@ -120,13 +124,13 @@ export const DossierArchivedTable: React.FC<DossierArchivedTableProps> = ({
               {record.deletedByUser?.email && (
                 <Text
                   type="secondary"
-                  className="text-[11px] truncate max-w-[140px]"
+                  className="max-w-full truncate text-[11px]"
                 >
                   {record.deletedByUser.email}
                 </Text>
               )}
             </div>
-          </Space>
+          </div>
         ),
       },
       {
@@ -134,7 +138,11 @@ export const DossierArchivedTable: React.FC<DossierArchivedTableProps> = ({
         dataIndex: 'deletedAt',
         key: 'deletedAt',
         width: 155,
-        render: formatDate,
+        render: (value?: string) => (
+          <span className="whitespace-nowrap tabular-nums">
+            {formatDate(value)}
+          </span>
+        ),
       },
       {
         title: 'Lý do xóa',
@@ -145,7 +153,7 @@ export const DossierArchivedTable: React.FC<DossierArchivedTableProps> = ({
           <Tooltip title={reason || 'Không ghi nhận lý do'}>
             <Text
               ellipsis
-              className="text-xs text-slate-600 italic max-w-[190px] block"
+              className="block max-w-full text-xs text-slate-600 italic"
             >
               {reason || 'Không ghi nhận lý do'}
             </Text>
@@ -155,7 +163,8 @@ export const DossierArchivedTable: React.FC<DossierArchivedTableProps> = ({
       {
         title: 'Thao tác',
         key: 'actions',
-        width: 195,
+        width: 212,
+        fixed: pinActionsRight ? ('right' as const) : undefined,
         render: (_: unknown, record: DossierItem) => (
           <DossierArchivedRowActions
             record={record}
@@ -171,6 +180,7 @@ export const DossierArchivedTable: React.FC<DossierArchivedTableProps> = ({
       },
     ],
     [
+      pinActionsRight,
       currentUser,
       hasPermission,
       hasRole,
@@ -181,23 +191,33 @@ export const DossierArchivedTable: React.FC<DossierArchivedTableProps> = ({
     ],
   );
 
+  const tableScrollX = useMemo(
+    () =>
+      columns.reduce(
+        (sum, col) => sum + (typeof col.width === 'number' ? col.width : 160),
+        0,
+      ),
+    [columns],
+  );
+
   return (
     <Table
       dataSource={dossiers}
       columns={columns}
       rowKey="id"
       loading={isLoading}
-      className={isOperator ? 'op-table' : 'skylux-table'}
+      className={`${isOperator ? 'op-table' : 'skylux-table'} dossier-list-table`}
       locale={{
         emptyText: (
           <Empty description="Thùng rác đang trống. Chưa có hồ sơ nào bị xóa." />
         ),
       }}
-      scroll={{ x: 1300 }}
+      scroll={{ x: tableScrollX }}
       pagination={{
         current: page,
         pageSize,
         total,
+        responsive: true,
         showSizeChanger: true,
         pageSizeOptions: ['10', '20', '50'],
         showTotal: (t) =>

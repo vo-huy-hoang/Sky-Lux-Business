@@ -17,8 +17,9 @@ import {
 
 const PAGE_LIMIT = 100;
 const MAX_PAGINATION_PAGES = 20;
+const PARALLEL_PAGE_REQUESTS = 3;
 
-async function fetchAllMatchingDossiers(
+export async function fetchAllMatchingDossiers(
   baseParams: QueryDossierParams,
   signal?: AbortSignal,
 ): Promise<DossierItem[]> {
@@ -32,14 +33,17 @@ async function fetchAllMatchingDossiers(
     MAX_PAGINATION_PAGES,
   );
 
-  for (let page = 2; page <= totalPages; page++) {
-    const nextPage = await dossiersService.getDossiers(
-      { ...baseParams, page, limit: PAGE_LIMIT },
-      { signal },
+  // Keep pagination ordered while avoiding a full round trip per page.
+  for (let page = 2; page <= totalPages; page += PARALLEL_PAGE_REQUESTS) {
+    const pages = await Promise.all(
+      Array.from({ length: Math.min(PARALLEL_PAGE_REQUESTS, totalPages - page + 1) }, (_, index) =>
+        dossiersService.getDossiers(
+          { ...baseParams, page: page + index, limit: PAGE_LIMIT },
+          { signal },
+        ),
+      ),
     );
-    if (nextPage.data?.length) {
-      collected.push(...nextPage.data);
-    }
+    pages.forEach((nextPage) => collected.push(...(nextPage.data || [])));
   }
 
   return collected;

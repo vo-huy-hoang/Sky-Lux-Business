@@ -1,3 +1,4 @@
+import { OrganizationSetting } from '../organizations/entities/organization-setting.entity';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Estimate } from '../estimates/entities/estimate.entity';
@@ -11,6 +12,7 @@ import { FinancialReadModelService } from './financial-read-model.service';
       Estimate,
       EstimateRevenueLine,
       EstimateCostLine,
+      OrganizationSetting,
     ]),
   ],
   providers: [FinancialReadModelService],

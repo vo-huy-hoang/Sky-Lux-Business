@@ -1,5 +1,7 @@
 'use client';
 
+import { FinancialTaxSettingsCard } from '@/components/settings/FinancialTaxSettingsCard';
+import { FINANCIAL_TAX_SETTING_KEY } from '@/lib/financial-tax-settings';
 import React, { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { App, Button, Card, Empty, Skeleton, Switch, Tag, Typography } from 'antd';
@@ -103,6 +105,7 @@ export default function SettingsPage() {
   return <div className="grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_320px]">
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
       {catalogs.map(({ title, icon, query }) => <CatalogCard key={title} title={title} icon={icon} items={query.data?.data} loading={query.isLoading} />)}
+      <FinancialTaxSettingsCard value={settingMap[FINANCIAL_TAX_SETTING_KEY]} loading={settings.isLoading} error={settings.isError} />
       <Card className="ceo-card lg:col-span-2" title="Cấu hình Import Excel">
         <div className="grid grid-cols-1 gap-x-8 md:grid-cols-2">
           {[

@@ -3,7 +3,7 @@
 import React, { createContext, useContext } from 'react';
 import { FinancialReportingHubNav } from './FinancialReportingHubNav';
 
-const FINANCIAL_HUB_PATHS = ['/reports', '/revenue', '/kpi'] as const;
+const FINANCIAL_HUB_PATHS = ['/reports', '/revenue'] as const;
 
 const FinancialReportingHubContext = createContext(false);
 
@@ -33,7 +33,7 @@ interface FinancialReportingShellProps {
 }
 
 /**
- * Shared layout container across /reports, /revenue, and /kpi.
+ * Shared layout container across /reports and /revenue.
  * Inside MainLayout, FinancialReportingHubNav is rendered once at the persistent
  * layout level so switching tabs never unmounts or shifts the navigation bar.
  * When a page is rendered standalone (e.g. unit tests), the shell renders it fallback.

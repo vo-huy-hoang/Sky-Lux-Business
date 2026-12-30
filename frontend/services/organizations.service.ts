@@ -1,5 +1,7 @@
+import type { FinancialTaxRates } from '@/lib/financial-tax-settings';
 import { http, RequestOptions } from '@/lib/http-transport';
 import {
+  OrganizationBranding,
   OrganizationItem,
   OrganizationSettingItem,
   OrganizationSettings,
@@ -32,6 +34,15 @@ export const organizationsService = {
   },
 
   /**
+   * Lấy tên và logo tùy chỉnh của tổ chức cho các tài liệu xuất PDF (mọi vai trò trong tổ chức)
+   */
+  getBranding: (options?: RequestOptions): Promise<OrganizationBranding> => {
+    return http.get<OrganizationBranding>('/organization/branding', {
+      signal: options?.signal,
+    });
+  },
+
+  /**
    * API-ORG-002: Cập nhật thông tin tổ chức/doanh nghiệp
    */
   updateProfile: (data: Partial<OrganizationItem>): Promise<OrganizationItem> => {
@@ -42,6 +53,12 @@ export const organizationsService = {
     const body = new FormData();
     body.append('file', file);
     return http.post<OrganizationItem>('/organization/logo', body);
+  },
+
+  getFinancialTaxSettings: (options?: RequestOptions): Promise<FinancialTaxRates> => {
+    return http.get<FinancialTaxRates>('/organization/financial-tax-settings', {
+      signal: options?.signal,
+    });
   },
 
   /**
@@ -65,6 +82,8 @@ export const organizationsService = {
     );
   },
 };
+
+export type { OrganizationBranding };
 
 export interface CreateOrganizationInput {
   name: string;

@@ -1177,6 +1177,7 @@ export class CustomersService {
       ) as typeof dossier.operatorUser;
     });
 
+    const taxRates = await this.financialReadModel.getFinancialTaxRates(organizationId);
     // Compute canonical valued totalRevenue via FinancialReadModel (strictly latest non-deleted APPROVED)
     const enrichedItems = items.map((item) => {
       if (item.estimates && item.estimates.length > 0) {
@@ -1184,6 +1185,7 @@ export class CustomersService {
           const valuation = this.financialReadModel.valuateLoadedEstimate(
             est.revenueLines || [],
             [],
+            taxRates,
           );
           return {
             ...est,

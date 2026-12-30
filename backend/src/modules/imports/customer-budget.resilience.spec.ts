@@ -246,7 +246,7 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     // Verify Cost Lines created
     const costLines = savedEntities.get('EstimateCostLine') || [];
     expect(costLines).toHaveLength(2);
-    expect(costLines[0].grossAmount).toBe(30000000 * 1.08); // 8% VAT default for section I
+    expect(costLines[0].grossAmount).toBe(30000000 * 1.10); // Default cost VAT for section I
     expect(costLines[1].grossAmount).toBe(22500000); // 0% VAT for section II
   });
 
@@ -747,7 +747,7 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     expect(parsed.__costLines[0].unitPrice).toBe(150000);
   });
 
-  it('correctly reconciles net profit using the standard 1.08 travel agency VAT divisor', () => {
+  it('reconciles net profit using the fixed 10% cost divisor', () => {
     const revenueLines = [
       { quantity: 30, unitPrice: 4500000 },
       { quantity: 2, unitPrice: 3150000 },
@@ -769,14 +769,14 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
         description: 'Chi phí chưa VAT',
       },
     ];
-    // Source summary from Excel computed with 1.08 divisor:
+    // Source summary using separate revenue and cost divisors:
     // Net Revenue = 145,800,000 / 1.08 = 135,000,000
-    // Net Cost = 196,310,006 / 1.08 + 4,850,000 = 186,618,524.07407406
-    // Net Profit = 135,000,000 - 186,618,524.07407406 = -51,618,524.07407406
+    // Net Cost = 196,310,006 / 1.10 + 4,850,000
+    // Net Profit = 135,000,000 - (196,310,006 / 1.10 + 4,850,000)
     const sourceSummary = {
       totalRevenue: 145800000,
       totalCost: 201160006,
-      totalProfit: -51618524.07407406,
+      totalProfit: 135000000 - (196310006 / 1.10 + 4850000),
     };
 
     const rec = computeFinancialReconciliation(
@@ -787,9 +787,9 @@ describe('Customer Budget Import - E2E Resilience & Stress Verification Suite', 
     expect(rec.status).toBe('MATCHED');
     expect(rec.calculatedRevenue).toBe(145800000);
     expect(rec.calculatedCost).toBe(201160006);
-    expect(rec.calculatedGrossProfit).toBeCloseTo(-51618524.074, 2);
+    expect(rec.calculatedGrossProfit).toBeCloseTo(135000000 - (196310006 / 1.10 + 4850000), 2);
     expect(rec.profitDelta).toBeLessThan(1);
-    expect(rec.calculatedProfitMarginPercent).toBe(-38.24);
+    expect(rec.calculatedProfitMarginPercent).toBe(-35.79);
   });
 
   it('persists startDate, endDate, and default revenueRecognitionDate (endDate || startDate) on dossier confirmation, and allows missing-date warning confirmation', async () => {

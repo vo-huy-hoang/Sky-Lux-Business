@@ -10,10 +10,9 @@ import { useAuthStore } from '@/lib/stores/auth-store';
 import { OperatorSalesSummaryItem } from '@/types/dashboard';
 import { formatCurrency } from '@/lib/financial-calculations';
 import { themeTokens } from '@/lib/theme/tokens.config';
-import { FinancialReportingShell } from '@/components/reports/FinancialReportingShell';
 import KpiDashboard from './components/KpiDashboard';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 function money(value?: number | null) {
   return formatCurrency(value);
@@ -228,37 +227,12 @@ function SalesPerformance() {
 }
 
 export default function KpiPage() {
-  const isExecutiveAdmin = useAuthStore((state) => Boolean(state.isExecutiveAdmin?.()));
-  const isOperator = useAuthStore((state) => Boolean(state.isOperator?.()));
-  const canViewTeam = useAuthStore((state) =>
-    Boolean(state.hasPermission?.('kpi.view.team') || state.hasPermission?.('kpi.view.all')),
-  );
   const canViewOperatorRanking = useAuthStore((state) =>
     Boolean(state.hasPermission?.('dashboard.operator')),
   );
-  const showManagementView =
-    isExecutiveAdmin || isOperator || canViewTeam || canViewOperatorRanking;
 
   return (
-    <FinancialReportingShell showNav={isExecutiveAdmin}>
-      {/* Header Banner chỉ hiển thị khi dùng trang KPI độc lập ngoài Trung tâm Báo cáo của CEO */}
-      {!isExecutiveAdmin && (
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
-          <div>
-            <Title level={3} style={{ marginBottom: 2, color: themeTokens.neutral.text }}>
-              {showManagementView
-                ? 'Bảng điều khiển KPI (KPI Dashboard)'
-                : 'KPI cá nhân của tôi'}
-            </Title>
-            <Text type="secondary" className="text-sm">
-              {showManagementView
-                ? 'Theo dõi, phân tích tiến độ hoàn thành mục tiêu KPI của cá nhân và phòng ban.'
-                : 'Theo dõi chỉ tiêu KPI được giao và mục tiêu cá nhân theo từng kỳ.'}
-            </Text>
-          </div>
-        </div>
-      )}
-
+    <div className="space-y-4">
       {canViewOperatorRanking ? (
         <Tabs
           defaultActiveKey="1"
@@ -278,6 +252,6 @@ export default function KpiPage() {
       ) : (
         <KpiDashboard />
       )}
-    </FinancialReportingShell>
+    </div>
   );
 }

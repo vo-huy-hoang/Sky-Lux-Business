@@ -97,7 +97,7 @@ describe('customer-budget.parser', () => {
         supplierName: 'Công ty Vé Hội An',
         quantity: 30,
         unitPrice: 80000,
-        vatRate: 8,
+        vatRate: 10,
         sourceAmount: 2400000,
       }),
     );
@@ -467,9 +467,14 @@ describe('customer-budget.parser', () => {
     xlsx.utils.book_append_sheet(workbook, sheet, 'DỰ TOÁN');
 
     const row = parseCustomerBudgetWorkbook(workbook, {
-      defaultSectionIVatRate: 8,
+      defaultSectionIVatRate: 12,
     });
-    expect(row.__costLines[0].vatRate).toBe(8);
+    expect(row.__costLines[0].vatRate).toBe(12);
+
+    sheet['B20'] = { v: 'DỊCH VỤ CÓ VAT (8%)', t: 's' };
+    expect(parseCustomerBudgetWorkbook(workbook, {
+      defaultSectionIVatRate: 12,
+    }).__costLines[0].vatRate).toBe(8);
   });
 
   it('computes 2-way financial reconciliation and detects discrepancies', () => {
@@ -509,12 +514,12 @@ describe('customer-budget.parser', () => {
     expect(reconciliation).toBeDefined();
     expect(reconciliation?.calculatedRevenue).toBe(20000000);
     expect(reconciliation?.calculatedCost).toBe(12000000);
-    // When source profit is unset, canonical ADR-0002 net profit applies (20M/1.08 - 12M/1.08)
+    // When source profit is unset, net profit uses the revenue and cost divisors separately
     expect(reconciliation?.calculatedGrossProfit).toBeCloseTo(
-      (20000000 - 12000000) / 1.08,
+      20000000 / 1.08 - 12000000 / 1.10,
       2,
     );
-    expect(reconciliation?.calculatedProfitMarginPercent).toBe(40);
+    expect(reconciliation?.calculatedProfitMarginPercent).toBe(41.09);
     // Discrepancy detected because 15,000,000 in Excel != 12,000,000 calculated
     expect(reconciliation?.status).toBe('MISMATCH');
     expect(reconciliation?.costDelta).toBe(3000000);

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { App, Card, Tabs, Table, Button, Tag, Space, Progress, DatePicker, Select, Tooltip } from 'antd';
 import {
   PlusOutlined,
@@ -16,7 +16,7 @@ import {
 import {
   useKpiMe,
   useAllKpis,
-  useSalesKpis,
+  useAssignableUsers,
   useRecordManualKpiActual,
   useToggleKpiResultLock,
 } from '@/hooks/use-kpis';
@@ -30,6 +30,8 @@ import {
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { canManageKpiCatalog } from '@/lib/authorization-policy';
 import {
+  KpiEmployeeOption,
+  buildKpiEmployeeFilterOptions,
   buildKpiScopeFilterBadges,
   canSelfManageKpi,
   formatKpiMetricValue,
@@ -65,8 +67,8 @@ export default function KpiDashboard() {
   const [pendingFilesByTarget, setPendingFilesByTarget] = useState<Record<string, File[]>>({});
   const [selectedPeriod, setSelectedPeriod] = useState<KpiPeriodType>(KpiPeriodType.MONTHLY);
   const [selectedDate, setSelectedDate] = useState<dayjs.Dayjs | null>(null);
+  const [selectedEmployee, setSelectedEmployee] = useState<KpiEmployeeOption | null>(null);
   const [allPage, setAllPage] = useState(1);
-  const [salesPage, setSalesPage] = useState(1);
   const teamPageSize = 20;
   const authUser = useAuthStore((state) => state.user);
   const currentUserId = authUser?.id;
@@ -85,26 +87,37 @@ export default function KpiDashboard() {
     periodEnd,
   }, activeTab === 'me');
 
+  const isTeamTabActive = canViewTeam && activeTab === 'all';
+  const selectedUserId = selectedEmployee?.value;
+
   const { data: allKpisResp, isLoading: isLoadingAll, refetch: refetchAll } = useAllKpis({
     periodType: selectedPeriod,
     periodStart,
     periodEnd,
+    userId: selectedUserId,
     page: allPage,
     pageSize: teamPageSize,
-  }, canViewTeam && activeTab === 'all');
+  }, isTeamTabActive);
 
-  const { data: salesKpisResp, isLoading: isLoadingSales, refetch: refetchSales } = useSalesKpis({
-    periodType: selectedPeriod,
-    periodStart,
-    periodEnd,
-    page: salesPage,
-    pageSize: teamPageSize,
-  }, canViewTeam && activeTab === 'sales');
+  const { data: assigneesResp, isLoading: isLoadingAssignees } = useAssignableUsers(
+    isTeamTabActive,
+  );
 
   const myKpis: KpiResultData[] = myKpisResp?.data || [];
-  const allKpis: KpiResultData[] = allKpisResp?.data || [];
-  const salesKpis: KpiResultData[] = salesKpisResp?.data || [];
-  const scopeLookups = useKpiScopeLookups([...allKpis, ...salesKpis]);
+  const allKpis: KpiResultData[] = useMemo(
+    () => allKpisResp?.data || [],
+    [allKpisResp?.data],
+  );
+  const employeeFilterOptions = useMemo(
+    () =>
+      buildKpiEmployeeFilterOptions(
+        assigneesResp?.data || [],
+        allKpis,
+        selectedEmployee,
+      ),
+    [assigneesResp?.data, allKpis, selectedEmployee],
+  );
+  const scopeLookups = useKpiScopeLookups(allKpis);
   const recordManualMutation = useRecordManualKpiActual();
   const toggleLockMutation = useToggleKpiResultLock();
 
@@ -136,10 +149,8 @@ export default function KpiDashboard() {
   const handleRefresh = () => {
     if (activeTab === 'me') {
       refetchMe();
-    } else if (activeTab === 'all') {
-      refetchAll();
     } else {
-      refetchSales();
+      refetchAll();
     }
   };
 
@@ -335,33 +346,6 @@ export default function KpiDashboard() {
     }] : []),
   ];
 
-  const renderTeamTable = (
-    dataSource: KpiResultData[],
-    loading: boolean,
-    currentPage: number,
-    totalItems: number | undefined,
-    onPageChange: (page: number) => void,
-  ) => (
-    <Table
-      dataSource={dataSource}
-      columns={columns}
-      rowKey={(record) => record.target.id}
-      loading={loading}
-      onRow={(record) => ({
-        onClick: () => setInspectedKpi(record),
-        className: 'cursor-pointer',
-      })}
-      pagination={{
-        current: currentPage,
-        pageSize: teamPageSize,
-        total: totalItems ?? dataSource.length,
-        onChange: onPageChange,
-        showSizeChanger: false,
-      }}
-      className="mt-4 border border-[var(--color-border)] rounded-lg overflow-hidden"
-    />
-  );
-
   return (
     <Card className="shadow-xs border-[var(--color-border)]" styles={{ body: { padding: '20px 24px' } }}>
       <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
@@ -373,7 +357,6 @@ export default function KpiDashboard() {
             onChange={(value) => {
               setSelectedPeriod(value);
               setAllPage(1);
-              setSalesPage(1);
             }}
             options={[
               { value: KpiPeriodType.MONTHLY, label: 'Hàng tháng' },
@@ -389,10 +372,36 @@ export default function KpiDashboard() {
             onChange={(date) => {
               setSelectedDate(date);
               setAllPage(1);
-              setSalesPage(1);
             }}
             allowClear={false}
           />
+          {isTeamTabActive && (
+            <Select
+              size="large"
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              aria-label="Lọc theo nhân viên"
+              placeholder="Tất cả nhân viên"
+              loading={isLoadingAssignees}
+              value={selectedUserId}
+              onChange={(value, option) => {
+                if (!value) {
+                  setSelectedEmployee(null);
+                } else {
+                  const matched =
+                    !Array.isArray(option) && option && 'label' in option
+                      ? String(option.label)
+                      : employeeFilterOptions.find((item) => item.value === value)
+                          ?.label || value;
+                  setSelectedEmployee({ value, label: matched });
+                }
+                setAllPage(1);
+              }}
+              options={employeeFilterOptions}
+              style={{ minWidth: 220 }}
+            />
+          )}
           <Button size="large" icon={<ReloadOutlined />} onClick={handleRefresh}>
             Làm mới
           </Button>
@@ -420,7 +429,7 @@ export default function KpiDashboard() {
               Lập KPI cá nhân
             </Button>
           )}
-          {canManage && canViewTeam && (activeTab === 'all' || activeTab === 'sales') && (
+          {canManage && isTeamTabActive && (
             <Button
               type="primary"
               icon={<PlusOutlined />}
@@ -486,27 +495,25 @@ export default function KpiDashboard() {
                       <TeamOutlined /> Quản lý KPI Nhân viên
                     </span>
                   ),
-                  children: renderTeamTable(
-                    allKpis,
-                    isLoadingAll,
-                    allPage,
-                    allKpisResp?.meta?.total,
-                    setAllPage,
-                  ),
-                },
-                {
-                  key: 'sales',
-                  label: (
-                    <span className="font-semibold inline-flex items-center gap-2">
-                      <TeamOutlined /> KPI Sales
-                    </span>
-                  ),
-                  children: renderTeamTable(
-                    salesKpis,
-                    isLoadingSales,
-                    salesPage,
-                    salesKpisResp?.meta?.total,
-                    setSalesPage,
+                  children: (
+                    <Table
+                      dataSource={allKpis}
+                      columns={columns}
+                      rowKey={(record) => record.target.id}
+                      loading={isLoadingAll}
+                      onRow={(record) => ({
+                        onClick: () => setInspectedKpi(record),
+                        className: 'cursor-pointer',
+                      })}
+                      pagination={{
+                        current: allPage,
+                        pageSize: teamPageSize,
+                        total: allKpisResp?.meta?.total ?? allKpis.length,
+                        onChange: setAllPage,
+                        showSizeChanger: false,
+                      }}
+                      className="mt-4 border border-[var(--color-border)] rounded-lg overflow-hidden"
+                    />
                   ),
                 },
               ]

@@ -1,5 +1,6 @@
 "use client";
 
+import { useFinancialTaxRates } from '@/lib/stores/financial-tax-store';
 import React from "react";
 import { CalculatorOutlined } from "@ant-design/icons";
 import type { ImportSummary } from "../../hooks/useImportValidation";
@@ -12,6 +13,7 @@ export interface ImportCostSummaryTableProps {
 export const ImportCostSummaryTable: React.FC<ImportCostSummaryTableProps> = ({
   summary,
 }) => {
+  const rates = useFinancialTaxRates();
   return (
     <div className="border border-slate-200/90 rounded-2xl p-4 bg-white shadow-xs overflow-hidden">
       <div className="pb-3 mb-2 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
@@ -50,7 +52,7 @@ export const ImportCostSummaryTable: React.FC<ImportCostSummaryTableProps> = ({
           <tbody className="divide-y divide-slate-100 text-slate-800">
             <tr className="hover:bg-slate-50/70">
               <td className="py-2.5 px-3 font-semibold text-slate-800">
-                Dịch vụ 10%
+                Dịch vụ {rates.costVatPercent}%
               </td>
               <td className="py-2.5 px-3 text-right font-mono">
                 {formatVND(summary.service10.customerRevenue)}

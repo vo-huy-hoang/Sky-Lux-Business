@@ -12,6 +12,21 @@ import {
 } from '@/lib/estimate-valuation';
 
 describe('EstimateValuation (Frontend Canonical In-Process Core — BE 1:1 Parity)', () => {
+  it('uses 10% for taxable cost summaries and leaves revenue and zero-VAT costs unchanged', () => {
+    const result = valuateEstimate(
+      [{ quantity: 1, unitPrice: 108 }],
+      [
+        { quantity: 1, unitPrice: 110, vatRate: 8 },
+        { quantity: 1, unitPrice: 110, vatRate: 10 },
+        { quantity: 1, unitPrice: 110, vatRate: 0 },
+      ],
+    );
+    expect(result.revenueNet).toBeCloseTo(100);
+    expect(result.costVatNet).toBeCloseTo(200);
+    expect(result.costNoVatNet).toBe(110);
+    expect(result.costNet).toBeCloseTo(310);
+  });
+
   it('matches Backend EXCEL_VAT_DIVISOR = 1.08 and parseVatRate normalization', () => {
     expect(EXCEL_VAT_DIVISOR).toBe(1.08);
     expect(parseVatRate(0.08)).toBe(8);
@@ -33,19 +48,19 @@ describe('EstimateValuation (Frontend Canonical In-Process Core — BE 1:1 Parit
     const result = valuateEstimate(
       [{ quantity: 10, multiplier: 2, unitPrice: 5_400_000, vatRate: 8 }],
       [
-        { quantity: 20, multiplier: 2, unitPrice: 1_080_000, vatRate: 8 },
-        { quantity: 10, multiplier: 1, unitPrice: 4_320_000, vatRate: 0.1 },
+        { quantity: 20, multiplier: 2, unitPrice: 1_100_000, vatRate: 8 },
+        { quantity: 10, multiplier: 1, unitPrice: 4_400_000, vatRate: 0.1 },
         { quantity: 5, multiplier: 1, unitPrice: 1_000_000, vatRate: 0 },
       ],
     );
 
     expect(result.revenueGross).toBe(108_000_000);
     expect(result.revenueNet).toBeCloseTo(100_000_000, 6);
-    expect(result.costVatGross).toBe(86_400_000);
+    expect(result.costVatGross).toBe(88_000_000);
     expect(result.costVatNet).toBeCloseTo(80_000_000, 6);
     expect(result.costNoVatGross).toBe(5_000_000);
     expect(result.costNoVatNet).toBe(5_000_000);
-    expect(result.costGross).toBe(91_400_000);
+    expect(result.costGross).toBe(93_000_000);
     expect(result.costNet).toBeCloseTo(85_000_000, 6);
     expect(result.profit).toBe(15_000_000);
     expect(result.marginPercent).toBe(15);
@@ -61,7 +76,7 @@ describe('EstimateValuation (Frontend Canonical In-Process Core — BE 1:1 Parit
 
     const breakEven = valuateEstimate(
       [{ quantity: 1, multiplier: 1, unitPrice: 108_000_000, vatRate: 8 }],
-      [{ quantity: 1, multiplier: 1, unitPrice: 108_000_000, vatRate: 8 }],
+      [{ quantity: 1, multiplier: 1, unitPrice: 110_000_000, vatRate: 10 }],
     );
     expect(breakEven.profit).toBe(0);
     expect(breakEven.marginPercent).toBe(0);
@@ -77,22 +92,22 @@ describe('EstimateValuation (Frontend Canonical In-Process Core — BE 1:1 Parit
   it('reconciles source summary with MATCHED, ROUNDING_TOLERANCE, MISMATCH, NaN, and 0 totals identically to Backend', () => {
     const matched = reconcileEstimateValuation(
       [{ quantity: 10, multiplier: 1, unitPrice: 10_800_000, vatRate: 8 }],
-      [{ quantity: 10, multiplier: 1, unitPrice: 8_640_000, vatRate: 8 }],
+      [{ quantity: 10, multiplier: 1, unitPrice: 8_800_000, vatRate: 8 }],
       {
         totalRevenue: 108_000_000,
-        totalCost: 86_400_000,
+        totalCost: 88_000_000,
         totalProfit: 20_000_000,
       },
     );
     expect(matched.status).toBe('MATCHED');
-    expect(matched.calculatedMargin).toBe(20);
+    expect(matched.calculatedMargin).toBe(18.52);
 
     const tolerance = reconcileEstimateValuation(
       [{ quantity: 1, multiplier: 1, unitPrice: 108_000_000, vatRate: 8 }],
-      [{ quantity: 1, multiplier: 1, unitPrice: 86_400_000, vatRate: 8 }],
+      [{ quantity: 1, multiplier: 1, unitPrice: 88_000_000, vatRate: 8 }],
       {
         totalRevenue: 108_000_400,
-        totalCost: 86_400_000,
+        totalCost: 88_000_000,
         totalProfit: 20_000_000,
       },
     );
@@ -101,7 +116,7 @@ describe('EstimateValuation (Frontend Canonical In-Process Core — BE 1:1 Parit
 
     const mismatch = reconcileEstimateValuation(
       [{ quantity: 1, multiplier: 1, unitPrice: 108_000_000, vatRate: 8 }],
-      [{ quantity: 1, multiplier: 1, unitPrice: 86_400_000, vatRate: 8 }],
+      [{ quantity: 1, multiplier: 1, unitPrice: 88_000_000, vatRate: 8 }],
       {
         totalRevenue: 0,
         totalCost: Number.NaN,
@@ -138,7 +153,7 @@ describe('EstimateValuation (Frontend Canonical In-Process Core — BE 1:1 Parit
   it('builds 3 canonical summary rows matching Excel workbook summary', () => {
     const rows = buildCostSummaryRows(
       [
-        { quantity: 1, multiplier: 1, unitPrice: 86_400_000, vatRate: 8 },
+        { quantity: 1, multiplier: 1, unitPrice: 88_000_000, vatRate: 8 },
         { quantity: 1, multiplier: 1, unitPrice: 5_000_000, vatRate: 0 },
       ],
       108_000_000,
@@ -159,6 +174,6 @@ describe('EstimateValuation (Frontend Canonical In-Process Core — BE 1:1 Parit
   it('exports workbook helpers matching net/gross rules and explicit zero multiplier', () => {
     expect(calculateWorkbookGrossAmount({ quantity: 2, multiplier: 3, unitPrice: 100 })).toBe(600);
     expect(calculateWorkbookGrossAmount({ quantity: 2, multiplier: 0, unitPrice: -100 })).toBe(0);
-    expect(calculateValuedNetAmount({ quantity: 1, multiplier: 1, unitPrice: 108 }, true)).toBeCloseTo(100, 6);
+    expect(calculateValuedNetAmount({ quantity: 1, multiplier: 1, unitPrice: 110 }, true)).toBeCloseTo(100, 6);
   });
 });

@@ -52,15 +52,15 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
         title: 'Mã hồ sơ',
         dataIndex: 'displayCode',
         key: 'code',
-        width: isSales ? '24%' : '21%',
+        width: 205,
         render: (_: string, record: DossierItem) => {
           const displayCode = getDisplayCode(record);
           return (
             <Link href={`/dossiers/${record.id}`} className="block min-w-0">
-              <Space className="max-w-full flex-wrap cursor-pointer whitespace-normal">
-                <FileExcelOutlined className="text-(--color-primary-700)" />
+              <Space className="max-w-full cursor-pointer whitespace-normal" size={6}>
+                <FileExcelOutlined className="shrink-0 text-(--color-primary-700)" />
                 <span
-                  className="min-w-0 break-all font-bold text-slate-900 transition-colors hover:text-emerald-700"
+                  className="min-w-0 break-words [overflow-wrap:anywhere] font-bold text-slate-900 transition-colors hover:text-emerald-700"
                   title={displayCode}
                 >
                   {displayCode}
@@ -73,7 +73,7 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
       {
         title: 'Sales phụ trách',
         key: 'sales',
-        width: '10%',
+        width: 165,
         render: (_: unknown, record: DossierItem) => (
           <div className="flex min-w-0 items-center gap-2">
             <Avatar size={28} className="shrink-0">
@@ -88,7 +88,7 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
       {
         title: 'Khách hàng',
         key: 'customer',
-        width: isSales ? '11%' : '12%',
+        width: 190,
         render: (_: unknown, record: DossierItem) => (
           <div className="flex min-w-0 flex-col">
             <Text
@@ -109,7 +109,7 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
       {
         title: 'Tuyến/Chương trình',
         key: 'route',
-        width: isSales ? '15%' : '13%',
+        width: 220,
         render: (_: unknown, record: DossierItem) => (
           <Tooltip title={record.route || record.name}>
             <Text className="block max-w-full whitespace-normal break-words">
@@ -122,24 +122,28 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
         title: 'Ngày đi',
         dataIndex: 'startDate',
         key: 'startDate',
-        width: isSales ? '8%' : '7%',
-        render: compactDate,
+        width: 112,
+        render: (value?: string) => (
+          <span className="whitespace-nowrap tabular-nums">
+            {compactDate(value)}
+          </span>
+        ),
       },
       {
         title: 'Trạng thái',
         dataIndex: 'status',
         key: 'status',
-        width: '8%',
+        width: 128,
         render: (value: string) => {
           const config = getDossierStatusMeta(value);
-          return <Tag className={config.className}>{config.label}</Tag>;
+          return <Tag className={`${config.className} whitespace-nowrap`}>{config.label}</Tag>;
         },
       },
       {
         title: 'Độ ưu tiên',
         dataIndex: 'priority',
         key: 'priority',
-        width: isSales ? '8%' : '7%',
+        width: 116,
         render: (value?: string) => {
           const map: Record<string, { label: string; className: string }> = {
             HIGH: { label: 'Cao', className: 'skylux-status-danger' },
@@ -150,13 +154,13 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
             label: value || '-',
             className: 'skylux-status-info',
           };
-          return <Tag className={config.className}>{config.label}</Tag>;
+          return <Tag className={`${config.className} whitespace-nowrap`}>{config.label}</Tag>;
         },
       },
       {
         title: 'Điều hành phụ trách',
         key: 'operator',
-        width: isSales ? '10%' : '8%',
+        width: 160,
         render: (_: unknown, record: DossierItem) =>
           <Text
             className="max-w-full whitespace-normal break-words"
@@ -168,13 +172,19 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
         title: 'Cập nhật cuối',
         dataIndex: 'updatedAt',
         key: 'updatedAt',
-        width: '8%',
-        render: formatDate,
+        width: 148,
+        render: (value?: string) => (
+          <span className="whitespace-nowrap tabular-nums">
+            {formatDate(value)}
+          </span>
+        ),
       },
       {
         title: 'Thao tác',
         key: 'actions',
-        width: isSales ? '8%' : '6%',
+        width: 120,
+        fixed: 'right' as const,
+        align: 'center' as const,
         render: (_: unknown, record: DossierItem) => (
           <DossierActiveRowActions
             record={record}
@@ -207,13 +217,22 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
     onOpenDangerModal,
   ]);
 
+  const tableScrollX = useMemo(
+    () =>
+      columns.reduce(
+        (sum, col) => sum + (typeof col.width === 'number' ? col.width : 140),
+        0,
+      ),
+    [columns],
+  );
+
   return (
     <Table
       dataSource={dossiers}
       columns={columns}
       rowKey="id"
       loading={isLoading}
-      tableLayout="fixed"
+      scroll={{ x: tableScrollX }}
       className={`${isOperator ? 'op-table' : 'skylux-table'} dossier-list-table`}
       locale={{
         emptyText: <Empty description="Chưa có hồ sơ nào trong hệ thống" />,
@@ -222,6 +241,7 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
         current: page,
         pageSize,
         total,
+        responsive: true,
         showSizeChanger: true,
         pageSizeOptions: ['10', '20', '50'],
         showTotal: (t) =>

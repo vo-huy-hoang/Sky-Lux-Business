@@ -27,25 +27,16 @@ const statusOptions = [
   { label: 'Đã hủy', value: 'CANCELLED' },
 ];
 
-const priorityOptions = [
-  { label: 'Tất cả', value: '' },
-  { label: 'Cao', value: 'HIGH' },
-  { label: 'Trung bình', value: 'MEDIUM' },
-  { label: 'Thấp', value: 'LOW' },
-];
-
 export interface DossierFilterToolbarProps {
   isOperator: boolean;
   search: string;
   departureDates?: [string, string];
   status?: string;
-  priority?: string;
   salesUserId?: string;
   salesUserName?: string;
   onSearchChange: (value: string) => void;
   onDepartureDateChange: (value?: [string, string]) => void;
   onStatusChange: (value: string | undefined) => void;
-  onPriorityChange: (value: string | undefined) => void;
   onReset: () => void;
   onClearSalesFilter: () => void;
 }
@@ -55,13 +46,11 @@ export const DossierFilterToolbar: React.FC<DossierFilterToolbarProps> = ({
   search,
   departureDates,
   status,
-  priority,
   salesUserId,
   salesUserName,
   onSearchChange,
   onDepartureDateChange,
   onStatusChange,
-  onPriorityChange,
   onReset,
   onClearSalesFilter,
 }) => {
@@ -72,21 +61,21 @@ export const DossierFilterToolbar: React.FC<DossierFilterToolbarProps> = ({
         suppressHydrationWarning
       >
         <div
-          className={`grid grid-cols-1 gap-4 ${
-            isOperator
-              ? 'xl:grid-cols-[minmax(280px,1.65fr)_260px_180px_180px_auto]'
-              : 'md:grid-cols-[minmax(260px,1.4fr)_260px_180px_180px_auto]'
-          }`}
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(240px,1.5fr)_minmax(230px,260px)_170px_auto]"
           suppressHydrationWarning
         >
           <Input
+            aria-label="Tìm kiếm hồ sơ"
             placeholder="Tìm kiếm hồ sơ, khách hàng, chương trình..."
             prefix={<SearchOutlined />}
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
             allowClear
+            className="w-full"
           />
           <DatePicker.RangePicker
+            aria-label="Khoảng ngày đi"
+            className="w-full"
             value={
               departureDates
                 ? [dayjs(departureDates[0]), dayjs(departureDates[1])]
@@ -103,18 +92,18 @@ export const DossierFilterToolbar: React.FC<DossierFilterToolbarProps> = ({
             }
           />
           <Select
+            aria-label="Lọc theo trạng thái hồ sơ"
+            className="w-full"
             placeholder="Trạng thái"
             value={status}
             onChange={(value) => onStatusChange(value || undefined)}
             options={statusOptions}
           />
-          <Select
-            placeholder="Độ ưu tiên"
-            value={priority}
-            onChange={(value) => onPriorityChange(value || undefined)}
-            options={priorityOptions}
-          />
-          <Button icon={<ReloadOutlined />} onClick={onReset}>
+          <Button
+            icon={<ReloadOutlined />}
+            onClick={onReset}
+            className="w-full sm:w-auto sm:justify-self-end xl:justify-self-auto"
+          >
             Đặt lại
           </Button>
         </div>

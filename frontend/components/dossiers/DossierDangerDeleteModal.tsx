@@ -80,7 +80,8 @@ export function DossierDangerDeleteModal({
         </Button>,
       ]}
       destroyOnHidden
-      mask={{ closable: !isLoading }}
+      closable={!isLoading}
+      keyboard={!isLoading}
     >
       <div className="space-y-4 py-2">
         <Alert

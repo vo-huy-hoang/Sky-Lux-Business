@@ -1,7 +1,15 @@
+import { RedisService } from '../../common/redis/redis.service';
+import {
+  FINANCIAL_TAX_SETTING_KEY,
+  isFinancialTaxRates,
+  resolveFinancialTaxRates,
+} from '../../common/utils/financial-tax-settings.util';
 import {
   Injectable,
+  Optional,
   NotFoundException,
   ConflictException,
+  BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, ILike, Repository } from 'typeorm';
@@ -51,6 +59,7 @@ export class OrganizationsService {
     @InjectRepository(OrganizationSetting)
     private readonly settingRepository: Repository<OrganizationSetting>,
     private readonly dataSource: DataSource,
+    @Optional() private readonly redisService?: RedisService,
   ) {}
 
   async findAll(): Promise<Organization[]> {
@@ -176,6 +185,25 @@ export class OrganizationsService {
     return org;
   }
 
+  async getBranding(organizationId: string): Promise<{
+    name: string;
+    logoUrl: string | null;
+  }> {
+    const org = await this.orgRepository.findOne({
+      where: { id: organizationId },
+      select: { id: true, name: true, logoUrl: true },
+    });
+    if (!org) {
+      throw new NotFoundException(
+        `Không tìm thấy tổ chức với ID "${organizationId}"`,
+      );
+    }
+    return {
+      name: org.name,
+      logoUrl: org.logoUrl ?? null,
+    };
+  }
+
   async updateProfile(
     organizationId: string,
     updateDto: UpdateOrganizationDto,
@@ -217,6 +245,14 @@ export class OrganizationsService {
     return config;
   }
 
+  async getFinancialTaxSettings(organizationId: string) {
+    await this.getProfile(organizationId);
+    const setting = await this.settingRepository.findOne({
+      where: { organizationId, key: FINANCIAL_TAX_SETTING_KEY },
+    });
+    return resolveFinancialTaxRates(setting?.value);
+  }
+
   async getSetting(organizationId: string, key: string): Promise<any> {
     await this.getProfile(organizationId);
     const setting = await this.settingRepository.findOne({
@@ -233,6 +269,9 @@ export class OrganizationsService {
     key: string,
     value: any,
   ): Promise<any> {
+    if (key === FINANCIAL_TAX_SETTING_KEY && !isFinancialTaxRates(value)) {
+      throw new BadRequestException('Tỷ lệ VAT phải là số từ 0 đến 100');
+    }
     await this.getProfile(organizationId); // Verify organization exists
     let setting = await this.settingRepository.findOne({
       where: { organizationId, key },
@@ -246,6 +285,13 @@ export class OrganizationsService {
         value,
       });
     }
-    return this.settingRepository.save(setting);
+    const saved = await this.settingRepository.save(setting);
+    if (key === FINANCIAL_TAX_SETTING_KEY) {
+      await Promise.all([
+        this.redisService?.delByPattern(`dashboard:*:${organizationId}*`),
+        this.redisService?.delByPattern(`skylux:reports:*:${organizationId}:*`),
+      ]);
+    }
+    return saved;
   }
 }

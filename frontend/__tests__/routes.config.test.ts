@@ -107,10 +107,10 @@ describe('routes.config - Permission-Driven Dynamic Navigation', () => {
     expect(getActiveMenuKey('/dossiers/123-abc')).toBe('/dossiers');
     expect(getActiveMenuKey('/dashboard')).toBe('/dashboard');
 
-    // Consolidated reporting & financial hub keys highlight /reports
+    // Consolidated reporting & financial hub keys highlight /reports; /kpi is standalone
     expect(getActiveMenuKey('/reports')).toBe('/reports');
     expect(getActiveMenuKey('/revenue')).toBe('/reports');
-    expect(getActiveMenuKey('/kpi')).toBe('/reports');
+    expect(getActiveMenuKey('/kpi')).toBe('/kpi');
 
     // Backward compatibility checks
     expect(getActiveMenuKey('/main/suppliers')).toBe('/suppliers');
@@ -119,7 +119,7 @@ describe('routes.config - Permission-Driven Dynamic Navigation', () => {
     expect(getActiveMenuKey('/main/dashboard')).toBe('/dashboard');
     expect(getActiveMenuKey('/main/revenue')).toBe('/reports');
     expect(getActiveMenuKey('/main/reports')).toBe('/reports');
-    expect(getActiveMenuKey('/main/kpi')).toBe('/reports');
+    expect(getActiveMenuKey('/main/kpi')).toBe('/kpi');
   });
 
   it('getRouteMeta: provides dynamic titles based on user context', () => {
@@ -263,13 +263,14 @@ describe('routes.config - Permission-Driven Dynamic Navigation', () => {
     );
     const paths = routes.map((r) => r.path);
 
-    // Includes the trash route right below /profile.
+    // Includes /kpi right between /reports and /customers, and /trash right below /profile.
     expect(paths).toEqual([
       '/dashboard',
       '/approvals',
       '/tasks',
       '/dossiers',
       '/reports',
+      '/kpi',
       '/customers',
       '/imports',
       '/users',
@@ -283,7 +284,11 @@ describe('routes.config - Permission-Driven Dynamic Navigation', () => {
     expect(reportsRoute).toBeDefined();
     expect(typeof reportsRoute!.label === 'function' ? reportsRoute!.label(ceoCtx) : reportsRoute!.label).toBe('Báo cáo & Tài chính');
 
-    // Deep-links are fully accessible even when hidden from top-level navigation
+    const kpiRoute = routes.find((r) => r.path === '/kpi');
+    expect(kpiRoute).toBeDefined();
+    expect(typeof kpiRoute!.label === 'function' ? kpiRoute!.label(ceoCtx) : kpiRoute!.label).toBe('KPI Sales');
+
+    // Deep-link (/revenue) remains accessible even when hidden inside the Financial Reporting hub
     expect(isPathAccessible('/revenue', ceoCtx)).toBe(true);
     expect(isPathAccessible('/kpi', ceoCtx)).toBe(true);
     expect(isPathAccessible('/reports', ceoCtx)).toBe(true);
@@ -314,7 +319,7 @@ describe('routes.config - Permission-Driven Dynamic Navigation', () => {
     );
     expect(getActiveMenuKey('/kpi', salesCtx)).toBe('/kpi');
     expect(getActiveMenuKey('/kpi', { roles: ['CEO_ADMIN'], isCeoAdmin: true, permissions: ['*'] })).toBe(
-      '/reports',
+      '/kpi',
     );
   });
 });

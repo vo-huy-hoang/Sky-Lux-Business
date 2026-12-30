@@ -1,3 +1,5 @@
+import { FINANCIAL_TAX_SETTING_KEY, resolveFinancialTaxRates } from '@/lib/financial-tax-settings';
+import { useAuthStore } from '@/lib/stores/auth-store';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { organizationsService } from '@/services/organizations.service';
 import { queryKeys } from '@/lib/query-keys';
@@ -42,8 +44,9 @@ export function useUploadOrganizationLogo() {
  * Hook lấy danh sách cấu hình/thiết lập tổ chức
  */
 export function useOrganizationSettings() {
+  const organizationId = useAuthStore((state) => state.user?.organizationId);
   return useQuery({
-    queryKey: queryKeys.organizations.settings(),
+    queryKey: [...queryKeys.organizations.settings(), organizationId],
     queryFn: ({ signal }) => organizationsService.getSettings({ signal }),
   });
 }
@@ -57,7 +60,23 @@ export function useUpdateOrganizationSetting() {
   return useMutation({
     mutationFn: ({ key, value }: { key: string; value: any }) =>
       organizationsService.updateSetting(key, value),
-    onSuccess: () => {
+    onSuccess: (setting) => {
+      const key = [...queryKeys.organizations.settings(), setting.organizationId];
+      queryClient.setQueryData<Record<string, unknown>>(key, (previous) => ({
+        ...previous,
+        [setting.key]: setting.value,
+      }));
+      if (setting.key === FINANCIAL_TAX_SETTING_KEY) {
+        queryClient.setQueryData(
+          ['financial-tax-settings', setting.organizationId],
+          resolveFinancialTaxRates(setting.value),
+        );
+        queryClient.invalidateQueries({
+          predicate: (query) => query.queryKey[0] !== 'financial-tax-settings' &&
+            query.queryKey[0] !== 'organizations',
+          refetchType: 'active',
+        });
+      }
       queryClient.invalidateQueries({ queryKey: queryKeys.organizations.settings() });
     },
   });

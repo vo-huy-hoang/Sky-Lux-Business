@@ -19,7 +19,6 @@ import { teardownSession } from '@/lib/session-manager';
 import { getAccessibleRoutes, type UserContext } from '@/lib/routes.config';
 import { isRouteVisibleInNavigation } from '@/lib/authorization-policy';
 import { BrandLogo } from '@/components/ui';
-import { NotificationSoundToggle } from '@/components/layout/NotificationSoundToggle';
 import { themeTokens } from '@/lib/theme/tokens.config';
 import styles from './super-admin.module.css';
 
@@ -134,12 +133,9 @@ export function SuperAdminWorkspace({ children, routeMeta, userCtx }: SuperAdmin
             </div>
           )}
           <Space size={16} className={styles.headerActions}>
-            <div className="inline-flex items-center gap-1">
-              <Badge count={unreadCount} size="small" color={themeTokens.brand.gold.chart}>
-                <button className={styles.iconButton} aria-label="Thông báo" onClick={() => setNotificationsDrawerOpen(true)}><BellOutlined /></button>
-              </Badge>
-              <NotificationSoundToggle />
-            </div>
+            <Badge count={unreadCount} size="small" color={themeTokens.brand.gold.chart}>
+              <button className={styles.iconButton} aria-label="Thông báo" onClick={() => setNotificationsDrawerOpen(true)}><BellOutlined /></button>
+            </Badge>
             <Dropdown menu={{ items: accountMenu }} trigger={['click']} placement="bottomRight">
               <button className={styles.headerAccount}>
                 <Avatar size={36} src={user?.avatarUrl} className={styles.headerAvatar}>{user?.fullName?.charAt(0) || 'S'}</Avatar>

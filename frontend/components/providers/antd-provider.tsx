@@ -15,6 +15,9 @@ export function AntdProvider({ children }: { children: React.ReactNode }) {
     <AntdRegistry layer>
       <ConfigProvider
         locale={viVN}
+        modal={{
+          mask: { closable: false },
+        }}
         theme={{
           algorithm: antTheme.defaultAlgorithm,
           ...antThemeConfig,

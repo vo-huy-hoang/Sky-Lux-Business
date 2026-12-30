@@ -4,9 +4,14 @@ import React from 'react';
 import { Skeleton } from 'antd';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { WidgetErrorBoundary } from '@/components/common/widget-error-boundary';
-import { SuperAdminDashboard } from '@/components/super-admin/SuperAdminDashboard';
 import { OperationalDashboard } from '@/components/dashboard/OperationalDashboard';
 import dynamic from 'next/dynamic';
+
+const DashboardLoading = () => <Skeleton active paragraph={{ rows: 8 }} />;
+const SuperAdminDashboard = dynamic(
+  () => import('@/components/super-admin/SuperAdminDashboard').then((module) => module.SuperAdminDashboard),
+  { ssr: false, loading: DashboardLoading },
+);
 
 const CeoDashboard = dynamic(() => import('@/components/ceo/CeoDashboard'), {
   ssr: false,

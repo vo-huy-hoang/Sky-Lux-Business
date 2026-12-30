@@ -3277,4 +3277,80 @@ describe('KpisService', () => {
       );
     });
   });
+
+  describe('findAssignableUsers read-scope for employee KPI filtering', () => {
+    it('allows CEO/Operator with kpi.view.all, scopes kpi.view.team to department (fail-closed without dept), and blocks regular Sales', async () => {
+      const qb = {
+        innerJoin: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([
+          {
+            id: 'sales-1',
+            fullName: 'Đào Thị Sự',
+            email: 'su@skylux.vn',
+            employeeCode: 'SL01',
+          },
+        ]),
+      };
+      userRepository.createQueryBuilder.mockReturnValue(qb as any);
+
+      // CEO_ADMIN and Operator (kpi.view.all, no kpi.manage) can list org Sales scoped to organizationId
+      const ceoRes = await service.findAssignableUsers('org-1', {
+        userId: 'ceo-1',
+        roles: ['CEO_ADMIN'],
+        permissions: ['*'],
+      });
+      expect(ceoRes.data).toHaveLength(1);
+      expect(qb.where).toHaveBeenCalledWith(
+        'user.organizationId = :organizationId',
+        { organizationId: 'org-1' },
+      );
+
+      qb.andWhere.mockClear();
+      const operatorRes = await service.findAssignableUsers('org-1', {
+        userId: 'op-1',
+        roles: ['OPERATOR'],
+        permissions: ['kpi.view', 'kpi.view.all'],
+      });
+      expect(operatorRes.data).toHaveLength(1);
+      expect(qb.andWhere).not.toHaveBeenCalledWith(
+        'user.departmentId = :departmentId',
+        expect.anything(),
+      );
+
+      // Team viewer (kpi.view.team only) is restricted to own department
+      qb.andWhere.mockClear();
+      await service.findAssignableUsers('org-1', {
+        userId: 'lead-1',
+        departmentId: 'dept-1',
+        roles: ['SALES_LEAD'],
+        permissions: ['kpi.view', 'kpi.view.team'],
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith(
+        'user.departmentId = :departmentId',
+        { departmentId: 'dept-1' },
+      );
+
+      // Team viewer without departmentId fails closed (1 = 0)
+      qb.andWhere.mockClear();
+      await service.findAssignableUsers('org-1', {
+        userId: 'lead-no-dept',
+        roles: ['SALES_LEAD'],
+        permissions: ['kpi.view', 'kpi.view.team'],
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith('1 = 0');
+
+      // Regular Sales without team/all scope is still forbidden
+      await expect(
+        service.findAssignableUsers('org-1', {
+          userId: 'sales-1',
+          roles: ['SALES'],
+          permissions: ['kpi.view', 'kpi.manage'],
+        }),
+      ).rejects.toThrow(ForbiddenException);
+    });
+  });
 });

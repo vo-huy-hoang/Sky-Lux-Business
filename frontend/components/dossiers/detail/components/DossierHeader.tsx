@@ -29,10 +29,6 @@ import {
 import { getDisplayCode } from "@/lib/display-code";
 import { estimatesService } from "@/services/estimates.service";
 import { dossiersService } from "@/services/dossiers.service";
-import {
-  buildDossierPdfDefinition,
-  loadDossierPdfLogo,
-} from "@/lib/dossier-pdf";
 
 export interface DossierHeaderProps {
   dossier: Partial<DossierItem> | null | undefined;
@@ -235,12 +231,13 @@ export function DossierHeader({
         : undefined;
 
       if (printWindow.closed) return;
-      const [{ default: pdfMake }, { default: vfs }] = await Promise.all([
+      const [{ default: pdfMake }, { default: vfs }, { buildDossierPdfDefinition, loadDossierPdfLogo }, pdfMetadata] = await Promise.all([
         import('pdfmake/build/pdfmake'),
         import('pdfmake/build/vfs_fonts'),
+        import('@/lib/dossier-pdf'),
+        dossiersService.getPdfMetadata(dossier.id, latestEstimate.id),
       ]);
       pdfMake.addVirtualFileSystem(vfs);
-      const pdfMetadata = await dossiersService.getPdfMetadata(dossier.id, latestEstimate.id);
       const logoDataUrl = await loadDossierPdfLogo(pdfMetadata.logoUrl);
       const pdfBlob = await pdfMake
         .createPdf(buildDossierPdfDefinition(dossier, estimate!, logoDataUrl, pdfMetadata))

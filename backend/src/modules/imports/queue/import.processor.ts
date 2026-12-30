@@ -1,3 +1,5 @@
+import { OrganizationSetting } from '../../organizations/entities/organization-setting.entity';
+import { readFinancialTaxRates } from '../../financials/financial-tax-settings.repository';
 import { Optional, Logger } from '@nestjs/common';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
@@ -61,6 +63,8 @@ export class ImportProcessor extends WorkerHost {
     @Optional()
     @InjectRepository(Dossier)
     private readonly dossierRepository?: Repository<Dossier>,
+    @Optional() @InjectRepository(OrganizationSetting)
+    private readonly taxSettingRepository?: Repository<OrganizationSetting>,
   ) {
     super();
   }
@@ -113,8 +117,9 @@ export class ImportProcessor extends WorkerHost {
     const isBudgetCandidate = looksLikeCustomerBudgetWorkbook(workbook);
 
     if (isBudgetCandidate) {
+      const financialTaxRates = await readFinancialTaxRates(this.taxSettingRepository, session.organizationId);
       try {
-        rowsData = [parseCustomerBudgetWorkbook(workbook)];
+        rowsData = [parseCustomerBudgetWorkbook(workbook, { financialTaxRates })];
       } catch (err: any) {
         budgetParsingError =
           err?.message || 'Cấu trúc file Dự toán không hợp lệ';
@@ -206,6 +211,9 @@ export class ImportProcessor extends WorkerHost {
     const hasCustomerBudgetRows = rows.some(
       (row) => row.rawData?.__importFormat === CUSTOMER_BUDGET_FORMAT,
     );
+    const financialTaxRates = hasCustomerBudgetRows
+      ? await readFinancialTaxRates(this.taxSettingRepository, session.organizationId)
+      : undefined;
     const identityCandidates: CustomerIdentity[] = hasCustomerBudgetRows
       ? await this.customerRepository.find({
           where: { organizationId: session.organizationId },
@@ -558,6 +566,7 @@ export class ImportProcessor extends WorkerHost {
                 budgetData.__revenueLines || [],
                 budgetData.__costLines || [],
                 budgetData.__sourceSummary,
+                financialTaxRates,
               ),
               reconciliationResolution,
               supplierResolution,

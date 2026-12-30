@@ -33,11 +33,9 @@ function DossiersContent() {
     search,
     departureDates,
     status,
-    priority,
     handleSearchChange,
     handleDepartureDateChange,
     handleStatusChange,
-    handlePriorityChange,
     handleResetFilters,
     handleClearSalesFilter,
     page,
@@ -97,13 +95,11 @@ function DossiersContent() {
         search={search}
         departureDates={departureDates}
         status={status}
-        priority={priority}
         salesUserId={salesUserId}
         salesUserName={data?.data?.[0]?.salesUser?.fullName}
         onSearchChange={handleSearchChange}
         onDepartureDateChange={handleDepartureDateChange}
         onStatusChange={handleStatusChange}
-        onPriorityChange={handlePriorityChange}
         onReset={handleResetFilters}
         onClearSalesFilter={handleClearSalesFilter}
       />
@@ -115,45 +111,48 @@ function DossiersContent() {
       />
 
       <Card className={isOperator ? 'op-card op-dossier-table' : 'skylux-card'}>
-        <div className="flex flex-wrap items-center justify-between gap-4 mb-4 pb-3 border-b border-slate-100">
-          <Segmented
-            value={activeTab}
-            onChange={(val) => setActiveTab(val as 'active' | 'archived')}
-            options={[
-              {
-                label: (
-                  <Space size={6} className="px-3 py-1">
-                    <FolderOpenOutlined className="text-emerald-700" />
-                    <span className="font-semibold">Hồ sơ hoạt động</span>
-                    <Tag className="ml-1 border-0 bg-emerald-50 text-emerald-800 font-bold rounded-full px-2 py-0.5">
-                      {activeTotal}
-                    </Tag>
-                  </Space>
-                ),
-                value: 'active',
-              },
-              {
-                label: (
-                  <Space size={6} className="px-3 py-1">
-                    <DeleteOutlined className="text-rose-600" />
-                    <span className="font-semibold">
-                      Thùng rác / Đã lưu trữ
-                    </span>
-                    <Tag
-                      className={`ml-1 border-0 font-bold rounded-full px-2 py-0.5 ${
-                        archivedTotal > 0
-                          ? 'bg-rose-100 text-rose-700'
-                          : 'bg-slate-100 text-slate-500'
-                      }`}
-                    >
-                      {archivedCountLabel}
-                    </Tag>
-                  </Space>
-                ),
-                value: 'archived',
-              },
-            ]}
-          />
+        <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 mb-4 pb-3 border-b border-slate-100">
+          <div className="max-w-full overflow-x-auto pb-0.5">
+            <Segmented
+              aria-label="Chuyển danh sách hồ sơ"
+              value={activeTab}
+              onChange={(val) => setActiveTab(val as 'active' | 'archived')}
+              options={[
+                {
+                  label: (
+                    <Space size={6} className="px-2 sm:px-3 py-1">
+                      <FolderOpenOutlined className="text-emerald-700" />
+                      <span className="font-semibold">Hồ sơ hoạt động</span>
+                      <Tag className="ml-1 border-0 bg-emerald-50 text-emerald-800 font-bold rounded-full px-2 py-0.5">
+                        {activeTotal}
+                      </Tag>
+                    </Space>
+                  ),
+                  value: 'active',
+                },
+                {
+                  label: (
+                    <Space size={6} className="px-2 sm:px-3 py-1">
+                      <DeleteOutlined className="text-rose-600" />
+                      <span className="font-semibold">
+                        Thùng rác / Đã lưu trữ
+                      </span>
+                      <Tag
+                        className={`ml-1 border-0 font-bold rounded-full px-2 py-0.5 ${
+                          archivedTotal > 0
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {archivedCountLabel}
+                      </Tag>
+                    </Space>
+                  ),
+                  value: 'archived',
+                },
+              ]}
+            />
+          </div>
 
           {activeTab === 'archived' && (
             <div className="text-xs text-slate-500 italic">

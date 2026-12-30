@@ -71,7 +71,15 @@ export function useReportExport() {
 
 export function useStyledReportExport() {
   return useMutation({
-    mutationFn: async ({ payload, filename }: { payload: ExportReportPayload; filename: string }) => {
+    mutationFn: async ({
+      payload,
+      filename,
+      autoDownload = true,
+    }: {
+      payload: ExportReportPayload;
+      filename: string;
+      autoDownload?: boolean;
+    }) => {
       const { rows } = await reportsService.getExportData(payload);
       const { buildReportExcel, buildReportPdf } = await import('@/lib/report-file-export');
       const { periodStart, periodEnd } = payload.filters || {};
@@ -79,26 +87,12 @@ export function useStyledReportExport() {
       if (payload.format === 'XLSX') {
         blob = buildReportExcel(payload.reportType, rows, periodStart, periodEnd);
       } else {
-        const [{ default: pdfMake }, { default: vfs }, { organizationsService }, { loadDossierPdfLogo }] =
-          await Promise.all([
-            import('pdfmake/build/pdfmake'),
-            import('pdfmake/build/vfs_fonts'),
-            import('@/services/organizations.service'),
-            import('@/lib/dossier-pdf'),
-          ]);
-        let logo = '';
-        try {
-          const organization = await organizationsService.getProfile();
-          if (organization.logoUrl) logo = await loadDossierPdfLogo(organization.logoUrl);
-        } catch {
-          // The report remains available when the organization logo cannot be loaded.
-        }
-        pdfMake.addVirtualFileSystem(vfs);
-        blob = await pdfMake.createPdf(
-          buildReportPdf(payload.reportType, rows, periodStart, periodEnd, logo),
-        ).getBlob();
+        const { renderBrandedPdfBlob } = await import('@/lib/pdf-organization-brand');
+        blob = await renderBrandedPdfBlob((brand) =>
+          buildReportPdf(payload.reportType, rows, periodStart, periodEnd, brand),
+        );
       }
-      if (payload.format !== 'PDF') downloadBlob(blob, filename);
+      if (autoDownload && payload.format !== 'PDF') downloadBlob(blob, filename);
       return blob;
     },
   });

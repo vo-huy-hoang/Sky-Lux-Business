@@ -1,12 +1,13 @@
 'use client';
 
 import React from 'react';
-import { Tooltip, Tag } from 'antd';
+import { Checkbox, Tooltip, Tag } from 'antd';
 import { PlusOutlined, FileExcelOutlined } from '@ant-design/icons';
 import { EditableCostRow } from '../validation/estimate-validator';
 import { SupplierOptionItem } from '../utils/supplier-options';
 import { EstimateCostRowItem } from './EstimateCostRowItem';
 import { formatCurrency as formatCurrencyBase } from '@/lib/financial-calculations';
+import { useFinancialTaxRates } from '@/lib/stores/financial-tax-store';
 
 function formatCurrency(amount?: number | string) {
   return formatCurrencyBase(amount, { showSymbol: false });
@@ -23,6 +24,9 @@ interface CostVatSection {
 
 export interface EstimateCostEditorTableProps {
   costRows: EditableCostRow[];
+  configuredCostVatCount?: number;
+  useConfiguredCostVat?: boolean;
+  onUseConfiguredCostVatChange?: (enabled: boolean) => void;
   costVatSections: CostVatSection[];
   costNoVatItems: EditableCostRow[];
   totalCostVat: number;
@@ -43,6 +47,9 @@ export const EstimateCostEditorTable: React.FC<
   EstimateCostEditorTableProps
 > = ({
   costRows,
+  configuredCostVatCount = 0,
+  useConfiguredCostVat = true,
+  onUseConfiguredCostVatChange,
   costVatSections,
   costNoVatItems,
   totalCostVat,
@@ -54,6 +61,7 @@ export const EstimateCostEditorTable: React.FC<
   onAddRow,
   onDeleteRow,
 }) => {
+  const { costVatPercent } = useFinancialTaxRates();
   return (
     <div className="border border-slate-200/90 rounded-2xl bg-white shadow-xs overflow-hidden">
       {/* Header Bar: Title & Summary badges */}
@@ -102,6 +110,18 @@ export const EstimateCostEditorTable: React.FC<
           </div>
         </div>
       </div>
+
+      {configuredCostVatCount > 0 && (
+        <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-4 py-3">
+          <Checkbox checked={useConfiguredCostVat}
+            onChange={(event) => onUseConfiguredCostVatChange?.(event.target.checked)}>
+            Dùng VAT {costVatPercent}% theo cấu hình cho các dòng có VAT
+          </Checkbox>
+          <span className="text-xs text-slate-500">
+            {configuredCostVatCount} dòng có tỷ lệ khác. Bỏ chọn để giữ VAT đã lưu. Dòng 0% được giữ nguyên.
+          </span>
+        </div>
+      )}
 
       {/* Main Spreadsheet Table */}
       <div className="overflow-x-auto">

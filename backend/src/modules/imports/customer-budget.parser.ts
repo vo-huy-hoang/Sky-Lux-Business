@@ -1,3 +1,4 @@
+import { DEFAULT_FINANCIAL_TAX_RATES, type FinancialTaxRates } from '../../common/utils/financial-tax-settings.util';
 import * as xlsx from 'xlsx';
 import {
   extractScheduleDatesFromWorkbookSheet,
@@ -54,6 +55,7 @@ export interface FinancialReconciliation {
 
 export interface CustomerBudgetParseOptions {
   defaultSectionIVatRate?: number;
+  financialTaxRates?: FinancialTaxRates;
 }
 
 export interface ParsedCustomerBudgetRow {
@@ -998,6 +1000,7 @@ export function computeFinancialReconciliation(
     totalCost?: number;
     totalProfit?: number;
   },
+  rates: FinancialTaxRates = DEFAULT_FINANCIAL_TAX_RATES,
 ): FinancialReconciliation {
   const lineTamperingWarnings: string[] = [];
 
@@ -1032,6 +1035,7 @@ export function computeFinancialReconciliation(
     revenueLines,
     normalizedCostLines,
     sourceSummary,
+    rates,
   );
   const calculatedRevenue = valuationResult.valuation.revenueGross;
   const calculatedCost = valuationResult.valuation.costGross;
@@ -1461,7 +1465,9 @@ export function parseCustomerBudgetWorkbook(
   // 4. Dynamic Cost Lines Parsing & Dynamic Table Boundary
   const costLines: CustomerBudgetLine[] = [];
   let section: 'I' | 'II' = 'I';
-  let sectionIVatRate = options?.defaultSectionIVatRate ?? 8;
+  let sectionIVatRate = options?.defaultSectionIVatRate
+    ?? options?.financialTaxRates?.costVatPercent
+    ?? DEFAULT_FINANCIAL_TAX_RATES.costVatPercent;
   let categoryName = '';
   let totalCost: number | undefined;
   let consecutiveEmptyRows = 0;
@@ -1704,6 +1710,7 @@ export function parseCustomerBudgetWorkbook(
     revenueLines,
     costLines,
     { totalRevenue, totalCost, totalProfit },
+    options?.financialTaxRates,
   );
 
   return {

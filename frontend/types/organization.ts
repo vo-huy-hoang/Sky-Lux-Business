@@ -26,3 +26,8 @@ export interface OrganizationSettingItem {
 }
 
 export type OrganizationSettings = Record<string, any>;
+
+export interface OrganizationBranding {
+  name: string;
+  logoUrl?: string | null;
+}
