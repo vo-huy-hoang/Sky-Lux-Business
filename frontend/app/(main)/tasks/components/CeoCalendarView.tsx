@@ -12,6 +12,7 @@ import CalendarDayGrid from './calendar/CalendarDayGrid';
 import CalendarLegendBar from './calendar/CalendarLegendBar';
 import { ScheduleStatusBadge } from './calendar/ScheduleStatusBadge';
 import { getDisplayCode } from '@/lib/display-code';
+import type { TaskScheduleScope } from '@/lib/authorization-policy';
 import {
   getDossierCustomerDisplayName,
   SCHEDULE_STATUS_LABELS_TEXT,
@@ -19,7 +20,16 @@ import {
 
 export * from './calendar/calendar-types';
 
-export default function CeoCalendarView() {
+export interface ScheduleCalendarViewProps {
+  scope?: TaskScheduleScope;
+  salesUserId?: string;
+}
+
+export default function CeoCalendarView({
+  scope = 'COMPANY',
+  salesUserId,
+}: ScheduleCalendarViewProps = {}) {
+  const isOwnSalesScope = scope === 'OWN_SALES';
   const {
     currentDate,
     viewMode,
@@ -36,7 +46,7 @@ export default function CeoCalendarView() {
     weeksMatrix,
     weekEventsMap,
     handleOpenDossier,
-  } = useCalendarState();
+  } = useCalendarState({ scope, salesUserId });
 
   return (
     <div className="w-full space-y-4">
@@ -59,7 +69,9 @@ export default function CeoCalendarView() {
                       Hồ sơ chưa có ngày khởi hành ({unscheduledDossiers.length})
                     </span>
                     <span className="text-xs font-normal text-[var(--color-text-muted)]">
-                      — Các hồ sơ {SCHEDULE_STATUS_LABELS_TEXT} thiếu ngày đi sẽ chưa thể hiển thị trên lưới lịch
+                      {isOwnSalesScope
+                        ? `— Các hồ sơ ${SCHEDULE_STATUS_LABELS_TEXT} của bạn thiếu ngày đi sẽ chưa hiển thị trên lịch (liên hệ Điều hành/CEO để bổ sung)`
+                        : `— Các hồ sơ ${SCHEDULE_STATUS_LABELS_TEXT} thiếu ngày đi sẽ chưa thể hiển thị trên lưới lịch`}
                     </span>
                   </div>
                 ),
@@ -97,7 +109,7 @@ export default function CeoCalendarView() {
                                 aria-hidden="true"
                                 className="text-[14px]"
                               />
-                              <span>Bổ sung</span>
+                              <span>{isOwnSalesScope ? 'Xem hồ sơ' : 'Bổ sung'}</span>
                             </span>
                           </Link>
                         );

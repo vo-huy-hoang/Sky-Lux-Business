@@ -49,6 +49,11 @@ export function useUpdateDossierMetadata() {
     mutationFn: ({ id, data }: { id: string; data: Partial<DossierItem> }) =>
       dossiersService.updateDossier(id, data),
     onSuccess: (data) => {
+      // Đồng bộ tức thì cache chi tiết hồ sơ để tránh giật giao diện và tránh stale version khi sửa liên tiếp
+      queryClient.setQueryData<DossierItem>(
+        queryKeys.dossiers.detail(data.id),
+        (prev) => (prev ? { ...prev, ...data } : data),
+      );
       // Invalidate chi tiết hồ sơ
       queryClient.invalidateQueries({ queryKey: queryKeys.dossiers.detail(data.id) });
       // Invalidate toàn bộ danh sách và dashboards

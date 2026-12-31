@@ -9,6 +9,7 @@ import {
   DatePicker,
   Drawer,
   Empty,
+  Grid,
   Input,
   Popconfirm,
   Select,
@@ -92,6 +93,7 @@ function rowKey(row: ReportRecord) {
 export default function ReportsPage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [isSavedDrawerOpen, setIsSavedDrawerOpen] = useState(false);
+  const screens = Grid.useBreakpoint();
 
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const isExecutiveAdmin = useAuthStore((state) => state.isExecutiveAdmin);
@@ -172,6 +174,12 @@ export default function ReportsPage() {
 
   const columns = useMemo<ColumnsType<ReportRecord>>(() => {
     const right = { align: 'right' as const };
+    const renderMoneyCell = (val: unknown, currency?: unknown) => (
+      <span className="whitespace-nowrap tabular-nums">{money(val, currency)}</span>
+    );
+    const renderCountCell = (val: unknown) => (
+      <span className="whitespace-nowrap tabular-nums">{numberValue(val)}</span>
+    );
     if (reportType === 'revenue') {
       return [
         {
@@ -180,11 +188,11 @@ export default function ReportsPage() {
           render: (value: unknown, record: ReportRecord) => {
             const code = String(value || '—');
             const dossierId = record.dossierId as string | undefined;
-            if (!dossierId) return code;
+            if (!dossierId) return <span className="whitespace-nowrap">{code}</span>;
             return (
               <Link
                 href={`/dossiers/${dossierId}`}
-                className="font-semibold text-[var(--color-primary-700)] hover:underline"
+                className="whitespace-nowrap font-semibold text-[var(--color-primary-700)] hover:underline"
               >
                 {code}
               </Link>
@@ -204,35 +212,38 @@ export default function ReportsPage() {
         {
           title: 'Ngày duyệt',
           dataIndex: 'approvedAt',
-          render: (value: unknown, record: ReportRecord) =>
-            dateLabel(value || record.lockedAt),
+          render: (value: unknown, record: ReportRecord) => (
+            <span className="whitespace-nowrap tabular-nums">
+              {dateLabel(value || record.lockedAt)}
+            </span>
+          ),
         },
         {
           title: 'Doanh thu',
           dataIndex: 'revenueNet',
           render: (value: unknown, record: ReportRecord) =>
-            money(value, record.currency),
+            renderMoneyCell(value, record.currency),
           ...right,
         },
         {
           title: 'Chi phí',
           dataIndex: 'costNet',
           render: (value: unknown, record: ReportRecord) =>
-            money(value, record.currency),
+            renderMoneyCell(value, record.currency),
           ...right,
         },
         {
           title: 'Lợi nhuận',
           dataIndex: 'profit',
           render: (value: unknown, record: ReportRecord) =>
-            money(value, record.currency),
+            renderMoneyCell(value, record.currency),
           ...right,
         },
         {
           title: 'Còn phải thu',
           dataIndex: 'customerOutstanding',
           render: (value: unknown, record: ReportRecord) =>
-            money(value, record.currency),
+            renderMoneyCell(value, record.currency),
           ...right,
         },
       ];
@@ -247,30 +258,42 @@ export default function ReportsPage() {
         {
           title: 'Mã NV',
           dataIndex: 'employeeCode',
-          render: (value: unknown) => value || '—',
+          render: (value: unknown) => (
+            <span className="whitespace-nowrap">{String(value || '—')}</span>
+          ),
         },
-        { title: 'Số hồ sơ', dataIndex: 'dossierCount', ...right },
+        {
+          title: 'Số hồ sơ',
+          dataIndex: 'dossierCount',
+          render: renderCountCell,
+          ...right,
+        },
         {
           title: 'Hồ sơ thành công',
           dataIndex: 'successfulDossierCount',
+          render: renderCountCell,
           ...right,
         },
         {
           title: 'Tỷ lệ chốt',
           dataIndex: 'closeRate',
-          render: (value) => `${numberValue(value).toFixed(2)}%`,
+          render: (value) => (
+            <span className="whitespace-nowrap tabular-nums">
+              {`${numberValue(value).toFixed(2)}%`}
+            </span>
+          ),
           ...right,
         },
         {
           title: 'Doanh thu',
           dataIndex: 'revenueNet',
-          render: (val) => money(val),
+          render: (val) => renderMoneyCell(val),
           ...right,
         },
         {
           title: 'Lợi nhuận',
           dataIndex: 'profit',
-          render: (val) => money(val),
+          render: (val) => renderMoneyCell(val),
           ...right,
         },
       ];
@@ -280,7 +303,9 @@ export default function ReportsPage() {
         {
           title: 'Mã KH',
           dataIndex: 'customerCode',
-          render: (value: unknown) => value || '—',
+          render: (value: unknown) => (
+            <span className="whitespace-nowrap">{String(value || '—')}</span>
+          ),
         },
         {
           title: 'Khách hàng',
@@ -293,29 +318,34 @@ export default function ReportsPage() {
           render: (value: unknown) => {
             if (typeof value !== 'string' || !value.trim()) return '—';
             return (
-              <Tag className={getCustomerTypeTagClassName(value)}>
+              <Tag className={`${getCustomerTypeTagClassName(value)} whitespace-nowrap`}>
                 {getCustomerTypeLabel(value)}
               </Tag>
             );
           },
         },
-        { title: 'Số hồ sơ', dataIndex: 'dossierCount', ...right },
+        {
+          title: 'Số hồ sơ',
+          dataIndex: 'dossierCount',
+          render: renderCountCell,
+          ...right,
+        },
         {
           title: 'Doanh thu',
           dataIndex: 'revenueNet',
-          render: (val) => money(val),
+          render: (val) => renderMoneyCell(val),
           ...right,
         },
         {
           title: 'Lợi nhuận',
           dataIndex: 'profit',
-          render: (val) => money(val),
+          render: (val) => renderMoneyCell(val),
           ...right,
         },
         {
           title: 'Còn phải thu',
           dataIndex: 'customerOutstanding',
-          render: (val) => money(val),
+          render: (val) => renderMoneyCell(val),
           ...right,
         },
       ];
@@ -324,19 +354,32 @@ export default function ReportsPage() {
       {
         title: 'Mã NCC',
         dataIndex: 'supplierCode',
-        render: (value: unknown) => value || '—',
+        render: (value: unknown) => (
+          <span className="whitespace-nowrap">{String(value || '—')}</span>
+        ),
       },
       {
         title: 'Nhà cung cấp',
         dataIndex: 'supplierName',
         render: (value: unknown) => value || '—',
       },
-      { title: 'Trạng thái', dataIndex: 'supplierStatus', render: statusLabel },
-      { title: 'Số hồ sơ', dataIndex: 'dossierCount', ...right },
+      {
+        title: 'Trạng thái',
+        dataIndex: 'supplierStatus',
+        render: (value: unknown) => (
+          <span className="whitespace-nowrap">{statusLabel(value)}</span>
+        ),
+      },
+      {
+        title: 'Số hồ sơ',
+        dataIndex: 'dossierCount',
+        render: renderCountCell,
+        ...right,
+      },
       {
         title: 'Chi phí',
         dataIndex: 'costNet',
-        render: (val) => money(val),
+        render: (val) => renderMoneyCell(val),
         ...right,
       },
     ];
@@ -536,6 +579,7 @@ export default function ReportsPage() {
                 excelTitle={exportDisabledReason}
                 lastPdf={activeLastPdf}
                 onDownloadLastPdf={handleDownloadLastPdf}
+                className="justify-start sm:justify-end"
               />
             </div>
           </Card>
@@ -544,17 +588,17 @@ export default function ReportsPage() {
           <Card
             className="ceo-card w-full"
             title={
-              <div className="flex items-center gap-2">
-                <span>Xem trước: {reportTitle}</span>
-                <Tooltip title="Doanh thu và chi phí được ghi nhận từ lúc hồ sơ và dự toán được phê duyệt (APPROVED trở lên).">
-                  <InfoCircleOutlined className="cursor-pointer text-sm text-[var(--color-text-muted)] hover:text-[var(--color-primary-700)]" />
-                </Tooltip>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-0.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="truncate">Xem trước: {reportTitle}</span>
+                  <Tooltip title="Doanh thu và chi phí được ghi nhận từ lúc hồ sơ và dự toán được phê duyệt (APPROVED trở lên).">
+                    <InfoCircleOutlined className="shrink-0 cursor-pointer text-sm text-[var(--color-text-muted)] hover:text-[var(--color-primary-700)]" />
+                  </Tooltip>
+                </div>
+                <Text className="text-xs font-normal whitespace-nowrap tabular-nums text-[var(--color-text-muted)]">
+                  Kỳ lọc: {dates[0].format('DD/MM/YYYY')} - {dates[1].format('DD/MM/YYYY')}
+                </Text>
               </div>
-            }
-            extra={
-              <Text className="text-xs text-[var(--color-text-muted)]">
-                Kỳ lọc: {dates[0].format('DD/MM/YYYY')} - {dates[1].format('DD/MM/YYYY')}
-              </Text>
             }
           >
             {reportQuery.isError ? (
@@ -570,22 +614,22 @@ export default function ReportsPage() {
               />
             ) : (
               <>
-                <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <div className="rounded-md bg-[var(--color-primary-soft)] p-3">
+                <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+                  <div className="min-w-0 rounded-md bg-[var(--color-primary-soft)] p-3">
                     <Text type="secondary">Doanh thu ròng</Text>
-                    <div className="mt-1 text-lg font-bold text-[var(--color-primary-900)]">
+                    <div className="mt-1 break-words text-base sm:text-lg font-bold tabular-nums text-[var(--color-primary-900)]">
                       {money(summary?.revenueNet)}
                     </div>
                   </div>
-                  <div className="rounded-md bg-[var(--color-gold-soft)] p-3">
+                  <div className="min-w-0 rounded-md bg-[var(--color-gold-soft)] p-3">
                     <Text type="secondary">Chi phí ròng</Text>
-                    <div className="mt-1 text-lg font-bold">
+                    <div className="mt-1 break-words text-base sm:text-lg font-bold tabular-nums">
                       {money(summary?.costNet)}
                     </div>
                   </div>
-                  <div className="rounded-md bg-[var(--color-primary-soft)] p-3">
+                  <div className="min-w-0 rounded-md bg-[var(--color-primary-soft)] p-3">
                     <Text type="secondary">Lợi nhuận</Text>
-                    <div className="mt-1 text-lg font-bold text-[var(--color-primary-600)]">
+                    <div className="mt-1 break-words text-base sm:text-lg font-bold tabular-nums text-[var(--color-primary-600)]">
                       {money(summary?.profit)}
                     </div>
                   </div>
@@ -599,6 +643,7 @@ export default function ReportsPage() {
                     current: reportQuery.data?.meta.page || page,
                     pageSize: reportQuery.data?.meta.pageSize || 20,
                     total: reportQuery.data?.meta.total || 0,
+                    responsive: true,
                     showSizeChanger: false,
                     onChange: (nextPage) => setPage(nextPage),
                   }}
@@ -629,7 +674,8 @@ export default function ReportsPage() {
           </div>
         }
         placement="right"
-        size={420}
+        size={screens.sm === false ? '100%' : 420}
+        className="max-w-full"
         open={isSavedDrawerOpen}
         onClose={() => setIsSavedDrawerOpen(false)}
       >
@@ -671,12 +717,13 @@ export default function ReportsPage() {
                     size="small"
                     danger
                     icon={<DeleteOutlined />}
+                    aria-label={`Xóa báo cáo đã lưu ${report.name}`}
                     onClick={(e) => e.stopPropagation()}
                     loading={
                       isDeletingSaved &&
                       deleteSavedMutation.variables === report.id
                     }
-                    className="opacity-0 transition-opacity group-hover:opacity-100"
+                    className="opacity-100 sm:opacity-0 transition-opacity sm:group-hover:opacity-100 focus-visible:opacity-100"
                   />
                 </Popconfirm>
               </div>

@@ -762,8 +762,16 @@ export class DossiersService {
       marketTypeRepository: this.dataSource?.getRepository?.(MarketType),
     });
 
+    const normalizedNote =
+      createDossierDto.note !== undefined
+        ? createDossierDto.note === null
+          ? null
+          : createDossierDto.note.trim() || null
+        : undefined;
+
     const dossier = this.dossierRepository.create({
       ...createDossierDto,
+      ...(normalizedNote !== undefined ? { note: normalizedNote } : {}),
       displayCode: resolvedDisplayCode,
       organizationId,
       status: DossierStatus.DRAFT,
@@ -992,8 +1000,16 @@ export class DossiersService {
         marketTypeRepository: txMarketTypeRepo,
       });
 
-      Object.assign(dossier, updateData);
-      applySyncedCatalogSnapshotNames(dossier, updateData, catalogRefs);
+      const normalizedUpdateData = { ...updateData };
+      if (normalizedUpdateData.note !== undefined) {
+        normalizedUpdateData.note =
+          normalizedUpdateData.note === null
+            ? null
+            : normalizedUpdateData.note.trim() || null;
+      }
+
+      Object.assign(dossier, normalizedUpdateData);
+      applySyncedCatalogSnapshotNames(dossier, normalizedUpdateData, catalogRefs);
 
       const normalizedStart = toIsoDateOnly(dossier.startDate);
       const normalizedEnd = toIsoDateOnly(dossier.endDate);
@@ -1569,6 +1585,7 @@ export class DossiersService {
       route: dossier.route ?? null,
       startDate: dossier.startDate ?? null,
       endDate: dossier.endDate ?? null,
+      note: dossier.note ?? null,
     };
   }
 

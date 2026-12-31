@@ -22,6 +22,17 @@ export interface DossierListSummary {
   needsChanges: number;
 }
 
+export type DossierKpiBucket = 'total' | 'waiting' | 'needsChanges' | 'approved';
+
+export const DOSSIER_KPI_STATUS_GROUPS: Record<
+  Exclude<DossierKpiBucket, 'total'>,
+  string[]
+> = {
+  waiting: ['DRAFT', 'SUBMITTED', 'RESUBMITTED', 'IN_REVIEW', 'EDITING'],
+  needsChanges: ['NEED_CHANGES'],
+  approved: ['APPROVED', 'COMPLETED', 'LOCKED'],
+};
+
 export function useDossiersListController() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -66,6 +77,15 @@ export function useDossiersListController() {
   const debouncedSearch = useDebounce(search, 350);
   const [departureDates, setDepartureDates] = useState<[string, string] | undefined>();
 
+  const [kpiBucketOverride, setKpiBucketOverride] = useState<{
+    forParam: string | undefined;
+    value: Exclude<DossierKpiBucket, 'total'> | null;
+  } | null>(null);
+  const kpiBucket =
+    kpiBucketOverride && kpiBucketOverride.forParam === statusParam
+      ? kpiBucketOverride.value
+      : null;
+
   const [statusOverride, setStatusOverride] = useState<{
     forParam: string | undefined;
     value: string | undefined;
@@ -84,13 +104,29 @@ export function useDossiersListController() {
       ? priorityOverride.value
       : priorityParam;
 
+  const activeKpiBucket: DossierKpiBucket | undefined =
+    activeTab === 'archived'
+      ? undefined
+      : kpiBucket
+        ? kpiBucket
+        : status === 'NEED_CHANGES'
+          ? 'needsChanges'
+          : !status && !priority
+            ? 'total'
+            : undefined;
+
+  const activeStatuses = kpiBucket
+    ? DOSSIER_KPI_STATUS_GROUPS[kpiBucket]
+    : undefined;
+
   const { data, isLoading, refetch } = useDossiersList({
     page,
     limit: pageSize,
     search: debouncedSearch || undefined,
     departureDateFrom: departureDates?.[0],
     departureDateTo: departureDates?.[1],
-    status: status || undefined,
+    status: activeStatuses ? undefined : status || undefined,
+    statuses: activeStatuses,
     priority: priority || undefined,
     salesUserId: salesUserId || undefined,
   });
@@ -102,12 +138,13 @@ export function useDossiersListController() {
   } = useArchivedDossiersList(
     {
       // The inactive tab only needs the total for its badge.
+      // Note: /dossiers/archived DTO only supports single `status`, never `statuses`.
       page: activeTab === 'archived' ? archivedPage : 1,
       limit: activeTab === 'archived' ? archivedPageSize : 1,
       search: debouncedSearch || undefined,
       departureDateFrom: departureDates?.[0],
       departureDateTo: departureDates?.[1],
-      status: status || undefined,
+      status: activeStatuses ? undefined : status || undefined,
       salesUserId: salesUserId || undefined,
     },
   );
@@ -121,10 +158,10 @@ export function useDossiersListController() {
     return {
       total: data?.meta?.total ?? 0,
       waiting: items.filter((item: DossierItem) =>
-        ['DRAFT', 'SUBMITTED', 'RESUBMITTED', 'IN_REVIEW'].includes(item.status),
+        DOSSIER_KPI_STATUS_GROUPS.waiting.includes(item.status),
       ).length,
       approved: items.filter((item: DossierItem) =>
-        ['APPROVED', 'COMPLETED', 'LOCKED'].includes(item.status),
+        DOSSIER_KPI_STATUS_GROUPS.approved.includes(item.status),
       ).length,
       needsChanges: items.filter(
         (item: DossierItem) => item.status === 'NEED_CHANGES',
@@ -206,6 +243,7 @@ export function useDossiersListController() {
   const handleSearchChange = useCallback((value: string) => {
     setSearch(value);
     setPage(1);
+    setArchivedPage(1);
   }, []);
 
   const handleDepartureDateChange = useCallback(
@@ -219,13 +257,46 @@ export function useDossiersListController() {
 
   const handleStatusChange = useCallback(
     (value: string | undefined) => {
+      setKpiBucketOverride({ forParam: statusParam, value: null });
       setStatusOverride({
         forParam: statusParam,
         value: value || undefined,
       });
       setPage(1);
+      setArchivedPage(1);
     },
     [statusParam],
+  );
+
+  const handleKpiBucketSelect = useCallback(
+    (bucket: DossierKpiBucket) => {
+      setActiveTab('active');
+      setPage(1);
+      if (bucket === 'total') {
+        setKpiBucketOverride({ forParam: statusParam, value: null });
+        setStatusOverride({ forParam: statusParam, value: undefined });
+        setPriorityOverride({ forParam: priorityParam, value: undefined });
+        return;
+      }
+      // Toggle off when clicking the already-active KPI bucket
+      const isAlreadySelected =
+        kpiBucket === bucket ||
+        (!kpiBucket && bucket === 'needsChanges' && status === 'NEED_CHANGES');
+      if (isAlreadySelected) {
+        setKpiBucketOverride({ forParam: statusParam, value: null });
+        setStatusOverride({ forParam: statusParam, value: undefined });
+        return;
+      }
+      if (bucket === 'needsChanges') {
+        // Keep Status dropdown and KPI card 100% synchronized for NEED_CHANGES
+        setKpiBucketOverride({ forParam: statusParam, value: null });
+        setStatusOverride({ forParam: statusParam, value: 'NEED_CHANGES' });
+        return;
+      }
+      setKpiBucketOverride({ forParam: statusParam, value: bucket });
+      setStatusOverride({ forParam: statusParam, value: undefined });
+    },
+    [kpiBucket, status, statusParam, priorityParam],
   );
 
   const handlePriorityChange = useCallback(
@@ -242,6 +313,7 @@ export function useDossiersListController() {
   const handleResetFilters = useCallback(() => {
     setSearch('');
     setDepartureDates(undefined);
+    setKpiBucketOverride({ forParam: statusParam, value: null });
     setStatusOverride({ forParam: statusParam, value: undefined });
     setPriorityOverride({ forParam: priorityParam, value: undefined });
     setPage(1);
@@ -252,6 +324,16 @@ export function useDossiersListController() {
       refetchArchived();
     }
   }, [statusParam, priorityParam, router, refetch, activeTab, refetchArchived]);
+
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (search.trim()) count += 1;
+    if (departureDates) count += 1;
+    if (status || kpiBucket) count += 1;
+    if (priority) count += 1;
+    if (salesUserId) count += 1;
+    return count;
+  }, [search, departureDates, status, kpiBucket, priority, salesUserId]);
 
   const handleClearSalesFilter = useCallback(() => {
     setPage(1);
@@ -271,10 +353,14 @@ export function useDossiersListController() {
     search,
     departureDates,
     status,
+    kpiBucket,
+    activeKpiBucket,
+    activeFilterCount,
     priority,
     handleSearchChange,
     handleDepartureDateChange,
     handleStatusChange,
+    handleKpiBucketSelect,
     handlePriorityChange,
     handleResetFilters,
     handleClearSalesFilter,

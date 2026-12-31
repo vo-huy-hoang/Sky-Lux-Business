@@ -7,6 +7,10 @@ import { useQuery } from '@tanstack/react-query';
 import { dossiersService } from '@/services/dossiers.service';
 import { getDisplayCode } from '@/lib/display-code';
 import { queryKeys } from '@/lib/query-keys';
+import {
+  canViewDossiers,
+  resolveTaskScheduleAccess,
+} from '@/lib/authorization-policy';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { useDebounce } from '@/hooks/use-debounce';
 import { useTasksList } from '@/hooks/use-tasks';
@@ -41,11 +45,32 @@ const TaskCreateModal = dynamic(() => import('./components/TaskCreateModal'), {
 });
 
 export default function TasksPage() {
-  const currentUserId = useAuthStore((state) => state.user?.id);
-  const isOperator = useAuthStore((state) => state.isOperator());
-  const isCeoAdmin = useAuthStore((state) => state.isExecutiveAdmin());
+  const currentUser = useAuthStore((state) => state.user);
+  const currentUserId = currentUser?.id;
+  const isOperator = useAuthStore((state) =>
+    typeof state.isOperator === 'function' ? state.isOperator() : false,
+  );
+  const isCeoAdmin = useAuthStore((state) =>
+    typeof state.isExecutiveAdmin === 'function'
+      ? state.isExecutiveAdmin()
+      : false,
+  );
+  const isSales = useAuthStore((state) =>
+    typeof state.isSales === 'function' ? state.isSales() : false,
+  );
+
+  const actorSubject = {
+    roles: currentUser?.roles,
+    permissions: currentUser?.permissions,
+    isOperator,
+    isCeoAdmin,
+    isSales,
+  };
   const isPersonalTasks = !isOperator && !isCeoAdmin;
-  const canViewSchedule = isCeoAdmin || isOperator;
+  const scheduleAccess = resolveTaskScheduleAccess(actorSubject);
+  const canViewSchedule = scheduleAccess.canViewSchedule;
+  const isOwnSalesSchedule = scheduleAccess.scope === 'OWN_SALES';
+  const canFetchDossierChoices = canViewDossiers(actorSubject) || isOperator;
   const [scheduleView, setScheduleView] = useState<'CALENDAR' | 'BOARD'>('CALENDAR');
 
   const [timeRange, setTimeRange] = useState<TimeRange>('ALL');
@@ -76,12 +101,12 @@ export default function TasksPage() {
     refetch,
   } = useTasksList(taskQuery);
 
-  // Fetch dossiers for association in create modal
+  // Fetch dossiers for association in create modal only when actor can view dossiers
   const { data: dossiersData, isLoading: isLoadingDossiers } = useQuery({
     queryKey: queryKeys.dossiers.list({ page: 1, limit: 100 }),
     queryFn: ({ signal }) =>
       dossiersService.getDossiers({ page: 1, limit: 100 }, { signal }),
-    enabled: createOpen,
+    enabled: createOpen && canFetchDossierChoices,
   });
 
   // Filter tasks based on debounced search, priority and time range
@@ -153,19 +178,22 @@ export default function TasksPage() {
           <div className="inline-flex rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-1 shadow-2xs">
             <button
               type="button"
+              aria-pressed={scheduleView === 'CALENDAR'}
               onClick={() => setScheduleView('CALENDAR')}
-              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+              className={`flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary-700)] ${
                 scheduleView === 'CALENDAR'
                   ? 'bg-[var(--color-primary-700)] text-white shadow-xs'
                   : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
               }`}
             >
-              <CalendarOutlined aria-hidden /> Lịch điều hành
+              <CalendarOutlined aria-hidden />{' '}
+              {isOwnSalesSchedule ? 'Lịch trình của tôi' : 'Lịch điều hành'}
             </button>
             <button
               type="button"
+              aria-pressed={scheduleView === 'BOARD'}
               onClick={() => setScheduleView('BOARD')}
-              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+              className={`flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary-700)] ${
                 scheduleView === 'BOARD'
                   ? 'bg-[var(--color-primary-700)] text-white shadow-xs'
                   : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
@@ -180,7 +208,10 @@ export default function TasksPage() {
       {canViewSchedule && scheduleView === 'CALENDAR' ? (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0">
-            <CeoCalendarView />
+            <CeoCalendarView
+              scope={scheduleAccess.scope ?? 'COMPANY'}
+              salesUserId={isOwnSalesSchedule ? currentUserId : undefined}
+            />
           </div>
           <div className="min-w-0">
             <TaskSidePanel

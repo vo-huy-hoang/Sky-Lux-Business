@@ -3,6 +3,7 @@ import {
   IsEnum,
   IsArray,
   IsBoolean,
+  IsUUID,
   Matches,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
@@ -108,6 +109,12 @@ export class QueryDossierDto extends PaginationQueryDto {
   @ApiPropertyOptional({
     description: 'Lọc theo nhân viên Sales phụ trách',
   })
+  @Transform(({ value }) => {
+    if (value === undefined || value === null) return undefined;
+    const trimmed = String(value).trim();
+    return trimmed || undefined;
+  })
+  @IsUUID('all', { message: 'ID nhân viên Sales phải là định dạng UUID hợp lệ' })
   @IsOptional()
   salesUserId?: string;
 }

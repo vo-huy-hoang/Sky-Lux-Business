@@ -229,23 +229,23 @@ export function canManageCustomers(subject?: AuthorizationSubject | null): boole
   );
 }
 
-/**
- * Khả năng chỉnh sửa mã hiển thị của hồ sơ tour.
- * Đồng bộ 1:1 với `@RequirePermissions('dossier.update')` và `DossierAccessPolicyService.assertCanMutate`.
- */
-export function canEditDossierDisplayCode(
+type MutableDossierTarget = {
+  id?: string;
+  status?: string;
+  salesUserId?: string;
+  operatorUserId?: string;
+  createdBy?: string;
+  salesUser?: { id?: string; fullName?: string; email?: string; departmentId?: string | null } | null;
+};
+
+function canMutateUnlockedDossier(
   subject: (AuthorizationSubject & { id?: string | null; departmentId?: string | null }) | null | undefined,
-  dossier?: {
-    id?: string;
-    status?: string;
-    salesUserId?: string;
-    operatorUserId?: string;
-    createdBy?: string;
-    salesUser?: { id?: string; fullName?: string; email?: string; departmentId?: string | null } | null;
-  } | null,
-  isLocked = dossier?.status === 'LOCKED',
+  dossier?: MutableDossierTarget | null,
+  isLocked = false,
 ): boolean {
-  if (!subject || !dossier?.id || isLocked) return false;
+  if (!subject || !dossier?.id || isLocked || dossier.status === 'LOCKED') {
+    return false;
+  }
   if (isExecutiveAdmin(subject)) return true;
   if (!hasPermission(subject.permissions, 'dossier.update')) return false;
 
@@ -263,6 +263,35 @@ export function canEditDossierDisplayCode(
         .includes(subject.id),
   );
   return isOwner || isOperator(subject);
+}
+
+/**
+ * Khả năng chỉnh sửa mã hiển thị của hồ sơ tour.
+ * Đồng bộ 1:1 với `@RequirePermissions('dossier.update')` và `DossierAccessPolicyService.assertCanMutate`.
+ */
+export function canEditDossierDisplayCode(
+  subject: (AuthorizationSubject & { id?: string | null; departmentId?: string | null }) | null | undefined,
+  dossier?: MutableDossierTarget | null,
+  isLocked = dossier?.status === 'LOCKED',
+): boolean {
+  return canMutateUnlockedDossier(subject, dossier, isLocked);
+}
+
+/**
+ * Khả năng thêm/sửa ghi chú điều hành (`dossier.note`) của hồ sơ tour.
+ * Đồng bộ 1:1 với `@RequirePermissions('dossier.update')` và `DossierAccessPolicyService.assertCanMutate`.
+ * Khác với ngày lịch trình, ghi chú điều hành vẫn có thể cập nhật sau khi hồ sơ đã duyệt
+ * miễn là hồ sơ chưa bị khóa (`LOCKED`).
+ */
+export function canEditDossierNote(
+  subject:
+    | (AuthorizationSubject & { id?: string | null; departmentId?: string | null })
+    | null
+    | undefined,
+  dossier?: MutableDossierTarget | null,
+  isLocked = dossier?.status === 'LOCKED',
+): boolean {
+  return canMutateUnlockedDossier(subject, dossier, isLocked);
 }
 
 /**
@@ -366,6 +395,34 @@ export function canViewDossiers(subject?: AuthorizationSubject | null): boolean 
   return viewPerms.some((p) => hasPermission(subject.permissions, p));
 }
 
+export type TaskScheduleScope = 'COMPANY' | 'OWN_SALES';
+
+export interface TaskScheduleAccess {
+  canViewSchedule: boolean;
+  scope: TaskScheduleScope | null;
+}
+
+/**
+ * Xác định quyền xem Lịch trình tour trong `/tasks` và phạm vi dữ liệu:
+ * - CEO_ADMIN / SUPER_ADMIN / OPERATOR: xem toàn bộ lịch công ty (`COMPANY`).
+ * - SALES (có quyền xem hồ sơ): chỉ xem lịch các đoàn do chính mình phụ trách (`OWN_SALES`).
+ * - Các vai trò khác: ẩn lịch trình (fail-closed), chỉ dùng bảng công việc.
+ */
+export function resolveTaskScheduleAccess(
+  subject?: AuthorizationSubject | null,
+): TaskScheduleAccess {
+  if (!subject) {
+    return { canViewSchedule: false, scope: null };
+  }
+  if (isExecutiveAdmin(subject) || isOperator(subject)) {
+    return { canViewSchedule: true, scope: 'COMPANY' };
+  }
+  if (isSales(subject) && canViewDossiers(subject)) {
+    return { canViewSchedule: true, scope: 'OWN_SALES' };
+  }
+  return { canViewSchedule: false, scope: null };
+}
+
 // ============================================================================
 // Pure Route Definitions (Icon-free)
 // ============================================================================
@@ -405,20 +462,30 @@ export const ROUTE_POLICY_DEFINITIONS: RoutePolicyDefinition[] = [
   {
     key: '/tasks',
     path: '/tasks',
-    label: (ctx) =>
-      (isExecutiveAdmin(ctx) || isOperator(ctx))
-        ? 'Lịch trình điều hành'
-        : 'Công việc của tôi',
-    title: (ctx) =>
-      (isExecutiveAdmin(ctx) || isOperator(ctx))
-        ? 'Lịch trình điều hành'
-        : 'Công việc của tôi',
-    subtitle: (ctx) =>
-      isExecutiveAdmin(ctx)
-        ? 'Theo dõi lịch trình các đoàn tour và dịch vụ toàn công ty'
-        : isOperator(ctx)
-        ? 'Theo dõi lịch trình các đoàn tour và công việc điều hành'
-        : 'Quản lý danh sách đầu việc cần thực hiện',
+    label: (ctx) => {
+      const schedule = resolveTaskScheduleAccess(ctx);
+      if (schedule.scope === 'COMPANY') return 'Lịch trình điều hành';
+      if (schedule.scope === 'OWN_SALES') return 'Lịch trình & Công việc';
+      return 'Công việc của tôi';
+    },
+    title: (ctx) => {
+      const schedule = resolveTaskScheduleAccess(ctx);
+      if (schedule.scope === 'COMPANY') return 'Lịch trình điều hành';
+      if (schedule.scope === 'OWN_SALES') return 'Lịch trình & Công việc';
+      return 'Công việc của tôi';
+    },
+    subtitle: (ctx) => {
+      if (isExecutiveAdmin(ctx)) {
+        return 'Theo dõi lịch trình các đoàn tour và dịch vụ toàn công ty';
+      }
+      if (isOperator(ctx)) {
+        return 'Theo dõi lịch trình các đoàn tour và công việc điều hành';
+      }
+      if (resolveTaskScheduleAccess(ctx).scope === 'OWN_SALES') {
+        return 'Theo dõi lịch trình các đoàn tour bạn phụ trách và đầu việc cá nhân';
+      }
+      return 'Quản lý danh sách đầu việc cần thực hiện';
+    },
     requiredPermissions: ['task.manage'],
     order: 30,
   },

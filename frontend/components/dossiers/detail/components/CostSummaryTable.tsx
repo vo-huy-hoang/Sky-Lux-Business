@@ -1,6 +1,7 @@
 "use client";
 
 import { formatCurrency } from "@/lib/financial-calculations";
+import { useFinancialTaxRates } from "@/lib/stores/financial-tax-store";
 import {
   CostSummaryRow,
   calculateCostSummaryRows,
@@ -20,24 +21,38 @@ export function CostSummaryTable({
   className = "",
   currency = "VND",
 }: CostSummaryTableProps) {
+  const rates = useFinancialTaxRates();
+  const costDivisorLabel = (1 + rates.costVatPercent / 100)
+    .toFixed(2)
+    .replace(".", ",");
   const totalRow = rows.find((row) => row.key === "total");
   const marginPercent =
     totalRow && totalRow.revenue > 0
-      ? ((totalRow.grossProfit / totalRow.revenue) * 100).toFixed(1)
-      : "0.0";
+      ? ((totalRow.grossProfit / totalRow.revenue) * 100).toFixed(2)
+      : "0.00";
 
   return (
     <div
       className={`border border-slate-200/90 rounded-2xl p-4 bg-white shadow-sm overflow-hidden ${className}`}
     >
-      <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 mb-3">
         <h3 className="text-xs font-bold text-slate-900 mb-0 uppercase tracking-tight">
           Tổng hợp doanh thu và lợi nhuận gộp
         </h3>
         {totalRow && (
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-100/80 text-[11px] font-semibold">
+          <div
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
+              totalRow.grossProfit >= 0
+                ? "bg-emerald-50 text-emerald-700 border-emerald-100/80"
+                : "bg-rose-50 text-rose-700 border-rose-100/80"
+            }`}
+          >
             <span className="text-slate-500">Tỷ suất lợi nhuận:</span>
-            <span className="font-mono font-extrabold text-xs text-rose-600">
+            <span
+              className={`font-mono font-extrabold text-xs ${
+                totalRow.grossProfit >= 0 ? "text-emerald-700" : "text-rose-600"
+              }`}
+            >
               {marginPercent}%
             </span>
           </div>
@@ -45,9 +60,9 @@ export function CostSummaryTable({
       </div>
 
       <div className="w-full overflow-x-auto">
-        <table className="w-full table-fixed text-xs border-collapse">
+        <table className="w-full min-w-[680px] table-fixed text-xs border-collapse">
           <caption className="pb-2 text-left text-[11px] text-slate-500">
-            Chi phí nhóm có VAT chia 1,10; nhóm chưa VAT giữ
+            Chi phí nhóm có VAT chia {costDivisorLabel}; nhóm chưa VAT giữ
             nguyên.
           </caption>
           <thead>

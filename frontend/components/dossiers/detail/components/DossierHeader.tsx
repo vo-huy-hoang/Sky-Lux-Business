@@ -265,8 +265,8 @@ export function DossierHeader({
   if (isDrawer) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-        <div className="flex items-center gap-2">
-          <h3 className="m-0 text-lg font-bold text-slate-900">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <h3 className="m-0 text-lg font-bold text-slate-900 break-words">
             {dossier?.name || "Chi tiết hồ sơ tour"}
           </h3>
           {dossier && <Tag color="blue">{displayCode}</Tag>}
@@ -274,7 +274,7 @@ export function DossierHeader({
         </div>
 
         {dossier?.id && (
-          <Space size="small">
+          <Space wrap size="small">
             {!isLocked && (
               <Link href={`/dossiers/${dossier.id}/edit-import`}>
                 <Button size="small" type="primary" icon={<EditOutlined />}>
@@ -347,8 +347,8 @@ export function DossierHeader({
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div>
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0">
         <Breadcrumb
           items={[
             {
@@ -365,12 +365,11 @@ export function DossierHeader({
               ),
             },
             { title: displayCode || "Đang tải" },
-            { title: "Chi tiết hồ sơ" },
           ]}
         />
-        <div className="mt-3 flex flex-wrap items-center gap-2.5">
-          <h2 className="m-0 text-[24px] font-bold">
-            Chi tiết hồ sơ - {displayCode || "..."}
+        <div className="mt-2 flex flex-wrap items-center gap-2.5">
+          <h2 className="m-0 text-xl sm:text-[22px] font-bold tracking-tight text-slate-900 break-words">
+            {displayCode || "..."}
           </h2>
           {hasCustomDisplayCode && (
             <Tooltip title={`Mã hệ thống gốc (bất biến): ${dossier?.code}`}>
@@ -380,9 +379,11 @@ export function DossierHeader({
           {displayCodeButton}
         </div>
       </div>
-      <Space wrap>
+      <Space wrap size="small">
         <Link href="/dossiers">
-          <Button icon={<ArrowLeftOutlined />}>Quay lại danh sách</Button>
+          <Button icon={<ArrowLeftOutlined />} className="text-slate-600">
+            Quay lại
+          </Button>
         </Link>
         {dossier?.id && !isLocked && (
           <Link href={`/dossiers/${dossier.id}/edit-import`}>
@@ -427,11 +428,9 @@ export function DossierHeader({
                   icon={<DeleteOutlined />}
                   loading={isDeleting}
                   onClick={() => setDangerModalOpen(true)}
-                  className="text-rose-600 hover:text-rose-700 hover:border-rose-400 font-semibold"
+                  className="text-rose-600 hover:text-rose-700 hover:border-rose-400"
                   aria-label={`Xóa hồ sơ ${displayCode || ""}`}
-                >
-                  Xóa hồ sơ
-                </Button>
+                />
               </Tooltip>
             ) : (
               <Popconfirm
@@ -447,11 +446,9 @@ export function DossierHeader({
                     danger
                     icon={<DeleteOutlined />}
                     loading={isDeleting}
-                    className="text-rose-600 hover:text-rose-700 hover:border-rose-400 font-semibold"
+                    className="text-rose-600 hover:text-rose-700 hover:border-rose-400"
                     aria-label={`Xóa hồ sơ ${displayCode || ""}`}
-                  >
-                    Xóa hồ sơ
-                  </Button>
+                  />
                 </Tooltip>
               </Popconfirm>
             )
@@ -461,11 +458,9 @@ export function DossierHeader({
                 danger
                 icon={<DeleteOutlined />}
                 disabled
-                className="opacity-50 font-semibold"
+                className="opacity-50"
                 aria-label={`Xóa hồ sơ ${displayCode || ""} (vô hiệu)`}
-              >
-                Xóa hồ sơ
-              </Button>
+              />
             </Tooltip>
           )
         )}

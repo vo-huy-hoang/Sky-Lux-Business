@@ -120,6 +120,9 @@ export class Dossier extends BaseEntity {
   @Column({ name: 'revenue_recognition_date', type: 'date', nullable: true })
   revenueRecognitionDate?: string;
 
+  @Column({ type: 'text', nullable: true })
+  note?: string | null;
+
   @Column({
     type: 'enum',
     enum: DossierStatus,

@@ -46,15 +46,18 @@ export function DossierRevenueTable({
     <div className={`space-y-4 ${className}`}>
       {/* Bảng Chi tiết Doanh thu tour */}
       <div className="border border-slate-200/90 rounded-2xl p-4 bg-white shadow-sm overflow-hidden">
-        <div className="pb-3 mb-2 border-b border-slate-100 flex items-center justify-between">
+        <div className="pb-3 mb-2 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <BarChartOutlined className="text-emerald-700 text-sm" />
+            <BarChartOutlined
+              className="text-emerald-700 text-sm"
+              aria-hidden="true"
+            />
             <h3 className="text-xs font-bold text-slate-900 mb-0 uppercase tracking-tight">
               Chi tiết doanh thu
             </h3>
           </div>
           <span className="text-xs font-bold font-mono text-emerald-800">
-            Tổng doanh thu: {formatCurrency(totalRevenue, currency)}
+            Tổng doanh thu (Có VAT): {formatCurrency(totalRevenue, currency)}
           </span>
         </div>
 

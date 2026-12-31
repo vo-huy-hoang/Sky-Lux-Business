@@ -21,16 +21,6 @@ import {
 } from "./detail";
 import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
 
-const VALID_DOSSIER_TABS = new Set([
-  "overview",
-  "revenue",
-  "cost",
-  "documents",
-  "payments",
-  "change-requests",
-  "discussion",
-]);
-
 export interface DossierDetailViewProps {
   dossierId: string;
   isDrawer?: boolean;
@@ -44,10 +34,10 @@ export default function DossierDetailView({
   initialTab,
   onClose,
 }: DossierDetailViewProps) {
-  // TICKET-53.1 & Deep-linking: Reset UI store state when switching dossiers or unmounting, and apply initialTab if valid
+  // TICKET-53.1 & Deep-linking: Reset UI store state when switching dossiers or unmounting, and apply initialTab
   React.useEffect(() => {
     useDossierUIStore.getState().resetUIState();
-    if (initialTab && VALID_DOSSIER_TABS.has(initialTab)) {
+    if (initialTab) {
       useDossierUIStore.getState().setActiveTab(initialTab);
     }
     return () => {
@@ -92,7 +82,8 @@ export default function DossierDetailView({
   });
 
   // Financial calculations (Memoized deep seam)
-  const { revenue } = useDossierFinancials(estimate);
+  const { revenueGross, revenue, cost, profit, margin } =
+    useDossierFinancials(estimate);
   const meta = getDossierStatusMeta(
     dossier?.status || estimate?.status || EstimateStatus.DRAFT,
   );
@@ -135,13 +126,15 @@ export default function DossierDetailView({
         dossierStatus={dossierStatus}
       />
 
-      {/* 3. Lưới 9 thẻ chỉ số tài chính & điều hành */}
+      {/* 3. Dải tổng hợp tài chính & thông tin hồ sơ thống nhất */}
       <DossierSummaryCards
         dossier={dossier}
         estimate={estimate}
-        currentEstimate={currentEstimate}
+        revenueGross={revenueGross}
         revenue={revenue}
-        meta={meta}
+        cost={cost}
+        profit={profit}
+        margin={margin}
         isDrawer={isDrawer}
       />
 
