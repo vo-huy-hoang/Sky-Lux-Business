@@ -7,7 +7,8 @@ import { ClientCookieConsent } from '@/components/client/ClientCookieConsent';
 import TasksPage from '@/app/main/tasks/page';
 import { dossiersService } from '@/services/dossiers.service';
 
-let mockIsOperator = false;
+let mockActorMode: 'CEO' | 'OPERATOR' | 'SALES' | 'SALES_NO_DOSSIER_PERM' = 'CEO';
+let mockSalesUserId = 'sales-a';
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn() }),
@@ -22,21 +23,23 @@ jest.mock('@/services/dossiers.service', () => ({
   },
 }));
 
+const mockUseTasksList = jest.fn((_params?: any) => ({
+  tasks: [
+    {
+      id: 'task-1',
+      title: 'Theo dõi hồ sơ tour',
+      status: 'TODO',
+      priority: 'HIGH',
+      dueAt: new Date().toISOString(),
+    },
+  ],
+  isLoading: false,
+  isError: false,
+  refetch: jest.fn(),
+}));
+
 jest.mock('@/hooks/use-tasks', () => ({
-  useTasksList: () => ({
-    tasks: [
-      {
-        id: 'task-1',
-        title: 'Theo dõi hồ sơ tour',
-        status: 'TODO',
-        priority: 'HIGH',
-        dueAt: new Date().toISOString(),
-      },
-    ],
-    isLoading: false,
-    isError: false,
-    refetch: jest.fn(),
-  }),
+  useTasksList: (params?: any) => mockUseTasksList(params),
   useTaskDetail: () => ({
     task: null,
     isLoading: false,
@@ -52,18 +55,50 @@ jest.mock('@/hooks/use-tasks', () => ({
 }));
 
 jest.mock('@/lib/stores/auth-store', () => ({
-  useAuthStore: (selector: (s: any) => any) =>
-    selector({
-      user: { id: 'ceo-1', fullName: 'CEO' },
-      isOperator: () => mockIsOperator,
-      isExecutiveAdmin: () => !mockIsOperator,
-    }),
+  useAuthStore: (selector: (s: any) => any) => {
+    const isOperator = mockActorMode === 'OPERATOR';
+    const isExecutiveAdmin = mockActorMode === 'CEO';
+    const isSales =
+      mockActorMode === 'SALES' || mockActorMode === 'SALES_NO_DOSSIER_PERM';
+
+    const user =
+      mockActorMode === 'CEO'
+        ? { id: 'ceo-1', fullName: 'CEO', roles: ['CEO_ADMIN'], permissions: ['*'] }
+        : mockActorMode === 'OPERATOR'
+          ? {
+              id: 'op-1',
+              fullName: 'Operator',
+              roles: ['OPERATOR'],
+              permissions: ['task.manage', 'dossier.view.all'],
+            }
+          : mockActorMode === 'SALES'
+            ? {
+                id: mockSalesUserId,
+                fullName: mockSalesUserId === 'sales-a' ? 'Sales Anh A' : 'Sales Anh B',
+                roles: ['SALES'],
+                permissions: ['task.manage', 'dossier.view.own'],
+              }
+            : {
+                id: mockSalesUserId,
+                fullName: 'Sales Restricted',
+                roles: ['SALES'],
+                permissions: ['task.manage'],
+              };
+
+    return selector({
+      user,
+      isOperator: () => isOperator,
+      isExecutiveAdmin: () => isExecutiveAdmin,
+      isSales: () => isSales,
+    });
+  },
 }));
 
 describe('ClientCookieConsent responsive centering & TasksPage summary removal', () => {
   afterEach(() => {
     jest.useRealTimers();
-    mockIsOperator = false;
+    mockActorMode = 'CEO';
+    mockSalesUserId = 'sales-a';
     localStorage.clear();
   });
 
@@ -119,7 +154,7 @@ describe('ClientCookieConsent responsive centering & TasksPage summary removal',
   });
 
   it('lets operators open the schedule and switch to the task board', () => {
-    mockIsOperator = true;
+    mockActorMode = 'OPERATOR';
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={qc}><TasksPage /></QueryClientProvider>);
 
@@ -134,7 +169,7 @@ describe('ClientCookieConsent responsive centering & TasksPage summary removal',
   });
 
   it('loads dossier choices only when the create task form is opened', async () => {
-    mockIsOperator = true;
+    mockActorMode = 'OPERATOR';
     const getDossiers = jest.mocked(dossiersService.getDossiers);
     getDossiers.mockClear();
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -149,5 +184,84 @@ describe('ClientCookieConsent responsive centering & TasksPage summary removal',
     await waitFor(() => expect(getDossiers).toHaveBeenCalledWith(
       choicesParams, expect.objectContaining({ signal: expect.any(AbortSignal) }),
     ));
+  });
+
+  it('opens Sales directly on personal "Lịch trình của tôi" strictly isolated by salesUserId with personal TaskSidePanel', async () => {
+    mockActorMode = 'SALES';
+    mockSalesUserId = 'sales-a';
+    mockUseTasksList.mockClear();
+    const getDossiers = jest.mocked(dossiersService.getDossiers);
+    getDossiers.mockClear();
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = render(
+      <QueryClientProvider client={qc}>
+        <TasksPage />
+      </QueryClientProvider>,
+    );
+
+    const scheduleBtn = screen.getByRole('button', { name: 'Lịch trình của tôi' });
+    expect(scheduleBtn).toBeInTheDocument();
+    expect(scheduleBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Month' })).toBeInTheDocument();
+    // Side panel renders personal reminders and dossier tasks alongside calendar
+    expect(screen.getByText('Lịch nhắc việc')).toBeInTheDocument();
+    expect(screen.getByText('Việc liên quan đến hồ sơ')).toBeInTheDocument();
+    expect(mockUseTasksList).toHaveBeenCalledWith(
+      expect.objectContaining({ assignedTo: 'sales-a' }),
+    );
+
+    await waitFor(() => {
+      expect(getDossiers).toHaveBeenCalled();
+    });
+    for (const [params] of getDossiers.mock.calls) {
+      expect(params).toEqual(
+        expect.objectContaining({ salesUserId: 'sales-a' }),
+      );
+    }
+    unmount();
+
+    // Sales B gets strictly isolated sales-b queries
+    mockSalesUserId = 'sales-b';
+    getDossiers.mockClear();
+    mockUseTasksList.mockClear();
+    const qcB = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qcB}>
+        <TasksPage />
+      </QueryClientProvider>,
+    );
+
+    expect(mockUseTasksList).toHaveBeenCalledWith(
+      expect.objectContaining({ assignedTo: 'sales-b' }),
+    );
+    await waitFor(() => {
+      expect(getDossiers).toHaveBeenCalled();
+    });
+    for (const [params] of getDossiers.mock.calls) {
+      expect(params).toEqual(
+        expect.objectContaining({ salesUserId: 'sales-b' }),
+      );
+    }
+  });
+
+  it('hides schedule, falls back to Kanban, and skips dossier fetch in TaskCreateModal when Sales lacks dossier view permission', () => {
+    mockActorMode = 'SALES_NO_DOSSIER_PERM';
+    const getDossiers = jest.mocked(dossiersService.getDossiers);
+    getDossiers.mockClear();
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <TasksPage />
+      </QueryClientProvider>,
+    );
+
+    expect(
+      screen.queryByRole('button', { name: 'Lịch trình của tôi' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Month' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByText('Thêm công việc')[0]);
+    expect(getDossiers).not.toHaveBeenCalled();
   });
 });

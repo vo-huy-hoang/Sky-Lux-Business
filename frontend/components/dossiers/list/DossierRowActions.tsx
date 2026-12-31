@@ -54,7 +54,7 @@ export const DossierActiveRowActions: React.FC<
         <Link href={`/dossiers/${record.id}`} aria-label="Xem chi tiết">
           <Button
             icon={<EyeOutlined />}
-            className="skylux-outline-button"
+            className="border-slate-200 text-slate-600 hover:!border-emerald-500 hover:!bg-emerald-50/60 hover:!text-emerald-700"
             aria-label="Xem chi tiết"
           />
         </Link>
@@ -63,11 +63,10 @@ export const DossierActiveRowActions: React.FC<
         requiresDangerConfirmation ? (
           <Tooltip title={confirmTooltip}>
             <Button
-              danger
               icon={<DeleteOutlined />}
               loading={isDeleting}
               onClick={() => onOpenDangerModal(record)}
-              className="text-rose-600 hover:text-rose-700 hover:border-rose-400"
+              className="border-slate-200 text-slate-500 hover:!border-rose-300 hover:!bg-rose-50 hover:!text-rose-600"
               aria-label={`Xóa hồ sơ ${getDisplayCode(record)}`}
             />
           </Tooltip>
@@ -82,10 +81,9 @@ export const DossierActiveRowActions: React.FC<
           >
             <Tooltip title="Xóa hồ sơ">
               <Button
-                danger
                 icon={<DeleteOutlined />}
                 loading={isDeleting}
-                className="text-rose-600 hover:text-rose-700 hover:border-rose-400"
+                className="border-slate-200 text-slate-500 hover:!border-rose-300 hover:!bg-rose-50 hover:!text-rose-600"
                 aria-label={`Xóa hồ sơ ${getDisplayCode(record)}`}
               />
             </Tooltip>
@@ -94,10 +92,9 @@ export const DossierActiveRowActions: React.FC<
       ) : (
         <Tooltip title={disableReason || 'Không thể xóa hồ sơ này'}>
           <Button
-            danger
             icon={<DeleteOutlined />}
             disabled
-            className="opacity-50"
+            className="border-slate-200 text-slate-300 opacity-50"
             aria-label={`Xóa hồ sơ ${getDisplayCode(record)} (vô hiệu)`}
           />
         </Tooltip>

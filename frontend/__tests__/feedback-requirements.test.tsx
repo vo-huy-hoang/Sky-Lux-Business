@@ -321,7 +321,7 @@ describe('Feedback Requirements Verification (Parts 1, 2, 3)', () => {
     render(<DossierDetailView dossierId="dos-1" />, { wrapper });
 
     await waitFor(() => {
-      expect(screen.getByText(/Chi tiết hồ sơ - 203696-MINH-HUY/)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: '203696-MINH-HUY' })).toBeInTheDocument();
     });
 
     // Exactly ONE "Sửa dự toán" link/button on the entire page
@@ -340,9 +340,11 @@ describe('Feedback Requirements Verification (Parts 1, 2, 3)', () => {
     );
     expect(screen.getByText('Lịch sử trạng thái')).toBeInTheDocument();
 
-    // Grouped payment summary contains Revenue, Paid, Remaining Debt
+    // Unified financial strip contains Revenue, Cost, Profit, Paid, and Remaining Debt in ONE place
     const paymentGroup = screen.getByTestId('dossier-payment-summary-group');
     expect(paymentGroup).toHaveTextContent('Doanh thu');
+    expect(paymentGroup).toHaveTextContent('Chi phí dự toán');
+    expect(paymentGroup).toHaveTextContent('Lợi nhuận gộp');
     expect(paymentGroup).toHaveTextContent('Đã thu (Khách trả)');
     expect(paymentGroup).toHaveTextContent('Còn phải thu');
 
@@ -357,8 +359,8 @@ describe('Feedback Requirements Verification (Parts 1, 2, 3)', () => {
       screen.getByRole('link', { name: 'kimchi@example.com' }),
     ).toHaveAttribute('href', 'mailto:kimchi@example.com');
 
-    // Cost & profit moved into overview tab
-    expect(screen.getByTestId('dossier-cost-profit-summary-card')).toBeInTheDocument();
+    // Duplicate cost & profit summary card inside overview tab is eliminated
+    expect(screen.queryByTestId('dossier-cost-profit-summary-card')).not.toBeInTheDocument();
   });
 
   it('Part 3: EstimateCustomerContactCard shows live customer info and the historical contact snapshot', () => {
@@ -459,11 +461,14 @@ describe('Feedback Requirements Verification (Parts 1, 2, 3)', () => {
     render(<DossierDetailView dossierId="dos-1" />, { wrapper });
 
     await waitFor(() => {
-      expect(screen.getByText(/Chi tiết hồ sơ - 203696-MINH-HUY/)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: '203696-MINH-HUY' })).toBeInTheDocument();
     });
     // Metadata remains visible even when dossier has no estimate yet
-    expect(screen.getByText('Điều hành phụ trách')).toBeInTheDocument();
-    expect(screen.getByText('Ngày khóa hồ sơ')).toBeInTheDocument();
+    expect(screen.getByText('Điều hành & Khóa sổ')).toBeInTheDocument();
+    expect(screen.getByText(/Ngày khóa sổ:/i)).toBeInTheDocument();
+    // Unapproved dossier with zero receivable must NOT show misleading "Đã đủ công nợ"
+    expect(screen.getByText(/Chưa phát sinh công nợ/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Đã đủ công nợ/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Đổi mã/i }));
     await waitFor(() => {

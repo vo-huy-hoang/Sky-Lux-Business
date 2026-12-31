@@ -2,15 +2,16 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { App, Button, Card, Col, InputNumber, Row, Typography } from 'antd';
+import { App, Button, Card, InputNumber, Typography } from 'antd';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarOutlined,
   DollarOutlined,
-  FolderOpenOutlined,
+  LockOutlined,
   TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons';
+import dayjs from 'dayjs';
 import { date, money } from '../types';
 import { DossierScheduleInlineEditor } from './DossierScheduleInlineEditor';
 import { useDossierFinanceSummary } from '@/hooks/use-payments';
@@ -20,58 +21,10 @@ import { getDisplayCode } from '@/lib/display-code';
 
 const { Text } = Typography;
 
-function SummaryCard({
-  label,
-  value,
-  sub,
-  details,
-  testId,
-  icon,
-  tone = 'green',
-  action,
-}: {
-  label: string;
-  value: React.ReactNode;
-  sub?: React.ReactNode;
-  details?: React.ReactNode;
-  testId?: string;
-  icon: React.ReactNode;
-  tone?: 'green' | 'gold' | 'blue';
-  action?: React.ReactNode;
-}) {
-  const color =
-    tone === 'gold'
-      ? 'bg-[var(--color-gold-soft)] text-[var(--color-gold-strong)]'
-      : tone === 'blue'
-      ? 'bg-[var(--color-info-soft)] text-[var(--color-info)]'
-      : 'bg-[var(--color-primary-soft)] text-[var(--color-primary-600)]';
-  return (
-    <Card className="ceo-card h-full" data-testid={testId}>
-      <div className="flex items-start gap-3">
-        <span className={`ceo-metric-icon h-10 w-10 shrink-0 ${color}`}>{icon}</span>
-        <div className="min-w-0 flex-1">
-          <Text className="text-xs text-[var(--color-text-muted)]">{label}</Text>
-          <div className="mt-1 truncate text-sm font-bold">{value}</div>
-          {sub && (
-            <div className="mt-1 truncate text-xs text-[var(--color-text-muted)]">
-              {sub}
-            </div>
-          )}
-          {details && (
-            <div className="mt-1 space-y-0.5 text-xs text-[var(--color-text-muted)]">
-              {details}
-            </div>
-          )}
-          {action && <div className="mt-2">{action}</div>}
-        </div>
-      </div>
-    </Card>
-  );
-}
-
 function PaymentEntry({
   dossierId,
   isLocked,
+  totalReceivable,
   remainingDebt,
   isSummaryReady,
   isSummaryLoading,
@@ -80,6 +33,7 @@ function PaymentEntry({
 }: {
   dossierId: string;
   isLocked: boolean;
+  totalReceivable: number;
   remainingDebt: number;
   isSummaryReady: boolean;
   isSummaryLoading: boolean;
@@ -104,7 +58,7 @@ function PaymentEntry({
         (current: any) => {
           if (!current?.data) return current;
           const totalPaid = Number(current.data.totalPaid || 0) + paidAmount;
-          const totalReceivable = Number(
+          const nextReceivable = Number(
             current.data.totalReceivable ?? current.data.totalCost ?? 0,
           );
           return {
@@ -112,7 +66,7 @@ function PaymentEntry({
             data: {
               ...current.data,
               totalPaid,
-              remainingDebt: Math.max(totalReceivable - totalPaid, 0),
+              remainingDebt: Math.max(nextReceivable - totalPaid, 0),
             },
           };
         },
@@ -151,20 +105,38 @@ function PaymentEntry({
     createMutation.mutate();
   };
 
+  if (isSummaryError) {
+    return (
+      <Button size="small" onClick={onRetry}>
+        Tải lại công nợ
+      </Button>
+    );
+  }
+
   if (isLocked) return null;
 
+  // Only show quick payment input when receivable exists and balance remains
+  if (!isSummaryReady || totalReceivable <= 0 || remainingDebt <= 0) {
+    return null;
+  }
+
   return (
-    <div className="flex items-center gap-1.5" aria-label="Nhập khoản thanh toán mới">
+    <div
+      role="group"
+      className="flex flex-wrap items-center gap-1.5"
+      aria-label="Nhập khoản thanh toán mới"
+    >
       <InputNumber
+        aria-label="Nhập khoản thanh toán mới"
         min={1}
         max={remainingDebt}
         value={amount}
         onChange={(value) => setAmount(value)}
         placeholder="Khoản thu mới"
         size="small"
-        className="w-[140px]"
+        className="w-[136px]"
         controls={false}
-        disabled={!isSummaryReady || remainingDebt <= 0}
+        disabled={isSummaryLoading}
         formatter={(value) => (value ? Number(value).toLocaleString('vi-VN') : '')}
         parser={(value) => (value || '').replace(/\D/g, '') as unknown as number}
       />
@@ -172,16 +144,9 @@ function PaymentEntry({
         size="small"
         type="primary"
         loading={createMutation.isPending}
-        disabled={isSummaryError ? false : !isSummaryReady || remainingDebt <= 0}
-        onClick={isSummaryError ? onRetry : submit}
+        onClick={submit}
       >
-        {isSummaryLoading
-          ? 'Đang tải...'
-          : isSummaryError
-            ? 'Thử lại'
-            : remainingDebt > 0
-              ? 'Ghi nhận'
-              : 'Đã đủ công nợ'}
+        Ghi nhận
       </Button>
     </div>
   );
@@ -191,6 +156,7 @@ export interface DossierSummaryCardsProps {
   dossier: any;
   estimate: any;
   currentEstimate?: any;
+  revenueGross?: number;
   revenue: number;
   cost?: number;
   profit?: number;
@@ -202,7 +168,11 @@ export interface DossierSummaryCardsProps {
 export function DossierSummaryCards({
   dossier,
   estimate,
+  revenueGross,
   revenue,
+  cost = 0,
+  profit = 0,
+  margin = '0.00',
   isDrawer = false,
 }: DossierSummaryCardsProps) {
   const financeSummaryQuery = useDossierFinanceSummary(dossier?.id);
@@ -217,6 +187,8 @@ export function DossierSummaryCards({
     Number(financeSummary?.remainingDebt ?? totalReceivable - totalPaid),
     0,
   );
+  const currency = estimate?.currency || dossier?.currency || 'VND';
+  const hasApprovedReceivable = totalReceivable > 0 || totalPaid > 0;
 
   const customerPhone =
     typeof dossier?.customer?.phone === 'string' ||
@@ -230,193 +202,286 @@ export function DossierSummaryCards({
   const customerId = dossier?.customer?.id || dossier?.customerId;
   const customerDisplayCode = getDisplayCode(dossier?.customer);
 
+  const infoGridClass = isDrawer
+    ? 'grid grid-cols-1 gap-4 md:grid-cols-2'
+    : 'grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4 xl:gap-0 xl:divide-x xl:divide-slate-200/80';
+
+  const financialGridClass = isDrawer
+    ? 'grid grid-cols-1 gap-4 sm:grid-cols-2'
+    : 'grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 xl:gap-0 xl:divide-x xl:divide-slate-200/80';
+
   return (
     <div className="space-y-3">
-      {/* Nhóm 1: Thông tin chính hồ sơ */}
-      <Row gutter={[12, 12]}>
-        <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
-          <SummaryCard
-            testId="dossier-customer-summary-card"
-            label="Khách hàng"
-            value={dossier?.customer?.displayName || 'Chưa liên kết khách hàng'}
-            sub={
-              <span className="inline-flex items-center gap-2">
-                <span>{customerDisplayCode || '-'}</span>
-                {customerId && (
-                  <Link href={`/customers/${customerId}`}>
-                    <Button
-                      size="small"
-                      className="h-5 px-2 text-[11px] font-semibold border-emerald-600/60 text-emerald-800 hover:text-emerald-900"
-                    >
-                      Hồ sơ
-                    </Button>
-                  </Link>
-                )}
-              </span>
-            }
-            details={
-              <>
-                <div className="truncate">
-                  SĐT:{' '}
-                  {customerPhone ? (
-                    <a
-                      href={`tel:${customerPhone}`}
-                      className="font-mono font-medium text-[var(--color-text)] hover:text-emerald-700 hover:underline"
-                    >
-                      {customerPhone}
-                    </a>
-                  ) : (
-                    <span className="text-[var(--color-text-soft)]">Chưa có</span>
-                  )}
-                </div>
-                <div className="truncate" title={customerEmail || undefined}>
-                  Email:{' '}
-                  {customerEmail ? (
-                    <a
-                      href={`mailto:${customerEmail}`}
-                      className="font-medium text-[var(--color-text)] hover:text-emerald-700 hover:underline"
-                    >
-                      {customerEmail}
-                    </a>
-                  ) : (
-                    <span className="text-[var(--color-text-soft)]">Chưa có</span>
-                  )}
-                </div>
-              </>
-            }
-            icon={<TeamOutlined />}
-          />
-        </Col>
-
-        <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
-          <SummaryCard
-            label="Tuyến / Chương trình"
-            value={dossier?.route || dossier?.name || '-'}
-            sub={
-              dossier?.startDate && dossier?.endDate
-                ? `${date(dossier.startDate)} - ${date(dossier.endDate)}`
-                : undefined
-            }
-            details={
-              dossier?.route && dossier?.name && dossier.route !== dossier.name ? (
-                <div className="truncate" title={dossier.name}>
-                  {dossier.name}
-                </div>
-              ) : undefined
-            }
-            icon={<FolderOpenOutlined />}
-          />
-        </Col>
-
-        <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
-          <SummaryCard
-            label="Ngày đi - Ngày về"
-            value={
-              dossier?.startDate
-                ? dossier?.endDate
-                  ? `${date(dossier.startDate)} → ${date(dossier.endDate)}`
-                  : `Từ ${date(dossier.startDate)}`
-                : '-'
-            }
-            sub={
-              dossier?.tourDuration
-                ? `Thời lượng: ${dossier.tourDuration}`
-                : 'Chưa có thời lượng'
-            }
-            icon={<CalendarOutlined />}
-            action={<DossierScheduleInlineEditor dossier={dossier} />}
-          />
-        </Col>
-
-        <Col xs={24} md={12} xl={isDrawer ? 12 : 6}>
-          <SummaryCard
-            testId="dossier-sales-summary-card"
-            label="Sale phụ trách"
-            value={dossier?.salesUser?.fullName || 'Chưa phân công'}
-            sub={
-              dossier?.salesUser?.employeeCode
-                ? `Mã NV: ${dossier.salesUser.employeeCode}`
-                : undefined
-            }
-            details={
-              dossier?.salesUser?.email ? (
-                <div className="truncate" title={dossier.salesUser.email}>
-                  {dossier.salesUser.email}
-                </div>
-              ) : undefined
-            }
-            icon={<UserOutlined />}
-          />
-        </Col>
-      </Row>
-
-      {/* Nhóm 2: Thanh toán gọn (Doanh thu - Đã thu - Còn phải thu) */}
+      {/* 1. Dải Tài chính Thống nhất (Single Source of Truth: Doanh thu · Chi phí · Lợi nhuận · Công nợ) */}
       <Card
         className="ceo-card"
         data-testid="dossier-payment-summary-group"
         styles={{ body: { padding: '14px 18px' } }}
       >
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-6 sm:gap-10">
-            <div className="flex items-center gap-2.5">
-              <span className="ceo-metric-icon h-9 w-9 shrink-0 bg-[var(--color-primary-soft)] text-[var(--color-primary-600)]">
-                <DollarOutlined />
-              </span>
-              <div>
-                <div className="text-[11px] font-medium text-[var(--color-text-muted)]">
-                  Doanh thu
-                </div>
-                <div className="text-sm font-bold text-slate-900">
-                  {money(revenue, estimate?.currency)}
-                </div>
-                <div className="text-[11px] text-[var(--color-text-muted)]">
-                  Chưa VAT theo dự toán
-                </div>
-              </div>
-            </div>
-
-            <div className="border-l border-slate-200/80 pl-5">
+        <div className={financialGridClass}>
+          {/* Doanh thu thuần */}
+          <div className="flex items-start gap-3 min-w-0 xl:pr-5">
+            <span className="ceo-metric-icon h-9 w-9 shrink-0 bg-[var(--color-primary-soft)] text-[var(--color-primary-600)]">
+              <DollarOutlined aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
               <div className="text-[11px] font-medium text-[var(--color-text-muted)]">
-                Đã thu (Khách trả)
+                Doanh thu
               </div>
-              <div className="text-sm font-bold text-emerald-700">
-                {isFinanceSummaryReady
-                  ? money(totalPaid, estimate?.currency)
-                  : isFinanceSummaryError
-                    ? 'Không tải được'
-                    : 'Đang tải...'}
+              <div className="mt-0.5 text-base font-bold tabular-nums text-slate-900">
+                {money(revenue, currency)}
               </div>
-              <div className="text-[11px] text-[var(--color-text-muted)]">
-                Thực thu từ khách
-              </div>
-            </div>
-
-            <div className="border-l border-slate-200/80 pl-5">
-              <div className="text-[11px] font-medium text-[var(--color-text-muted)]">
-                Còn phải thu
-              </div>
-              <div className="text-sm font-bold text-amber-700">
-                {isFinanceSummaryReady
-                  ? money(remainingDebt, estimate?.currency)
-                  : isFinanceSummaryError
-                    ? 'Không tải được'
-                    : 'Đang tải...'}
-              </div>
-              <div className="text-[11px] text-[var(--color-text-muted)]">
-                Công nợ còn lại
+              <div className="text-[11px] text-[var(--color-text-muted)] tabular-nums">
+                {revenueGross && Math.round(revenueGross) !== Math.round(revenue)
+                  ? `Chưa VAT · Có VAT: ${money(revenueGross, currency)}`
+                  : 'Chưa VAT theo dự toán'}
               </div>
             </div>
           </div>
 
-          <PaymentEntry
-            dossierId={dossier?.id}
-            isLocked={isLocked}
-            remainingDebt={remainingDebt}
-            isSummaryReady={isFinanceSummaryReady}
-            isSummaryLoading={isFinanceSummaryLoading}
-            isSummaryError={isFinanceSummaryError}
-            onRetry={() => financeSummaryQuery.refetch()}
-          />
+          {/* Chi phí thuần */}
+          <div className="min-w-0 xl:px-5">
+            <div className="text-[11px] font-medium text-[var(--color-text-muted)]">
+              Chi phí dự toán
+            </div>
+            <div className="mt-0.5 text-base font-bold tabular-nums text-slate-900">
+              {money(cost, currency)}
+            </div>
+            <div className="text-[11px] text-[var(--color-text-muted)]">
+              Quy đổi chưa VAT
+            </div>
+          </div>
+
+          {/* Lợi nhuận gộp & Tỷ suất */}
+          <div className="min-w-0 xl:px-5">
+            <div className="text-[11px] font-medium text-[var(--color-text-muted)]">
+              Lợi nhuận gộp
+            </div>
+            <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
+              <span
+                className={`text-base font-bold tabular-nums ${
+                  profit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                }`}
+              >
+                {money(profit, currency)}
+              </span>
+              <span
+                className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+                  profit >= 0
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : 'bg-rose-50 text-rose-600'
+                }`}
+              >
+                {margin}%
+              </span>
+            </div>
+            <div className="text-[11px] text-[var(--color-text-muted)]">
+              Tỷ suất lợi nhuận thuần
+            </div>
+          </div>
+
+          {/* Thanh toán & Công nợ */}
+          <div className="min-w-0 xl:pl-5 space-y-2">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-medium text-[var(--color-text-muted)]">
+                  Đã thu (Khách trả)
+                </div>
+                <div className="mt-0.5 text-sm font-bold tabular-nums text-emerald-700">
+                  {isFinanceSummaryReady
+                    ? money(totalPaid, currency)
+                    : isFinanceSummaryError
+                      ? 'Lỗi tải'
+                      : '...'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-medium text-[var(--color-text-muted)]">
+                  Còn phải thu
+                </div>
+                <div className="mt-0.5 text-sm font-bold tabular-nums text-amber-700">
+                  {isFinanceSummaryReady
+                    ? money(remainingDebt, currency)
+                    : isFinanceSummaryError
+                      ? 'Lỗi tải'
+                      : '...'}
+                </div>
+              </div>
+            </div>
+
+            {isFinanceSummaryReady && !hasApprovedReceivable ? (
+              <div className="text-[11px] text-[var(--color-text-muted)]">
+                Chưa phát sinh công nợ (chờ duyệt dự toán)
+              </div>
+            ) : isFinanceSummaryReady &&
+              hasApprovedReceivable &&
+              remainingDebt <= 0 ? (
+              <div className="text-[11px] font-medium text-emerald-700">
+                Đã thanh toán đủ công nợ
+              </div>
+            ) : (
+              <PaymentEntry
+                dossierId={dossier?.id}
+                isLocked={isLocked}
+                totalReceivable={totalReceivable}
+                remainingDebt={remainingDebt}
+                isSummaryReady={isFinanceSummaryReady}
+                isSummaryLoading={isFinanceSummaryLoading}
+                isSummaryError={isFinanceSummaryError}
+                onRetry={() => financeSummaryQuery.refetch()}
+              />
+            )}
+          </div>
+        </div>
+      </Card>
+
+      {/* 2. Khung Thông tin Hồ sơ Thống nhất (1 Card sạch thay cho 4 Card rời + hộp Điều hành/Khóa sổ cũ) */}
+      <Card className="ceo-card" styles={{ body: { padding: '14px 18px' } }}>
+        <div className={infoGridClass}>
+          {/* Cột 1: Khách hàng */}
+          <div
+            className="min-w-0 xl:pr-5"
+            data-testid="dossier-customer-summary-card"
+          >
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+              <TeamOutlined className="text-emerald-700" aria-hidden="true" />
+              <span>Khách hàng</span>
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              <Text strong className="truncate text-sm text-slate-900">
+                {dossier?.customer?.displayName || 'Chưa liên kết khách hàng'}
+              </Text>
+              {customerId && (
+                <Link href={`/customers/${customerId}`}>
+                  <Button
+                    size="small"
+                    className="h-5 px-2 text-[11px] font-semibold border-emerald-600/60 text-emerald-800 hover:text-emerald-900"
+                  >
+                    Hồ sơ
+                  </Button>
+                </Link>
+              )}
+            </div>
+            <div className="mt-1 space-y-0.5 text-xs text-[var(--color-text-muted)]">
+              <div className="font-mono text-[11px]">
+                {customerDisplayCode || '-'}
+              </div>
+              <div className="truncate">
+                SĐT:{' '}
+                {customerPhone ? (
+                  <a
+                    href={`tel:${customerPhone}`}
+                    className="font-mono font-medium text-[var(--color-text)] hover:text-emerald-700 hover:underline"
+                  >
+                    {customerPhone}
+                  </a>
+                ) : (
+                  <span className="text-[var(--color-text-soft)]">Chưa có</span>
+                )}
+              </div>
+              <div className="truncate" title={customerEmail || undefined}>
+                Email:{' '}
+                {customerEmail ? (
+                  <a
+                    href={`mailto:${customerEmail}`}
+                    className="font-medium text-[var(--color-text)] hover:text-emerald-700 hover:underline"
+                  >
+                    {customerEmail}
+                  </a>
+                ) : (
+                  <span className="text-[var(--color-text-soft)]">Chưa có</span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Cột 2: Chương trình & Lịch trình (không lặp lại ngày đi) */}
+          <div className="min-w-0 xl:px-5">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+              <CalendarOutlined className="text-emerald-700" aria-hidden="true" />
+              <span>Chương trình & Lịch trình</span>
+            </div>
+            <div
+              className="mt-1.5 text-sm font-bold text-slate-900 break-words"
+              title={dossier?.route || dossier?.name || undefined}
+            >
+              {dossier?.route || dossier?.name || '-'}
+            </div>
+            {dossier?.route && dossier?.name && dossier.route !== dossier.name && (
+              <div
+                className="mt-0.5 truncate text-xs text-[var(--color-text-muted)]"
+                title={dossier.name}
+              >
+                {dossier.name}
+              </div>
+            )}
+            <div className="mt-1.5 text-xs font-semibold tabular-nums text-slate-800">
+              {dossier?.startDate
+                ? dossier?.endDate
+                  ? `${date(dossier.startDate)} → ${date(dossier.endDate)}`
+                  : `Từ ${date(dossier.startDate)}`
+                : 'Chưa có ngày đi'}
+              {dossier?.tourDuration && (
+                <span className="ml-1.5 font-normal text-[var(--color-text-muted)]">
+                  ({dossier.tourDuration})
+                </span>
+              )}
+            </div>
+            <div className="mt-2">
+              <DossierScheduleInlineEditor dossier={dossier} />
+            </div>
+          </div>
+
+          {/* Cột 3: Sale phụ trách */}
+          <div
+            className="min-w-0 xl:px-5"
+            data-testid="dossier-sales-summary-card"
+          >
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+              <UserOutlined className="text-emerald-700" aria-hidden="true" />
+              <span>Sale phụ trách</span>
+            </div>
+            <div className="mt-1.5 truncate text-sm font-bold text-slate-900">
+              {dossier?.salesUser?.fullName || 'Chưa phân công'}
+            </div>
+            <div className="mt-1 space-y-0.5 text-xs text-[var(--color-text-muted)]">
+              {dossier?.salesUser?.employeeCode && (
+                <div>Mã NV: {dossier.salesUser.employeeCode}</div>
+              )}
+              {dossier?.salesUser?.email && (
+                <div className="truncate" title={dossier.salesUser.email}>
+                  {dossier.salesUser.email}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Cột 4: Điều hành & Khóa sổ */}
+          <div className="min-w-0 xl:pl-5">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+              <LockOutlined className="text-emerald-700" aria-hidden="true" />
+              <span>Điều hành & Khóa sổ</span>
+            </div>
+            <div className="mt-1.5 truncate text-sm font-bold text-slate-900">
+              {dossier?.operatorUser?.fullName || 'Chưa phân công'}
+            </div>
+            {dossier?.operatorUser?.email && (
+              <div
+                className="mt-0.5 truncate text-xs text-[var(--color-text-muted)]"
+                title={dossier.operatorUser.email}
+              >
+                {dossier.operatorUser.email}
+              </div>
+            )}
+            <div className="mt-2 pt-2 border-t border-slate-100 text-xs text-[var(--color-text-muted)]">
+              Ngày khóa sổ:{' '}
+              <strong className="tabular-nums text-slate-800">
+                {dossier?.lockedAt
+                  ? dayjs(dossier.lockedAt).format('DD/MM/YYYY')
+                  : 'Chưa khóa'}
+              </strong>
+            </div>
+          </div>
         </div>
       </Card>
     </div>

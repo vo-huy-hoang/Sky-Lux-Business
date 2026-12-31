@@ -156,4 +156,17 @@ export class CreateDossierDto {
   @IsEnum(PriorityLevel, { message: 'Mức độ ưu tiên không hợp lệ' })
   @IsOptional()
   priority?: PriorityLevel;
+
+  @ApiPropertyOptional({
+    description: 'Ghi chú điều hành nội bộ của hồ sơ',
+    type: String,
+    nullable: true,
+    example: 'Khách yêu cầu ăn chay, đã chốt cọc xe 7 chỗ.',
+  })
+  @IsString({ message: 'Ghi chú điều hành phải là một chuỗi ký tự' })
+  @MaxLength(2000, {
+    message: 'Ghi chú điều hành không được vượt quá 2000 ký tự',
+  })
+  @IsOptional()
+  note?: string | null;
 }

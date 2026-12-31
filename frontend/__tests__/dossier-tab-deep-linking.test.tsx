@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom';
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import DossierDetailView from '@/components/dossiers/DossierDetailView';
 import { useDossierUIStore } from '@/components/dossiers/detail/stores/useDossierUIStore';
@@ -139,7 +139,7 @@ const mockEstimate = {
   id: 'est-101',
   dossierId: 'dos-101',
   status: EstimateStatus.DRAFT,
-  version: 1,
+  versionNo: 1,
   currency: 'VND',
   revenueLines: [],
   costLines: [],
@@ -172,33 +172,44 @@ describe('Dossier Tab Deep-Linking Integration Suite (Ticket 02)', () => {
     });
 
     (dossiersService.getDossier as jest.Mock).mockResolvedValue(mockDossier);
-    (estimatesService.getDossierEstimates as jest.Mock).mockResolvedValue([mockEstimate]);
+    (estimatesService.getDossierEstimates as jest.Mock).mockResolvedValue({
+      data: [mockEstimate],
+    });
     (estimatesService.getEstimate as jest.Mock).mockResolvedValue(mockEstimate);
     (workflowService.getWorkflowHistory as jest.Mock).mockResolvedValue({ data: [] });
     (paymentsService.getFinanceSummary as jest.Mock).mockResolvedValue({ data: {} });
     (paymentsService.getPaymentsByDossier as jest.Mock).mockResolvedValue({ data: [] });
   });
 
-  it('activates the cost tab when initialTab="cost" is provided', async () => {
-    const wrapper = createWrapper();
-    render(<DossierDetailView dossierId="dos-101" initialTab="cost" />, { wrapper });
+  it('normalizes legacy initialTab="cost" to overview tab and scrolls to cost section', async () => {
+    const scrollIntoViewMock = jest.fn();
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoViewMock;
 
-    await waitFor(() => {
-      expect(useDossierUIStore.getState().activeTab).toBe('cost');
-    });
+    try {
+      const wrapper = createWrapper();
+      render(<DossierDetailView dossierId="dos-101" initialTab="cost" />, { wrapper });
 
-    expect(useDossierUIStore.getState().visitedTabs['cost']).toBe(true);
+      await waitFor(() => {
+        expect(useDossierUIStore.getState().activeTab).toBe('overview');
+        expect(scrollIntoViewMock).toHaveBeenCalled();
+      });
+
+      expect(useDossierUIStore.getState().visitedTabs['overview']).toBe(true);
+    } finally {
+      Element.prototype.scrollIntoView = originalScrollIntoView;
+    }
   });
 
-  it('activates the revenue tab when initialTab="revenue" is provided', async () => {
+  it('normalizes legacy initialTab="revenue" to overview tab while preserving access', async () => {
     const wrapper = createWrapper();
     render(<DossierDetailView dossierId="dos-101" initialTab="revenue" />, { wrapper });
 
     await waitFor(() => {
-      expect(useDossierUIStore.getState().activeTab).toBe('revenue');
+      expect(useDossierUIStore.getState().activeTab).toBe('overview');
     });
 
-    expect(useDossierUIStore.getState().visitedTabs['revenue']).toBe(true);
+    expect(useDossierUIStore.getState().visitedTabs['overview']).toBe(true);
   });
 
   it('defaults gracefully to overview tab when initialTab is invalid', async () => {
@@ -222,12 +233,12 @@ describe('Dossier Tab Deep-Linking Integration Suite (Ticket 02)', () => {
   it('switches activeTab when initialTab prop updates', async () => {
     const wrapper = createWrapper();
     const { rerender } = render(
-      <DossierDetailView dossierId="dos-101" initialTab="cost" />,
+      <DossierDetailView dossierId="dos-101" initialTab="documents" />,
       { wrapper },
     );
 
     await waitFor(() => {
-      expect(useDossierUIStore.getState().activeTab).toBe('cost');
+      expect(useDossierUIStore.getState().activeTab).toBe('documents');
     });
 
     rerender(<DossierDetailView dossierId="dos-101" initialTab="payments" />);

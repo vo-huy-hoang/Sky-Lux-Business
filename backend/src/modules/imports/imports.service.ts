@@ -1366,7 +1366,7 @@ export class ImportsService {
                 sourceSummary?.totalProfit !== undefined &&
                   `Lợi nhuận nguồn: ${formatVnd(sourceSummary.totalProfit)}`,
                 financialReconciliation &&
-                  `Đối soát tài chính: ${financialReconciliation.status} (Delta DT: ${formatVnd(financialReconciliation.revenueDelta || 0)}, Delta CP: ${formatVnd(financialReconciliation.costDelta || 0)}, Delta LN: ${formatVnd(financialReconciliation.profitDelta || 0)})`,
+                  `Đối soát tài chính: ${financialReconciliation.status}`,
                 effectiveReconciliationResolution &&
                   `Lựa chọn đối soát: ${effectiveReconciliationResolution === 'PRESERVE_EXCEL_SUMMARY' ? 'Giữ nguyên số tổng Excel' : 'Lấy theo tổng từng dòng thực tế'}`,
               ]

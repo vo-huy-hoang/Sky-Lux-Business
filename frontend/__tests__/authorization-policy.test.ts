@@ -19,6 +19,7 @@ import {
   canManageTasks,
   canViewTasks,
   canViewDossiers,
+  resolveTaskScheduleAccess,
   canAccessRoutePolicy,
   isPathAccessiblePolicy,
   getAccessibleRoutesPolicy,
@@ -594,10 +595,10 @@ describe('AuthorizationPolicy Module', () => {
       expect(isPathAccessiblePolicy('/kpi', userWithoutKpi)).toBe(false);
     });
 
-    it('keeps /tasks as "Công việc của tôi" for Sales while /kpi handles personal KPIs', () => {
+    it('labels /tasks as "Lịch trình & Công việc" for Sales while keeping "Lịch trình điều hành" for CEO/Operator and "Công việc của tôi" for non-sales staff', () => {
       const salesWithTasks: UserContext = {
         roles: ['SALES'],
-        permissions: ['task.manage', 'kpi.view'],
+        permissions: ['task.manage', 'kpi.view', 'dossier.view.own'],
         isSales: true,
         isOperator: false,
         isCeoAdmin: false,
@@ -614,7 +615,8 @@ describe('AuthorizationPolicy Module', () => {
         isCeoAdmin: true,
       };
 
-      expect(getRouteMetaPolicy('/tasks', salesWithTasks).title).toBe('Công việc của tôi');
+      expect(getRouteMetaPolicy('/tasks', salesWithTasks).title).toBe('Lịch trình & Công việc');
+      expect(getRouteMetaPolicy('/tasks', salesWithTasks).subtitle).toContain('bạn phụ trách');
       expect(getRouteMetaPolicy('/kpi', salesWithTasks).title).toBe('KPI cá nhân');
       expect(getRouteMetaPolicy('/tasks', opWithTasks).title).toBe('Lịch trình điều hành');
       expect(getRouteMetaPolicy('/tasks', ceoCtx).title).toBe('Lịch trình điều hành');
@@ -633,6 +635,88 @@ describe('AuthorizationPolicy Module', () => {
           permissions: ['task.manage', 'kpi.view'],
         }).title,
       ).toBe('Công việc của tôi');
+    });
+
+    it('resolves task schedule scope: COMPANY for CEO/Operator, OWN_SALES for Sales with dossier view, and disabled otherwise', () => {
+      expect(
+        resolveTaskScheduleAccess({
+          roles: ['CEO_ADMIN'],
+          permissions: ['*'],
+          isCeoAdmin: true,
+        }),
+      ).toEqual({ canViewSchedule: true, scope: 'COMPANY' });
+
+      expect(
+        resolveTaskScheduleAccess({
+          roles: ['OPERATOR'],
+          permissions: ['task.manage', 'dossier.view.all'],
+          isOperator: true,
+        }),
+      ).toEqual({ canViewSchedule: true, scope: 'COMPANY' });
+
+      expect(
+        resolveTaskScheduleAccess({
+          roles: ['SALES'],
+          permissions: ['task.manage', 'dossier.view.own'],
+          isSales: true,
+        }),
+      ).toEqual({ canViewSchedule: true, scope: 'OWN_SALES' });
+
+      expect(
+        resolveTaskScheduleAccess({
+          roles: ['SUPER_ADMIN'],
+          permissions: ['*'],
+          isSuperAdmin: true,
+        }),
+      ).toEqual({ canViewSchedule: true, scope: 'COMPANY' });
+
+      expect(
+        resolveTaskScheduleAccess({
+          roles: ['SALES', 'OPERATOR'],
+          permissions: ['task.manage', 'dossier.view.all'],
+        }),
+      ).toEqual({ canViewSchedule: true, scope: 'COMPANY' });
+
+      expect(
+        resolveTaskScheduleAccess({
+          roles: ['SALES', 'CEO_ADMIN'],
+          permissions: ['*'],
+        }),
+      ).toEqual({ canViewSchedule: true, scope: 'COMPANY' });
+
+      expect(
+        resolveTaskScheduleAccess({
+          roles: ['SALES'],
+          permissions: ['task.manage', 'dossier.view.team'],
+          isSales: true,
+        }),
+      ).toEqual({ canViewSchedule: true, scope: 'OWN_SALES' });
+
+      // Fail-closed: Sales without dossier view permission cannot fetch schedule and keeps "Công việc của tôi"
+      const restrictedSales: UserContext = {
+        roles: ['SALES'],
+        permissions: ['task.manage'],
+        isSales: true,
+      };
+      expect(resolveTaskScheduleAccess(restrictedSales)).toEqual({
+        canViewSchedule: false,
+        scope: null,
+      });
+      expect(getRouteMetaPolicy('/tasks', restrictedSales).title).toBe(
+        'Công việc của tôi',
+      );
+
+      expect(
+        resolveTaskScheduleAccess({
+          roles: ['ACCOUNTANT'],
+          permissions: ['task.manage', 'dossier.view.all'],
+        }),
+      ).toEqual({ canViewSchedule: false, scope: null });
+
+      expect(resolveTaskScheduleAccess(null)).toEqual({
+        canViewSchedule: false,
+        scope: null,
+      });
     });
 
     it('highlights /kpi directly as a standalone sidebar tab for Sales, Operator, and CEO between /reports and /customers', () => {

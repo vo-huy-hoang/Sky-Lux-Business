@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Button, Card, Segmented, Skeleton, Space, Tag } from 'antd';
+import { Button, Card, Skeleton } from 'antd';
 import {
   DeleteOutlined,
   FileExcelOutlined,
@@ -33,9 +33,12 @@ function DossiersContent() {
     search,
     departureDates,
     status,
+    activeKpiBucket,
+    activeFilterCount,
     handleSearchChange,
     handleDepartureDateChange,
     handleStatusChange,
+    handleKpiBucketSelect,
     handleResetFilters,
     handleClearSalesFilter,
     page,
@@ -70,141 +73,181 @@ function DossiersContent() {
 
   return (
     <div
-      className={`dossier-directory-page space-y-5 ${
+      className={`dossier-directory-page space-y-4 ${
         isOperator ? 'op-page op-dossiers-page' : ''
       }`}
       suppressHydrationWarning
     >
-      <div className="flex flex-wrap justify-end gap-2" suppressHydrationWarning>
-        {isSales && !isCeoAdmin && !isOperator && <SalesReportButton />}
-        <Link href="/imports">
-          <Button
-            icon={<FileExcelOutlined />}
-            className="skylux-primary-button"
-            suppressHydrationWarning
-          >
-            {isCeoAdmin || isOperator
-              ? 'Kiểm tra dữ liệu Excel'
-              : '+ Tạo Tour mới từ Excel'}
-          </Button>
-        </Link>
-      </div>
-
-      <DossierFilterToolbar
-        isOperator={isOperator}
-        search={search}
-        departureDates={departureDates}
-        status={status}
-        salesUserId={salesUserId}
-        salesUserName={data?.data?.[0]?.salesUser?.fullName}
-        onSearchChange={handleSearchChange}
-        onDepartureDateChange={handleDepartureDateChange}
-        onStatusChange={handleStatusChange}
-        onReset={handleResetFilters}
-        onClearSalesFilter={handleClearSalesFilter}
-      />
-
+      {/* 1. Tổng quan KPI (trên cùng theo chuẩn CRM, bấm trực tiếp để lọc nhanh) */}
       <DossierListKpiBar
         summary={summary}
-        isLoading={isLoading}
+        isLoading={isLoading && !data}
         isOperator={isOperator}
+        activeBucket={activeKpiBucket}
+        onSelectBucket={handleKpiBucketSelect}
       />
 
+      {/* 2. Khối danh sách hợp nhất: Tab + CTA + Bộ lọc + Bảng dữ liệu */}
       <Card className={isOperator ? 'op-card op-dossier-table' : 'skylux-card'}>
-        <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 mb-4 pb-3 border-b border-slate-100">
-          <div className="max-w-full overflow-x-auto pb-0.5">
-            <Segmented
-              aria-label="Chuyển danh sách hồ sơ"
-              value={activeTab}
-              onChange={(val) => setActiveTab(val as 'active' | 'archived')}
-              options={[
-                {
-                  label: (
-                    <Space size={6} className="px-2 sm:px-3 py-1">
-                      <FolderOpenOutlined className="text-emerald-700" />
-                      <span className="font-semibold">Hồ sơ hoạt động</span>
-                      <Tag className="ml-1 border-0 bg-emerald-50 text-emerald-800 font-bold rounded-full px-2 py-0.5">
-                        {activeTotal}
-                      </Tag>
-                    </Space>
-                  ),
-                  value: 'active',
-                },
-                {
-                  label: (
-                    <Space size={6} className="px-2 sm:px-3 py-1">
-                      <DeleteOutlined className="text-rose-600" />
-                      <span className="font-semibold">
-                        Thùng rác / Đã lưu trữ
-                      </span>
-                      <Tag
-                        className={`ml-1 border-0 font-bold rounded-full px-2 py-0.5 ${
-                          archivedTotal > 0
-                            ? 'bg-rose-100 text-rose-700'
-                            : 'bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        {archivedCountLabel}
-                      </Tag>
-                    </Space>
-                  ),
-                  value: 'archived',
-                },
-              ]}
-            />
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:border-b sm:border-slate-200/80">
+          <div
+            role="tablist"
+            aria-label="Chuyển danh sách hồ sơ"
+            className="flex items-center gap-6 border-b border-slate-200/80 sm:border-b-0"
+          >
+            <button
+              id="dossier-tab-active"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'active'}
+              aria-controls="dossier-panel-active"
+              onClick={() => setActiveTab('active')}
+              className={`-mb-px inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-2 border-b-2 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 ${
+                activeTab === 'active'
+                  ? 'border-emerald-700 text-emerald-800'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <FolderOpenOutlined aria-hidden="true" />
+              <span>Hồ sơ hoạt động</span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-xs font-bold tabular-nums ${
+                  activeTab === 'active'
+                    ? 'bg-emerald-50 text-emerald-800'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {activeTotal}
+              </span>
+            </button>
+
+            <button
+              id="dossier-tab-archived"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'archived'}
+              aria-controls="dossier-panel-archived"
+              onClick={() => setActiveTab('archived')}
+              className={`-mb-px inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-2 border-b-2 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 ${
+                activeTab === 'archived'
+                  ? 'border-rose-600 text-rose-700'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <DeleteOutlined aria-hidden="true" />
+              <span>Thùng rác</span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-xs font-bold tabular-nums ${
+                  activeTab === 'archived'
+                    ? 'bg-rose-50 text-rose-700'
+                    : archivedTotal > 0
+                      ? 'bg-rose-50/80 text-rose-600'
+                      : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                {archivedCountLabel}
+              </span>
+            </button>
           </div>
 
-          {activeTab === 'archived' && (
-            <div className="text-xs text-slate-500 italic">
-              {isCeoAdmin
-                ? 'Ban Giám đốc có quyền Khôi phục hoặc Xóa vĩnh viễn'
-                : isOperator
-                  ? 'Điều hành có quyền Khôi phục hồ sơ'
-                  : 'Chỉ hiển thị hồ sơ đã xóa do bạn tạo hoặc phụ trách'}
-            </div>
-          )}
+          <div
+            className="flex flex-wrap items-center gap-2 sm:pb-2"
+            suppressHydrationWarning
+          >
+            {isSales && !isCeoAdmin && !isOperator && <SalesReportButton />}
+            <Link href="/imports">
+              <Button
+                icon={<FileExcelOutlined />}
+                className="skylux-primary-button"
+                suppressHydrationWarning
+              >
+                {isCeoAdmin || isOperator
+                  ? 'Kiểm tra dữ liệu Excel'
+                  : '+ Tạo Tour mới từ Excel'}
+              </Button>
+            </Link>
+          </div>
         </div>
 
+        {/* Thanh tìm kiếm & lọc tích hợp ngay đầu bảng */}
+        <DossierFilterToolbar
+          embedded
+          isOperator={isOperator}
+          search={search}
+          departureDates={departureDates}
+          status={status}
+          salesUserId={salesUserId}
+          salesUserName={data?.data?.[0]?.salesUser?.fullName}
+          activeFilterCount={activeFilterCount}
+          onSearchChange={handleSearchChange}
+          onDepartureDateChange={handleDepartureDateChange}
+          onStatusChange={handleStatusChange}
+          onReset={handleResetFilters}
+          onClearSalesFilter={handleClearSalesFilter}
+        />
+
+        {activeTab === 'archived' && (
+          <div className="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
+            {isCeoAdmin
+              ? 'Ban Giám đốc có quyền Khôi phục hoặc Xóa vĩnh viễn hồ sơ trong thùng rác.'
+              : isOperator
+                ? 'Điều hành có quyền Khôi phục hồ sơ về danh sách hoạt động.'
+                : 'Chỉ hiển thị hồ sơ đã xóa do bạn tạo hoặc phụ trách.'}
+          </div>
+        )}
+
         {activeTab === 'active' ? (
-          <DossierActiveTable
-            dossiers={data?.data ?? []}
-            total={data?.meta?.total ?? 0}
-            page={page}
-            pageSize={pageSize}
-            isLoading={isLoading}
-            isOperator={isOperator}
-            isSales={isSales && !isCeoAdmin}
-            deletingId={deletingId}
-            currentUser={currentUser}
-            hasPermission={hasPermission}
-            hasRole={hasRole}
-            onPageChange={(nextPage, nextPageSize) => {
-              setPage(nextPage);
-              setPageSize(nextPageSize);
-            }}
-            onDelete={handleDelete}
-            onOpenDangerModal={setDangerModalDossier}
-          />
+          <div
+            id="dossier-panel-active"
+            role="tabpanel"
+            aria-labelledby="dossier-tab-active"
+          >
+            <DossierActiveTable
+              dossiers={data?.data ?? []}
+              total={data?.meta?.total ?? 0}
+              page={page}
+              pageSize={pageSize}
+              isLoading={isLoading}
+              isOperator={isOperator}
+              isSales={isSales && !isCeoAdmin}
+              deletingId={deletingId}
+              currentUser={currentUser}
+              hasPermission={hasPermission}
+              hasRole={hasRole}
+              onPageChange={(nextPage, nextPageSize) => {
+                setPage(nextPage);
+                setPageSize(nextPageSize);
+              }}
+              onDelete={handleDelete}
+              onOpenDangerModal={setDangerModalDossier}
+            />
+          </div>
         ) : (
-          <DossierArchivedTable
-            dossiers={archivedData?.data || []}
-            total={archivedTotal}
-            page={archivedPage}
-            pageSize={archivedPageSize}
-            isLoading={isArchivedLoading}
-            isOperator={isOperator}
-            restoringId={restoringId}
-            purgingId={purgingId}
-            currentUser={currentUser}
-            hasPermission={hasPermission}
-            hasRole={hasRole}
-            onPageChange={(nextPage, nextPageSize) => {
-              setArchivedPage(nextPage);
-              setArchivedPageSize(nextPageSize);
-            }}
-            onRestore={handleRestore}
-            onOpenPurgeModal={setPurgeModalDossier}
-          />
+          <div
+            id="dossier-panel-archived"
+            role="tabpanel"
+            aria-labelledby="dossier-tab-archived"
+          >
+            <DossierArchivedTable
+              dossiers={archivedData?.data || []}
+              total={archivedTotal}
+              page={archivedPage}
+              pageSize={archivedPageSize}
+              isLoading={isArchivedLoading}
+              isOperator={isOperator}
+              restoringId={restoringId}
+              purgingId={purgingId}
+              currentUser={currentUser}
+              hasPermission={hasPermission}
+              hasRole={hasRole}
+              onPageChange={(nextPage, nextPageSize) => {
+                setArchivedPage(nextPage);
+                setArchivedPageSize(nextPageSize);
+              }}
+              onRestore={handleRestore}
+              onOpenPurgeModal={setPurgeModalDossier}
+            />
+          </div>
         )}
       </Card>
 
