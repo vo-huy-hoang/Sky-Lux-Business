@@ -157,7 +157,7 @@ describe('Ticket 03: Dossier Recycle Bin Tab, Scoped Display & Restore/Purge Act
 
     await waitFor(() => {
       expect(screen.getByText('Hồ sơ hoạt động')).toBeInTheDocument();
-      expect(screen.getByText('Thùng rác / Đã lưu trữ')).toBeInTheDocument();
+      expect(screen.getByText('Thùng rác')).toBeInTheDocument();
       expect(screen.getByText('ACT-TOUR-001')).toBeInTheDocument();
     });
   });
@@ -175,11 +175,11 @@ describe('Ticket 03: Dossier Recycle Bin Tab, Scoped Display & Restore/Purge Act
     renderComponent();
 
     await waitFor(() => {
-      expect(screen.getByText('Thùng rác / Đã lưu trữ')).toBeInTheDocument();
+      expect(screen.getByText('Thùng rác')).toBeInTheDocument();
     });
 
     // Switch to Archived tab
-    fireEvent.click(screen.getByText('Thùng rác / Đã lưu trữ'));
+    fireEvent.click(screen.getByText('Thùng rác'));
 
     await waitFor(() => {
       expect(screen.getByText('ARC-TOUR-999')).toBeInTheDocument();
@@ -216,10 +216,10 @@ describe('Ticket 03: Dossier Recycle Bin Tab, Scoped Display & Restore/Purge Act
     renderComponent();
 
     await waitFor(() => {
-      expect(screen.getByText('Thùng rác / Đã lưu trữ')).toBeInTheDocument();
+      expect(screen.getByText('Thùng rác')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByText('Thùng rác / Đã lưu trữ'));
+    fireEvent.click(screen.getByText('Thùng rác'));
 
     await waitFor(() => {
       expect(screen.getByText('ARC-TOUR-999')).toBeInTheDocument();
@@ -255,10 +255,10 @@ describe('Ticket 03: Dossier Recycle Bin Tab, Scoped Display & Restore/Purge Act
     renderComponent();
 
     await waitFor(() => {
-      expect(screen.getByText('Thùng rác / Đã lưu trữ')).toBeInTheDocument();
+      expect(screen.getByText('Thùng rác')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByText('Thùng rác / Đã lưu trữ'));
+    fireEvent.click(screen.getByText('Thùng rác'));
 
     await waitFor(() => {
       expect(screen.getByText('ARC-TOUR-999')).toBeInTheDocument();
@@ -392,12 +392,26 @@ describe('Ticket 05: Server-backed Dossiers KPIs & Archived Counts', () => {
       expect(screen.getByText('7')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByText('Thùng rác / Đã lưu trữ'));
+    fireEvent.click(screen.getByText('Thùng rác'));
     await waitFor(() => {
       expect(dossiersService.getArchivedDossiers).toHaveBeenCalledWith(
         expect.objectContaining({ page: 1, limit: 10 }),
         expect.anything(),
       );
     });
+
+    // Clicking an active KPI bucket filters active dossiers via statuses WITHOUT sending forbidden statuses to /dossiers/archived
+    fireEvent.click(screen.getByTestId('dossier-kpi-waiting'));
+    await waitFor(() => {
+      expect(dossiersService.getDossiers).toHaveBeenCalledWith(
+        expect.objectContaining({
+          statuses: ['DRAFT', 'SUBMITTED', 'RESUBMITTED', 'IN_REVIEW', 'EDITING'],
+        }),
+        expect.anything(),
+      );
+    });
+    for (const call of (dossiersService.getArchivedDossiers as jest.Mock).mock.calls) {
+      expect(call[0]?.statuses).toBeUndefined();
+    }
   });
 });

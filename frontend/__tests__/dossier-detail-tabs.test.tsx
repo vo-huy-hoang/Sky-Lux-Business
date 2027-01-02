@@ -168,7 +168,7 @@ describe('DossierDetailTabs (Phase 49 Lazy Mounting & Duplicate Render Eliminati
     expect(costTables).toHaveLength(1);
   });
 
-  it('TICKET-49.2: mounts only Revenue table when switching to revenue tab (no duplicate Cost table)', () => {
+  it('TICKET-49.2: maps legacy revenue/cost tab requests onto unified overview tab without duplicating tables', () => {
     renderWithProviders(
       <DossierDetailTabs
         estimate={mockEstimate}
@@ -176,32 +176,24 @@ describe('DossierDetailTabs (Phase 49 Lazy Mounting & Duplicate Render Eliminati
         dossier={mockDossier}
       />,
     );
+
+    expect(screen.queryByRole('tab', { name: 'Doanh thu' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Chi phí' })).not.toBeInTheDocument();
 
     act(() => {
       useDossierUIStore.getState().setActiveTab('revenue');
     });
 
-    expect(screen.getByTestId('revenue-table')).toBeInTheDocument();
+    expect(useDossierUIStore.getState().activeTab).toBe('overview');
     expect(screen.getAllByTestId('revenue-table')).toHaveLength(1);
-    expect(screen.queryByTestId('cost-table')).not.toBeInTheDocument();
-  });
-
-  it('TICKET-49.2: mounts only Cost table when switching to cost tab (no duplicate Revenue table)', () => {
-    renderWithProviders(
-      <DossierDetailTabs
-        estimate={mockEstimate}
-        dossierId="dos-123"
-        dossier={mockDossier}
-      />,
-    );
+    expect(screen.getAllByTestId('cost-table')).toHaveLength(1);
 
     act(() => {
       useDossierUIStore.getState().setActiveTab('cost');
     });
 
-    expect(screen.getByTestId('cost-table')).toBeInTheDocument();
+    expect(useDossierUIStore.getState().activeTab).toBe('overview');
     expect(screen.getAllByTestId('cost-table')).toHaveLength(1);
-    expect(screen.queryByTestId('revenue-table')).not.toBeInTheDocument();
   });
 
   it('TICKET-49.1, TICKET-49.3 & TICKET-50.1: mounts DocumentsTab on demand with isActive=true when visited', async () => {
@@ -328,7 +320,7 @@ describe('DossierDetailTabs (Phase 49 Lazy Mounting & Duplicate Render Eliminati
     expect(paymentsTab).toHaveAttribute('data-active', 'true');
   });
 
-  it('TICKET-53.2: displays Empty state on Revenue and Cost subtabs when estimate is undefined', () => {
+  it('TICKET-53.2: displays Empty state cleanly when estimate is undefined and legacy cost/revenue tabs are requested', () => {
     renderWithProviders(
       <DossierDetailTabs
         estimate={undefined}
@@ -337,17 +329,10 @@ describe('DossierDetailTabs (Phase 49 Lazy Mounting & Duplicate Render Eliminati
       />,
     );
 
-    // Switch to revenue tab
-    act(() => {
-      useDossierUIStore.getState().setActiveTab('revenue');
-    });
-    expect(screen.getByText('Hồ sơ chưa có dữ liệu dự toán')).toBeInTheDocument();
-    expect(screen.queryByTestId('revenue-table')).not.toBeInTheDocument();
-
-    // Switch to cost tab
     act(() => {
       useDossierUIStore.getState().setActiveTab('cost');
     });
+    expect(useDossierUIStore.getState().activeTab).toBe('overview');
     expect(screen.getByText('Hồ sơ chưa có dữ liệu dự toán')).toBeInTheDocument();
     expect(screen.queryByTestId('cost-table')).not.toBeInTheDocument();
   });

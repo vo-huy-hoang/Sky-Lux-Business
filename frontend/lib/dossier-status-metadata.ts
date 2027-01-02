@@ -27,7 +27,7 @@ export interface DossierStatusMetaItem {
 export const DOSSIER_STATUS_METADATA: Record<string, DossierStatusMetaItem> = {
   [DossierStatus.DRAFT]: {
     label: 'Mới nhập',
-    className: 'skylux-status-info',
+    className: 'skylux-status-neutral',
     color: themeTokens.neutral.textSoft,
     dotColor: 'bg-slate-400',
     bg: 'text-slate-600',
@@ -75,10 +75,10 @@ export const DOSSIER_STATUS_METADATA: Record<string, DossierStatusMetaItem> = {
   },
   [DossierStatus.APPROVED]: {
     label: 'Đã duyệt',
-    className: 'skylux-status-valid',
-    color: themeTokens.semantic.success.main,
-    dotColor: 'bg-emerald-500',
-    bg: 'text-emerald-700',
+    className: 'skylux-status-info',
+    color: themeTokens.semantic.info.main,
+    dotColor: 'bg-sky-500',
+    bg: 'text-sky-700',
     step: 4,
   },
   [DossierStatus.COMPLETED]: {
@@ -91,10 +91,10 @@ export const DOSSIER_STATUS_METADATA: Record<string, DossierStatusMetaItem> = {
   },
   [DossierStatus.LOCKED]: {
     label: 'Đã khóa',
-    className: 'skylux-status-danger',
-    color: themeTokens.semantic.danger.strong,
-    dotColor: 'bg-rose-500',
-    bg: 'text-rose-700',
+    className: 'skylux-status-neutral',
+    color: themeTokens.neutral.textMuted,
+    dotColor: 'bg-slate-500',
+    bg: 'text-slate-700',
     step: 6,
   },
   [DossierStatus.CANCELLED]: {

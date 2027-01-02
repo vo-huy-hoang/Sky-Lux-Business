@@ -2,8 +2,7 @@
 
 import React, { useMemo } from 'react';
 import Link from 'next/link';
-import { Avatar, Empty, Space, Table, Tag, Tooltip, Typography } from 'antd';
-import { FileExcelOutlined } from '@ant-design/icons';
+import { Avatar, Empty, Grid, Table, Tag, Tooltip, Typography } from 'antd';
 import { getDossierStatusMeta } from '@/lib/dossier-status-metadata';
 import { UserContextForDelete } from '@/lib/dossier-delete-policy';
 import { compactDate, formatDate } from '@/lib/formatters';
@@ -46,6 +45,9 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
   onDelete,
   onOpenDangerModal,
 }) => {
+  const screens = Grid.useBreakpoint();
+  const pinActionsRight = screens.md !== false;
+
   const columns = useMemo(() => {
     const allColumns = [
       {
@@ -55,45 +57,40 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
         width: 205,
         render: (_: string, record: DossierItem) => {
           const displayCode = getDisplayCode(record);
+          const businessLine =
+            record.businessLineName || record.businessLine?.name;
+          const marketType = record.marketTypeName || record.marketType?.name;
+          const metaLabel = [businessLine, marketType]
+            .filter(Boolean)
+            .join(' · ');
+
           return (
-            <Link href={`/dossiers/${record.id}`} className="block min-w-0">
-              <Space className="max-w-full cursor-pointer whitespace-normal" size={6}>
-                <FileExcelOutlined className="shrink-0 text-(--color-primary-700)" />
-                <span
-                  className="min-w-0 break-words [overflow-wrap:anywhere] font-bold text-slate-900 transition-colors hover:text-emerald-700"
-                  title={displayCode}
-                >
-                  {displayCode}
+            <div className="flex min-w-0 flex-col">
+              <Link
+                href={`/dossiers/${record.id}`}
+                className="min-w-0 break-words [overflow-wrap:anywhere] font-semibold text-emerald-800 transition-colors hover:text-emerald-600 hover:underline"
+                title={displayCode}
+              >
+                {displayCode}
+              </Link>
+              {metaLabel && (
+                <span className="mt-0.5 truncate text-[11px] text-slate-500">
+                  {metaLabel}
                 </span>
-              </Space>
-            </Link>
+              )}
+            </div>
           );
         },
       },
       {
-        title: 'Sales phụ trách',
-        key: 'sales',
-        width: 165,
-        render: (_: unknown, record: DossierItem) => (
-          <div className="flex min-w-0 items-center gap-2">
-            <Avatar size={28} className="shrink-0">
-              {record.salesUser?.fullName?.charAt(0)}
-            </Avatar>
-            <Text className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">
-              {record.salesUser?.fullName || '-'}
-            </Text>
-          </div>
-        ),
-      },
-      {
         title: 'Khách hàng',
         key: 'customer',
-        width: 190,
+        width: 195,
         render: (_: unknown, record: DossierItem) => (
           <div className="flex min-w-0 flex-col">
             <Text
               strong
-              className="max-w-full whitespace-normal break-words"
+              className="max-w-full whitespace-normal break-words text-slate-800"
             >
               {record.customer?.displayName || 'Chưa liên kết khách hàng'}
             </Text>
@@ -107,36 +104,70 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
         ),
       },
       {
-        title: 'Tuyến/Chương trình',
+        title: 'Tuyến / Chương trình',
         key: 'route',
-        width: 220,
+        width: 225,
         render: (_: unknown, record: DossierItem) => (
           <Tooltip title={record.route || record.name}>
-            <Text className="block max-w-full whitespace-normal break-words">
+            <Text className="block max-w-full whitespace-normal break-words text-slate-700">
               {record.route || record.name}
             </Text>
           </Tooltip>
         ),
       },
       {
-        title: 'Ngày đi',
+        title: 'Lịch trình',
         dataIndex: 'startDate',
         key: 'startDate',
-        width: 112,
-        render: (value?: string) => (
-          <span className="whitespace-nowrap tabular-nums">
-            {compactDate(value)}
-          </span>
+        width: 132,
+        render: (value: string | undefined, record: DossierItem) => {
+          const scheduleSubtitle = record.tourDuration
+            ? record.tourDuration
+            : record.endDate && record.endDate !== value
+              ? `→ ${compactDate(record.endDate)}`
+              : null;
+
+          return (
+            <div className="flex flex-col">
+              <span className="whitespace-nowrap font-medium tabular-nums text-slate-800">
+                {compactDate(value)}
+              </span>
+              {scheduleSubtitle && (
+                <span className="mt-0.5 whitespace-nowrap text-[11px] text-slate-500">
+                  {scheduleSubtitle}
+                </span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        title: 'Sales phụ trách',
+        key: 'sales',
+        width: 165,
+        render: (_: unknown, record: DossierItem) => (
+          <div className="flex min-w-0 items-center gap-2">
+            <Avatar size={26} className="shrink-0 text-xs">
+              {record.salesUser?.fullName?.charAt(0)}
+            </Avatar>
+            <Text className="min-w-0 whitespace-normal [overflow-wrap:anywhere] text-slate-700">
+              {record.salesUser?.fullName || '-'}
+            </Text>
+          </div>
         ),
       },
       {
         title: 'Trạng thái',
         dataIndex: 'status',
         key: 'status',
-        width: 128,
+        width: 130,
         render: (value: string) => {
           const config = getDossierStatusMeta(value);
-          return <Tag className={`${config.className} whitespace-nowrap`}>{config.label}</Tag>;
+          return (
+            <Tag className={`${config.className} whitespace-nowrap font-medium`}>
+              {config.label}
+            </Tag>
+          );
         },
       },
       {
@@ -154,27 +185,30 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
             label: value || '-',
             className: 'skylux-status-info',
           };
-          return <Tag className={`${config.className} whitespace-nowrap`}>{config.label}</Tag>;
+          return (
+            <Tag className={`${config.className} whitespace-nowrap`}>
+              {config.label}
+            </Tag>
+          );
         },
       },
       {
         title: 'Điều hành phụ trách',
         key: 'operator',
         width: 160,
-        render: (_: unknown, record: DossierItem) =>
-          <Text
-            className="max-w-full whitespace-normal break-words"
-          >
+        render: (_: unknown, record: DossierItem) => (
+          <Text className="max-w-full whitespace-normal break-words text-slate-700">
             {record.operatorUser?.fullName || '-'}
-          </Text>,
+          </Text>
+        ),
       },
       {
         title: 'Cập nhật cuối',
         dataIndex: 'updatedAt',
         key: 'updatedAt',
-        width: 148,
+        width: 145,
         render: (value?: string) => (
-          <span className="whitespace-nowrap tabular-nums">
+          <span className="whitespace-nowrap text-slate-500 tabular-nums">
             {formatDate(value)}
           </span>
         ),
@@ -183,7 +217,7 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
         title: 'Thao tác',
         key: 'actions',
         width: 120,
-        fixed: 'right' as const,
+        fixed: pinActionsRight ? ('right' as const) : undefined,
         align: 'center' as const,
         render: (_: unknown, record: DossierItem) => (
           <DossierActiveRowActions
@@ -215,6 +249,7 @@ export const DossierActiveTable: React.FC<DossierActiveTableProps> = ({
     deletingId,
     onDelete,
     onOpenDangerModal,
+    pinActionsRight,
   ]);
 
   const tableScrollX = useMemo(

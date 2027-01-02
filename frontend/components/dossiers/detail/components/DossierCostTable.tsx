@@ -1,15 +1,13 @@
 "use client";
 
 import React, { useMemo } from "react";
-import { Tag } from "antd";
 import { FileExcelOutlined } from "@ant-design/icons";
 import { EstimateCostLine } from "@/types/estimate";
 import {
   formatCurrency,
   parseCurrencyAmount,
-  getWorkbookGrossAmount,
 } from "@/lib/financial-calculations";
-import { parseVatRate, classifyCategory } from "../utils";
+import { classifyCategory } from "../utils";
 import { groupCostLinesByVatSection } from "@/lib/estimate-valuation";
 
 function formatNumber(num?: number | string, currency: string = "VND") {
@@ -99,19 +97,13 @@ export function DossierCostTable({
       <div className="p-4 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center border border-emerald-100/80">
-            <FileExcelOutlined className="text-base" />
+            <FileExcelOutlined className="text-base" aria-hidden="true" />
           </div>
           <div>
             <div className="flex items-center gap-2">
               <h3 className="text-xs font-bold text-slate-900 mb-0 uppercase tracking-tight">
                 Chi phí theo hạng mục
               </h3>
-              <Tag
-                color="green"
-                className="text-[10px] font-semibold px-2 py-0.5 rounded-full border-0 bg-emerald-50 text-emerald-700"
-              >
-                Chuẩn Excel APP
-              </Tag>
             </div>
             <p className="text-[11px] text-slate-400 mb-0 mt-0.5">
               Phân loại theo dịch vụ đầu vào có VAT và chưa VAT
@@ -120,7 +112,7 @@ export function DossierCostTable({
         </div>
 
         {/* Quick Summary Pill Counters */}
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           <div className="px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-100/80 text-sky-900 font-medium text-[11px]">
             Có VAT:{" "}
             <span className="font-mono font-bold">
@@ -303,7 +295,7 @@ export function DossierCostTable({
                 TỔNG CỘNG
               </td>
               <td className="py-2.5 px-3 text-right font-mono font-extrabold text-sm text-slate-950">
-                {formatNumber(grandTotal)}
+                {formatNumber(grandTotal, currency)}
               </td>
             </tr>
           </tfoot>
@@ -311,7 +303,7 @@ export function DossierCostTable({
       </div>
 
       {/* Footer Notes */}
-      <div className="px-4 py-2 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+      <div className="px-4 py-2 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
         <span className="italic">
           * Bảng chiết tính chi phí đầu vào theo định dạng chuẩn file mẫu 1908
           DỰ TRÙ - APP.xlsx

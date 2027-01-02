@@ -419,7 +419,7 @@ html:root body {
 
   .skylux-status-info {
     background: var(--color-info-soft);
-    color: var(--color-info);
+    color: var(--color-info-strong);
     border-color: transparent;
   }
 

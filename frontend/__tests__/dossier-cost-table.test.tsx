@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -556,7 +556,6 @@ describe("Phase 36, 37 & 38: Dossier Cost, Revenue, Workflow & Rapid Actions Int
     it("DossierCostTable không hiển thị dữ liệu giả khi costLines rỗng", () => {
       render(<DossierCostTable costLines={[]} />);
       expect(screen.getByText("Chi phí theo hạng mục")).toBeInTheDocument();
-      expect(screen.getByText("Chuẩn Excel APP")).toBeInTheDocument();
       expect(
         screen.getByText("Chưa có dữ liệu chi phí từ hệ thống"),
       ).toBeInTheDocument();
@@ -626,7 +625,7 @@ describe("Phase 36, 37 & 38: Dossier Cost, Revenue, Workflow & Rapid Actions Int
         screen.getByText("Tổng hợp doanh thu và lợi nhuận gộp"),
       ).toBeInTheDocument();
       expect(screen.getByText("Tỷ suất lợi nhuận:")).toBeInTheDocument();
-      expect(screen.getByText("50.0%")).toBeInTheDocument();
+      expect(screen.getByText("50.00%")).toBeInTheDocument();
       expect(screen.getByText("Dịch vụ 10%")).toBeInTheDocument();
       expect(screen.getByText("TỔNG CỘNG")).toBeInTheDocument();
     });
@@ -666,7 +665,7 @@ describe("Phase 36, 37 & 38: Dossier Cost, Revenue, Workflow & Rapid Actions Int
       ).toBeInTheDocument();
     });
 
-    it("OperatorNotesCard render đầy đủ ghi chú và thông tin điều hành", () => {
+    it("OperatorNotesCard render ghi chú thủ công, thẻ đối soát Excel 3 cột không méo số tiền và tự mở khi lệch số liệu", () => {
       const mockEstimate = {
         note: "Đã đàm phán giảm 5% giá phòng khách sạn.",
         updatedAt: "2026-07-02T10:00:00Z",
@@ -675,7 +674,7 @@ describe("Phase 36, 37 & 38: Dossier Cost, Revenue, Workflow & Rapid Actions Int
         operatorUser: { fullName: "Trần Văn Điều Hành" },
       };
 
-      render(
+      const { unmount } = render(
         <OperatorNotesCard estimate={mockEstimate} dossier={mockDossier} />,
       );
       expect(screen.getByText("Ghi chú từ điều hành")).toBeInTheDocument();
@@ -683,9 +682,52 @@ describe("Phase 36, 37 & 38: Dossier Cost, Revenue, Workflow & Rapid Actions Int
         screen.getByText("Đã đàm phán giảm 5% giá phòng khách sạn."),
       ).toBeInTheDocument();
       expect(screen.getByText("Trần Văn Điều Hành")).toBeInTheDocument();
+      unmount();
+
+      // MATCHED Excel import log collapses cleanly by default and expands into structured 3-metric strip
+      const { unmount: unmountMatched } = render(
+        <OperatorNotesCard
+          estimate={{
+            note: "Import từ: ĐÀO SỰ - DỰ TRÙ.xlsx\nDoanh thu nguồn: 3.050.000 đ\nChi phí nguồn: 2.894.204 đ\nLợi nhuận nguồn: 133.796 đ\nĐối soát tài chính: MATCHED (Delta DT: 0 đ, Delta CP: 0 đ, Delta LN: 0 đ)",
+            updatedAt: "2026-12-19T10:18:00Z",
+          }}
+          dossier={mockDossier}
+        />,
+      );
+      expect(screen.getByTestId("operator-import-log-bar")).toBeInTheDocument();
+      expect(screen.getByText("Nguồn dự toán Excel")).toBeInTheDocument();
+      expect(screen.getByText("Đối soát khớp")).toBeInTheDocument();
+      expect(screen.queryByTestId("excel-reconciliation-details")).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: /Xem số gốc/i }));
+      expect(screen.getByTestId("excel-reconciliation-details")).toBeInTheDocument();
+      expect(screen.getByText("Doanh thu gốc (Excel)")).toBeInTheDocument();
+      expect(screen.getByText("3.050.000 đ")).toBeInTheDocument();
+      expect(screen.getByText("Chi phí gốc (Excel)")).toBeInTheDocument();
+      expect(screen.getByText("2.894.204 đ")).toBeInTheDocument();
+      expect(screen.getByText("Lợi nhuận gốc (Excel)")).toBeInTheDocument();
+      expect(screen.getByText("133.796 đ")).toBeInTheDocument();
+      expect(screen.queryByText(/305\.000 đ0 đ/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Delta DT/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/\bMATCHED\b/)).not.toBeInTheDocument();
+      unmountMatched();
+
+      // MISMATCH Excel import log auto-expands immediately so discrepancies are never missed
+      render(
+        <OperatorNotesCard
+          estimate={{
+            note: "Import từ: TOUR-LECH.xlsx\nDoanh thu nguồn: 5.000.000 đ\nChi phí nguồn: 4.100.000 đ\nLợi nhuận nguồn: 900.000 đ\nĐối soát tài chính: MISMATCH",
+            updatedAt: "2026-12-19T10:18:00Z",
+          }}
+          dossier={mockDossier}
+        />,
+      );
+      expect(screen.getByText("Lệch số liệu")).toBeInTheDocument();
+      expect(screen.getByTestId("excel-reconciliation-details")).toBeInTheDocument();
+      expect(screen.getByText("5.000.000 đ")).toBeInTheDocument();
     });
 
-    it("DossierDetailTabs render 5 tabs và tích hợp các bảng chi phí, doanh thu, đối soát", () => {
+    it("DossierDetailTabs render 5 tabs sạch không lặp và tích hợp đủ bảng chi phí, doanh thu, đối soát", () => {
       const mockEstimate = {
         revenueLines: [
           {
@@ -719,14 +761,18 @@ describe("Phase 36, 37 & 38: Dossier Cost, Revenue, Workflow & Rapid Actions Int
       );
 
       expect(
-        screen.getByRole("tab", { name: "Thông tin chung" }),
+        screen.getByRole("tab", { name: "Dự toán & Chiết tính" }),
       ).toBeInTheDocument();
       expect(
-        screen.getByRole("tab", { name: "Doanh thu" }),
+        screen.getByRole("tab", { name: "Thanh toán" }),
       ).toBeInTheDocument();
-      expect(screen.getByRole("tab", { name: "Chi phí" })).toBeInTheDocument();
       expect(screen.getByRole("tab", { name: "Tài liệu" })).toBeInTheDocument();
       expect(screen.getByRole("tab", { name: "Trao đổi" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("tab", { name: "Yêu cầu bổ sung" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("tab", { name: "Doanh thu" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("tab", { name: "Chi phí" })).not.toBeInTheDocument();
 
       // Kiểm tra trong tab mặc định overview có chứa cả 3 bảng
       expect(screen.getByText("Chi tiết doanh thu")).toBeInTheDocument();

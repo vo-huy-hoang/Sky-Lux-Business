@@ -36,15 +36,17 @@ describe('useDossierUIStore (Zustand Dossier Detail UI Store)', () => {
     expect(state.actionNote).toBe('');
   });
 
-  it('should update activeTab and track visitedTabs automatically', () => {
+  it('should update activeTab, normalize legacy cost/revenue deep-links, and track visitedTabs automatically', () => {
     useDossierUIStore.getState().setActiveTab('cost');
-    expect(useDossierUIStore.getState().activeTab).toBe('cost');
-    expect(useDossierUIStore.getState().visitedTabs.cost).toBe(true);
+    expect(useDossierUIStore.getState().activeTab).toBe('overview');
+    expect(useDossierUIStore.getState().focusSection).toBe('cost');
+    expect(useDossierUIStore.getState().visitedTabs.overview).toBe(true);
 
     useDossierUIStore.getState().setActiveTab('discussion');
     expect(useDossierUIStore.getState().activeTab).toBe('discussion');
+    expect(useDossierUIStore.getState().focusSection).toBeNull();
     expect(useDossierUIStore.getState().visitedTabs.discussion).toBe(true);
-    expect(useDossierUIStore.getState().visitedTabs.cost).toBe(true);
+    expect(useDossierUIStore.getState().visitedTabs.overview).toBe(true);
   });
 
   it('should mark tab visited manually via markTabVisited', () => {

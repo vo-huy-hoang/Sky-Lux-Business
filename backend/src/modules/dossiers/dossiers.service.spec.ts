@@ -2030,4 +2030,130 @@ describe('DossiersService', () => {
       expect(mockEntityManager.recover).toHaveBeenCalled();
     });
   });
+
+  describe('dossier operational note (Mức B)', () => {
+    it('trims and persists dossier.note on APPROVED dossiers for operators, records audit snapshot, and normalizes blank notes to null', async () => {
+      const operatorUser = {
+        id: 'operator-1',
+        organizationId: 'org-uuid',
+        roles: ['OPERATOR'],
+        permissions: ['dossier.view.all', 'dossier.update'],
+      } as unknown as CurrentUserPayload;
+
+      const approvedDossier = {
+        ...mockDossier,
+        status: DossierStatus.APPROVED,
+        operatorUserId: 'operator-1',
+        version: 2,
+        note: null,
+      } as unknown as Dossier;
+
+      repository.findOne.mockResolvedValueOnce(approvedDossier);
+      mockQueryBuilder.getOne.mockResolvedValueOnce({ ...approvedDossier });
+      repository.save.mockImplementationOnce(async (entity: any) => ({
+        ...entity,
+        version: 3,
+      }));
+
+      const saved = await service.update(operatorUser, 'dossier-uuid', {
+        note: '  Khách ăn chay, đã chốt cọc xe 7 chỗ.  ',
+        version: 2,
+      } as UpdateDossierDto);
+
+      expect(saved.note).toBe('Khách ăn chay, đã chốt cọc xe 7 chỗ.');
+      expect(mockAuditLogsService.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: AuditAction.DOSSIER_UPDATED,
+          beforeData: expect.objectContaining({ note: null }),
+          afterData: expect.objectContaining({
+            note: 'Khách ăn chay, đã chốt cọc xe 7 chỗ.',
+          }),
+        }),
+      );
+
+      // Clearing note via whitespace string stores null
+      repository.findOne.mockResolvedValueOnce({
+        ...approvedDossier,
+        note: 'Ghi chú cũ',
+        version: 3,
+      });
+      mockQueryBuilder.getOne.mockResolvedValueOnce({
+        ...approvedDossier,
+        note: 'Ghi chú cũ',
+        version: 3,
+      });
+      repository.save.mockImplementationOnce(async (entity: any) => ({
+        ...entity,
+        version: 4,
+      }));
+
+      const cleared = await service.update(operatorUser, 'dossier-uuid', {
+        note: '   ',
+        version: 3,
+      } as UpdateDossierDto);
+
+      expect(cleared.note).toBeNull();
+    });
+
+    it('normalizes note on create and validates UpdateDossierDto.note (string, null, empty, maxLength)', async () => {
+      repository.findOne.mockResolvedValueOnce(null);
+      mockCustomerRepository.findOne.mockResolvedValueOnce({
+        id: 'cust-1',
+        organizationId: 'org-uuid',
+      });
+      repository.save.mockImplementationOnce(async (entity: any) => ({
+        id: 'dos-new',
+        ...entity,
+      }));
+
+      const created = await service.create(mockUserPayload, {
+        code: 'HS-NOTE-01',
+        name: 'Tour Note Test',
+        customerId: 'cust-1',
+        note: '  Ưu tiên phòng tầng cao  ',
+      } as CreateDossierDto);
+
+      expect(created.note).toBe('Ưu tiên phòng tầng cao');
+
+      const validDto = plainToInstance(UpdateDossierDto, {
+        note: 'Đã xác nhận xe đón sân bay',
+      });
+      expect(await validate(validDto)).toHaveLength(0);
+
+      const emptyDto = plainToInstance(UpdateDossierDto, {
+        note: '',
+      });
+      expect(await validate(emptyDto)).toHaveLength(0);
+
+      const nullDto = plainToInstance(UpdateDossierDto, {
+        note: null,
+      });
+      expect(await validate(nullDto)).toHaveLength(0);
+
+      const tooLongDto = plainToInstance(UpdateDossierDto, {
+        note: 'a'.repeat(2001),
+      });
+      const errors = await validate(tooLongDto);
+      expect(errors.some((e) => e.property === 'note')).toBe(true);
+    });
+
+    it('validates QueryDossierDto.salesUserId as UUID and normalizes empty strings to undefined', async () => {
+      const validQuery = plainToInstance(QueryDossierDto, {
+        salesUserId: 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d',
+      });
+      expect(await validate(validQuery)).toHaveLength(0);
+
+      const blankQuery = plainToInstance(QueryDossierDto, {
+        salesUserId: '   ',
+      });
+      expect(blankQuery.salesUserId).toBeUndefined();
+      expect(await validate(blankQuery)).toHaveLength(0);
+
+      const invalidQuery = plainToInstance(QueryDossierDto, {
+        salesUserId: 'not-a-uuid',
+      });
+      const errors = await validate(invalidQuery);
+      expect(errors.some((e) => e.property === 'salesUserId')).toBe(true);
+    });
+  });
 });

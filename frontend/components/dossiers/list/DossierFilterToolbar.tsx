@@ -11,9 +11,9 @@ import {
 } from '@ant-design/icons';
 
 const statusOptions = [
-  { label: 'Tất cả', value: '' },
+  { label: 'Tất cả trạng thái', value: '' },
   { label: 'Mới nhập', value: 'DRAFT' },
-  { label: 'Đã gửi', value: 'SUBMITTED' },
+  { label: 'Đã gửi duyệt', value: 'SUBMITTED' },
   { label: 'Đã gửi lại', value: 'RESUBMITTED' },
   { label: 'Đang xử lý', value: 'IN_REVIEW' },
   {
@@ -22,7 +22,7 @@ const statusOptions = [
   },
   { label: 'Đang sửa', value: 'EDITING' },
   { label: 'Đã duyệt', value: 'APPROVED' },
-  { label: 'Thành công', value: 'COMPLETED' },
+  { label: 'Hoàn thành', value: 'COMPLETED' },
   { label: 'Đã khóa', value: 'LOCKED' },
   { label: 'Đã hủy', value: 'CANCELLED' },
 ];
@@ -34,6 +34,8 @@ export interface DossierFilterToolbarProps {
   status?: string;
   salesUserId?: string;
   salesUserName?: string;
+  activeFilterCount?: number;
+  embedded?: boolean;
   onSearchChange: (value: string) => void;
   onDepartureDateChange: (value?: [string, string]) => void;
   onStatusChange: (value: string | undefined) => void;
@@ -48,71 +50,94 @@ export const DossierFilterToolbar: React.FC<DossierFilterToolbarProps> = ({
   status,
   salesUserId,
   salesUserName,
+  activeFilterCount,
+  embedded = false,
   onSearchChange,
   onDepartureDateChange,
   onStatusChange,
   onReset,
   onClearSalesFilter,
 }) => {
+  const computedFilterCount =
+    activeFilterCount ??
+    [Boolean(search.trim()), Boolean(departureDates), Boolean(status), Boolean(salesUserId)].filter(
+      Boolean,
+    ).length;
+
+  const showReset = computedFilterCount > 0;
+
+  const gridClass = showReset
+    ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(240px,1.6fr)_minmax(230px,260px)_185px_auto]'
+    : 'grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(240px,1.6fr)_minmax(230px,260px)_185px]';
+
+  const toolbarBody = (
+    <div className={gridClass} suppressHydrationWarning>
+      <Input
+        aria-label="Tìm kiếm hồ sơ"
+        placeholder="Tìm mã hồ sơ, khách hàng, tuyến tour..."
+        prefix={<SearchOutlined className="text-slate-400" />}
+        value={search}
+        onChange={(event) => onSearchChange(event.target.value)}
+        allowClear
+        className="w-full"
+      />
+      <DatePicker.RangePicker
+        aria-label="Khoảng ngày đi"
+        className="w-full"
+        value={
+          departureDates
+            ? [dayjs(departureDates[0]), dayjs(departureDates[1])]
+            : null
+        }
+        format="DD/MM/YYYY"
+        placeholder={['Từ ngày đi', 'Đến ngày đi']}
+        onChange={(dates) =>
+          onDepartureDateChange(
+            dates?.[0] && dates[1]
+              ? [dates[0].format('YYYY-MM-DD'), dates[1].format('YYYY-MM-DD')]
+              : undefined,
+          )
+        }
+      />
+      <Select
+        aria-label="Lọc theo trạng thái hồ sơ"
+        className="w-full"
+        placeholder="Trạng thái"
+        value={status}
+        onChange={(value) => onStatusChange(value || undefined)}
+        options={statusOptions}
+      />
+      {showReset && (
+        <Button
+          icon={<ReloadOutlined />}
+          onClick={onReset}
+          className="w-full border-slate-200 text-slate-600 hover:border-emerald-500 hover:text-emerald-700 sm:w-auto sm:justify-self-end xl:justify-self-auto"
+        >
+          Xóa bộ lọc ({computedFilterCount})
+        </Button>
+      )}
+    </div>
+  );
+
   return (
     <>
-      <Card
-        className={isOperator ? 'op-card op-filter-card' : 'skylux-card'}
-        suppressHydrationWarning
-      >
-        <div
-          className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(240px,1.5fr)_minmax(230px,260px)_170px_auto]"
+      {embedded ? (
+        <div className="mb-4" suppressHydrationWarning>
+          {toolbarBody}
+        </div>
+      ) : (
+        <Card
+          className={isOperator ? 'op-card op-filter-card' : 'skylux-card'}
           suppressHydrationWarning
         >
-          <Input
-            aria-label="Tìm kiếm hồ sơ"
-            placeholder="Tìm kiếm hồ sơ, khách hàng, chương trình..."
-            prefix={<SearchOutlined />}
-            value={search}
-            onChange={(event) => onSearchChange(event.target.value)}
-            allowClear
-            className="w-full"
-          />
-          <DatePicker.RangePicker
-            aria-label="Khoảng ngày đi"
-            className="w-full"
-            value={
-              departureDates
-                ? [dayjs(departureDates[0]), dayjs(departureDates[1])]
-                : null
-            }
-            format="DD/MM/YYYY"
-            placeholder={['Từ ngày đi', 'Đến ngày đi']}
-            onChange={(dates) =>
-              onDepartureDateChange(
-                dates?.[0] && dates[1]
-                  ? [dates[0].format('YYYY-MM-DD'), dates[1].format('YYYY-MM-DD')]
-                  : undefined,
-              )
-            }
-          />
-          <Select
-            aria-label="Lọc theo trạng thái hồ sơ"
-            className="w-full"
-            placeholder="Trạng thái"
-            value={status}
-            onChange={(value) => onStatusChange(value || undefined)}
-            options={statusOptions}
-          />
-          <Button
-            icon={<ReloadOutlined />}
-            onClick={onReset}
-            className="w-full sm:w-auto sm:justify-self-end xl:justify-self-auto"
-          >
-            Đặt lại
-          </Button>
-        </div>
-      </Card>
+          {toolbarBody}
+        </Card>
+      )}
 
       {salesUserId && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-emerald-50/90 border border-emerald-200 rounded-xl text-emerald-900 shadow-sm">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/90 px-4 py-2.5 text-emerald-900">
           <div className="flex items-center gap-2 text-sm font-medium">
-            <CheckCircleOutlined className="text-emerald-600 text-base" />
+            <CheckCircleOutlined className="text-base text-emerald-600" />
             <span>
               Đang hiển thị hồ sơ của nhân sự Sales:{' '}
               <strong className="text-emerald-800 underline">

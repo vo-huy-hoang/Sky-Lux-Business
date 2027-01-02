@@ -515,6 +515,97 @@ describe('Calendar Architecture Seams', () => {
         }),
         expect.any(Object),
       );
+      // COMPANY scope must never pin a salesUserId filter
+      for (const [params] of (dossiersService.getDossiers as jest.Mock).mock.calls) {
+        expect(params.salesUserId).toBeUndefined();
+      }
+    });
+
+    it('isolates OWN_SALES schedule strictly by salesUserId, stays fail-closed when ID is missing, and adjusts unscheduled CTA to "Xem hồ sơ"', async () => {
+      const getDossiers = dossiersService.getDossiers as jest.Mock;
+      getDossiers.mockReset();
+
+      // Fail-closed: OWN_SALES without salesUserId must NOT fire any unscoped query
+      const qcEmpty = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const { unmount: unmountEmpty } = render(
+        <QueryClientProvider client={qcEmpty}>
+          <CeoCalendarView scope="OWN_SALES" />
+        </QueryClientProvider>,
+      );
+      expect(getDossiers).not.toHaveBeenCalled();
+      unmountEmpty();
+
+      const todayStr = dayjs().format('YYYY-MM-DD');
+      getDossiers.mockImplementation(async (params: any) => {
+        if (params.unscheduledOnly) {
+          return {
+            data: [
+              {
+                id: 'sales-a-missing',
+                code: 'HS-SA-MISS',
+                name: 'Tour Anh A Thiếu Ngày',
+                status: 'APPROVED',
+                customer: { displayName: 'Khách Anh A Thiếu Ngày' },
+              },
+            ],
+            meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+          };
+        }
+        return {
+          data: [
+            {
+              id: 'sales-a-1',
+              code: 'HS-SA-01',
+              name: 'Tour Anh A',
+              status: 'APPROVED',
+              startDate: todayStr,
+              endDate: todayStr,
+              customer: { displayName: 'Khách Riêng Anh A' },
+            },
+          ],
+          meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+        };
+      });
+
+      const qcSalesA = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      render(
+        <QueryClientProvider client={qcSalesA}>
+          <CeoCalendarView scope="OWN_SALES" salesUserId="sales-a" />
+        </QueryClientProvider>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('Khách Riêng Anh A')).toBeInTheDocument();
+      });
+
+      expect(
+        screen.getByText(/liên hệ Điều hành\/CEO để bổ sung/i),
+      ).toBeInTheDocument();
+      const missingLink = screen.getByRole('link', { name: /HS-SA-MISS/i });
+      expect(within(missingLink).getByText('Xem hồ sơ')).toBeInTheDocument();
+      expect(within(missingLink).queryByText('Bổ sung')).not.toBeInTheDocument();
+
+      expect(getDossiers).toHaveBeenCalledWith(
+        expect.objectContaining({
+          statuses: ['APPROVED', 'COMPLETED', 'LOCKED'],
+          salesUserId: 'sales-a',
+          scheduleFrom: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+          scheduleTo: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        }),
+        expect.any(Object),
+      );
+      expect(getDossiers).toHaveBeenCalledWith(
+        expect.objectContaining({
+          statuses: ['APPROVED', 'COMPLETED', 'LOCKED'],
+          unscheduledOnly: true,
+          salesUserId: 'sales-a',
+        }),
+        expect.any(Object),
+      );
     });
   });
 });

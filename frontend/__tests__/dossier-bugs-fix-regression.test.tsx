@@ -288,8 +288,8 @@ describe('Phase 56: Comprehensive Bugfix & Architecture Regression Suite', () =>
         { wrapper },
       );
 
-      // The tab headers must be rendered
-      expect(screen.getByRole('tab', { name: /thông tin chung/i })).toBeInTheDocument();
+      // The 5 canonical tab headers must be rendered
+      expect(screen.getByRole('tab', { name: /dự toán & chiết tính/i })).toBeInTheDocument();
       expect(screen.getByRole('tab', { name: /tài liệu/i })).toBeInTheDocument();
       expect(screen.getByRole('tab', { name: /trao đổi/i })).toBeInTheDocument();
       expect(screen.getByRole('tab', { name: /thanh toán/i })).toBeInTheDocument();

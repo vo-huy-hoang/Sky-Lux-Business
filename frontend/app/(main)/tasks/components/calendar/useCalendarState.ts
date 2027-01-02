@@ -7,6 +7,7 @@ import dayjs, { Dayjs } from 'dayjs';
 import { dossiersService } from '@/services/dossiers.service';
 import { queryKeys } from '@/lib/query-keys';
 import { DossierItem, QueryDossierParams } from '@/types/dossier';
+import type { TaskScheduleScope } from '@/lib/authorization-policy';
 import { CalendarViewMode, WeekRow } from './calendar-types';
 import {
   buildMonthWeeksMatrix,
@@ -49,10 +50,22 @@ export async function fetchAllMatchingDossiers(
   return collected;
 }
 
-export function useCalendarState() {
+export interface UseCalendarStateOptions {
+  scope?: TaskScheduleScope;
+  salesUserId?: string;
+}
+
+export function useCalendarState(options: UseCalendarStateOptions = {}) {
+  const { scope = 'COMPANY', salesUserId } = options;
   const router = useRouter();
   const [currentDate, setCurrentDate] = useState<Dayjs>(() => dayjs());
   const [viewMode, setViewMode] = useState<CalendarViewMode>('MONTH');
+
+  const scopedSalesUserId =
+    scope === 'OWN_SALES' ? salesUserId?.trim() || undefined : undefined;
+  // Fail-closed: never fire an unscoped dossier query when OWN_SALES scope has no user ID yet
+  const isScheduleQueryEnabled =
+    scope !== 'OWN_SALES' || Boolean(scopedSalesUserId);
 
   const visibleRange = useMemo(
     () => getCalendarVisibleRange(currentDate, viewMode),
@@ -64,16 +77,18 @@ export function useCalendarState() {
       statuses: SCHEDULE_STATUSES,
       scheduleFrom: visibleRange.scheduleFrom,
       scheduleTo: visibleRange.scheduleTo,
+      ...(scopedSalesUserId ? { salesUserId: scopedSalesUserId } : {}),
     }),
-    [visibleRange],
+    [visibleRange, scopedSalesUserId],
   );
 
   const unscheduledQueryParams: QueryDossierParams = useMemo(
     () => ({
       statuses: SCHEDULE_STATUSES,
       unscheduledOnly: true,
+      ...(scopedSalesUserId ? { salesUserId: scopedSalesUserId } : {}),
     }),
-    [],
+    [scopedSalesUserId],
   );
 
   // Fetch all APPROVED + COMPLETED + LOCKED dossiers overlapping the active calendar window
@@ -85,9 +100,10 @@ export function useCalendarState() {
   } = useQuery({
     queryKey: queryKeys.dossiers.list(scheduleQueryParams),
     queryFn: ({ signal }) => fetchAllMatchingDossiers(scheduleQueryParams, signal),
+    enabled: isScheduleQueryEnabled,
   });
 
-  // Fetch APPROVED + COMPLETED + LOCKED dossiers missing startDate so executives can spot and fix them
+  // Fetch APPROVED + COMPLETED + LOCKED dossiers missing startDate so executives/sales can spot them
   const {
     data: unscheduledDossiersData,
     isLoading: isUnscheduledLoading,
@@ -96,6 +112,7 @@ export function useCalendarState() {
     queryKey: queryKeys.dossiers.list(unscheduledQueryParams),
     queryFn: ({ signal }) =>
       fetchAllMatchingDossiers(unscheduledQueryParams, signal),
+    enabled: isScheduleQueryEnabled,
   });
 
   const scheduleDossiers: DossierItem[] = useMemo(
@@ -161,11 +178,13 @@ export function useCalendarState() {
   }, [unscheduledDossiersData, inlineUnscheduled]);
 
   const handleRefetch = () => {
+    if (!isScheduleQueryEnabled) return;
     void refetch();
     void refetchUnscheduled();
   };
 
   return {
+    scope,
     currentDate,
     setCurrentDate,
     viewMode,

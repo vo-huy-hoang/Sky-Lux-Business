@@ -294,10 +294,10 @@ describe('routes.config - Permission-Driven Dynamic Navigation', () => {
     expect(isPathAccessible('/reports', ceoCtx)).toBe(true);
   });
 
-  it('SALES: includes /kpi as "KPI cá nhân" and keeps /tasks as "Công việc của tôi"', () => {
+  it('SALES: includes /kpi as "KPI cá nhân" and labels /tasks as "Lịch trình & Công việc"', () => {
     const salesCtx: UserContext = {
       roles: ['SALES'],
-      permissions: ['task.manage', 'kpi.view'],
+      permissions: ['task.manage', 'kpi.view', 'dossier.view.own'],
       isOperator: false,
       isSales: true,
       isCeoAdmin: false,
@@ -312,7 +312,7 @@ describe('routes.config - Permission-Driven Dynamic Navigation', () => {
     expect(paths).toContain('/kpi');
     expect(isPathAccessible('/kpi', salesCtx)).toBe(true);
     expect(typeof taskRoute?.label === 'function' ? taskRoute.label(salesCtx) : taskRoute?.label).toBe(
-      'Công việc của tôi',
+      'Lịch trình & Công việc',
     );
     expect(typeof kpiRoute?.label === 'function' ? kpiRoute.label(salesCtx) : kpiRoute?.label).toBe(
       'KPI cá nhân',

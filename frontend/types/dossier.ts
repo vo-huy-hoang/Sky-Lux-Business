@@ -100,6 +100,7 @@ export interface DossierItem {
   lockedAt?: string | null;
   revenueRecognitionDate?: string | null;
   tourDuration?: string;
+  note?: string | null;
   status: string;
   version?: number;
   priority?: string;
